@@ -1,0 +1,117 @@
+{
+  "registry_version": "v2.5.1",
+  "submission_id": "DEC-0009",
+  "model_identity": "HTM_V01_UNIFIED_ACCOUNTS_V251",
+  "game_target_version": "0.1.0-alpha.1",
+  "save_schema_version": 1,
+  "rng_protocol_version": 1,
+  "description": "唯一权威机器可读模型注册表 (MODEL V2.5.1 工程交接修订版)：修复目录路径、数据库劳动比例102%冲突、D1/Schema安全约束与遥测持久化，供 Python 参考引擎与 TypeScript 游戏引擎直接读取。",
+  "time_step": {
+    "dt_years": 0.25,
+    "days_per_quarter": 91.25,
+    "crop_quarters": { "0": "SPRING_SOWING", "1": "SUMMER_GROWTH", "2": "AUTUMN_HARVEST", "3": "WINTER_FALLOW" }
+  },
+  "rng_protocol": {
+    "version": 1,
+    "algorithm": "BLAKE2b-128bit-digest -> PCG64",
+    "framing": "struct.pack('<QQQQ', world_seed, stream_id, quarter_index, entity_stable_id)",
+    "personalization": "HTM_V01_RNG_251\\x00",
+    "digest_bytes": 16,
+    "valid_world_seed_range": [0, 18446744073709551615],
+    "collision_statement": "采用固定宽度 32 字节小端打包消除原 XOR 移位碰撞；128 位摘要调用 n 次的生日碰撞概率约为 n(n-1)/(2*2^128) ≈ n^2/2^129。"
+  },
+  "default_labor_allocation": {
+    "agr": 0.44,
+    "forage": 0.16,
+    "craft": 0.12,
+    "build": 0.14,
+    "public": 0.08,
+    "knowledge": 0.06,
+    "sum_check": 1.00
+  },
+  "parameters": {
+    "kcal_demand_per_cap_q": { "value": 187062.5, "unit": "kcal/person/quarter", "bounds": [136875.0, 237250.0], "tier": "R1" },
+    "kcal_per_kg_grain": { "value": 3400.0, "unit": "kcal/kg", "bounds": [3200.0, 3600.0], "tier": "R1" },
+    "kcal_per_kg_fresh": { "value": 1200.0, "unit": "kcal/kg", "bounds": [900.0, 1600.0], "tier": "R1" },
+    "grain_yield_base_kg_ha_yr": { "value": 560.0, "unit": "kg/ha/year", "bounds": [350.0, 900.0], "tier": "R2" },
+    "grain_labor_cap_kg_worker_yr": { "value": 850.0, "unit": "kg/worker/year", "bounds": [450.0, 1400.0], "tier": "R2" },
+    "forage_max_kg_yr": { "value": 24000.0, "unit": "kg/year", "bounds": [6000.0, 48000.0], "tier": "R2" },
+    "annual_spoilage_in": { "value": 0.12, "unit": "fraction/year", "bounds": [0.04, 0.28], "tier": "R2" },
+    "annual_spoilage_over": { "value": 0.25, "unit": "fraction/year", "bounds": [0.12, 0.50], "tier": "R2" },
+    "soil_rec_yr": { "value": 0.05, "unit": "1/year", "bounds": [0.01, 0.12], "tier": "R1" },
+    "soil_dep_yr": { "value": 0.035, "unit": "1/year", "bounds": [0.01, 0.08], "tier": "R1" },
+    "forest_regen_r_yr": { "value": 0.035, "unit": "1/year", "bounds": [0.01, 0.08], "tier": "R1" },
+    "forest_max_m3": { "value": 18000.0, "unit": "m3/settlement", "bounds": [5000.0, 50000.0], "tier": "R1" },
+    "tool_depreciation_q": { "value": 0.05, "unit": "fraction/quarter", "bounds": [0.01, 0.15], "tier": "R2" },
+    "granary_max_cap_g": { "value": 250000000, "unit": "grams (250 t)", "bounds": [50000000, 500000000], "tier": "R2" },
+    "clim_ar1_rho": { "value": 0.45, "unit": "dimensionless", "bounds": [0.0, 0.85], "tier": "R2" },
+    "clim_sigma_q": { "value": 0.10, "unit": "dimensionless", "bounds": [0.02, 0.25], "tier": "R2" },
+    "fert_nat_yr": { "value": 0.215, "unit": "births/woman/year", "bounds": [0.15, 0.30], "tier": "R2" },
+    "repro_age_slots": { "value": [60, 180], "unit": "quarter_slots (15-45yr)", "tier": "R1" },
+    "working_age_slots": { "value": [60, 240], "unit": "quarter_slots (15-60yr)", "tier": "R1" },
+    "infant_mu_yr": { "value": 0.26, "unit": "1/year", "bounds": [0.15, 0.40], "tier": "R1" },
+    "child_mu_yr": { "value": 0.025, "unit": "1/year", "bounds": [0.01, 0.06], "tier": "R1" },
+    "adult_mu_yr": { "value": 0.014, "unit": "1/year", "bounds": [0.008, 0.03], "tier": "R1" },
+    "senior_mu_yr": { "value": 0.052, "unit": "1/year", "bounds": [0.03, 0.10], "tier": "R1" },
+    "open_399_mu_yr": { "value": 0.65, "unit": "1/year", "bounds": [0.45, 1.20], "tier": "R1" },
+    "famine_alpha": { "value": 4.0, "unit": "multiplier", "bounds": [1.5, 8.0], "tier": "R1" },
+    "famine_gamma": { "value": 1.8, "unit": "exponent", "bounds": [1.0, 3.0], "tier": "R1" },
+    "starvation_threshold_ratio": { "value": 0.55, "unit": "kcal_ratio", "bounds": [0.40, 0.65], "tier": "R3_MODEL_PARAM", "epistemic_note": "游戏模型待实证参数，非高置信度生理定律；后续版本引入累积营养赤字与健康状态" },
+    "starvation_max_mu_yr": { "value": 12.0, "unit": "1/year", "bounds": [6.0, 20.0], "tier": "R3_MODEL_PARAM", "epistemic_note": "游戏模型待实证参数，用于修正完全断粮边界反例" },
+    "crowding_k_mu": { "value": 0.08, "unit": "dimensionless", "bounds": [0.0, 0.30], "tier": "R2" },
+    "scarcity_adjust_k": { "value": 0.45, "unit": "dimensionless", "bounds": [0.10, 1.50], "tier": "R2" },
+    "scarcity_reversion_lambda": { "value": 0.15, "unit": "dimensionless", "bounds": [0.02, 0.40], "tier": "R2" },
+    "scarcity_clip_a": { "value": 0.30, "unit": "log_bound", "bounds": [0.10, 0.50], "tier": "R2" },
+    "scarcity_bounds": { "value": [0.15, 25.0], "unit": "scarcity_index", "tier": "R2" }
+  },
+  "io_production_recipes": {
+    "tool_craft": { "timber_m3_per_unit": 0.15, "stone_kg_per_unit": 8.0, "max_units_per_craft_worker_q": 0.55 },
+    "granary_expand_per_ton": { "timber_m3_per_ton": 1.2, "stone_kg_per_ton": 250.0, "build_labor_per_ton": 6.0 },
+    "stone_quarry": { "stone_kg_per_quarry_worker_q": 44.0 },
+    "timber_logging": { "timber_m3_per_logging_worker_q": 1.40, "fuel_m3_per_cap_yr": 0.12, "assumption_note": "居民日常薪柴按人口需求扣减，暂作为家庭生活劳动简化，后续纳入统一生活劳动账户" }
+  },
+  "initial_settlements": [
+    {
+      "settlement_id": 101, "name": "S1_RiverBend", "init_pop": 200,
+      "arable_ha": 155.0, "cultivated_ha": 94.0, "soil_fertility": 1.05,
+      "forest_m3": 13500.0, "timber_m3": 80.0, "stone_deposit_kg": 450000.0, "stone_kg": 12000.0, "tools_units": 120.0,
+      "granary_cap_g": 62000000, "grain_stock_g": 36000000,
+      "init_inst": { "C": 0.45, "P": 0.35, "A": 0.40, "R": 0.50, "U": 0.35 }
+    },
+    {
+      "settlement_id": 102, "name": "S2_LoessTerrace", "init_pop": 200,
+      "arable_ha": 145.0, "cultivated_ha": 90.0, "soil_fertility": 1.02,
+      "forest_m3": 12500.0, "timber_m3": 75.0, "stone_deposit_kg": 400000.0, "stone_kg": 11000.0, "tools_units": 115.0,
+      "granary_cap_g": 58000000, "grain_stock_g": 34000000,
+      "init_inst": { "C": 0.20, "P": 0.72, "A": 0.30, "R": 0.42, "U": 0.78 }
+    },
+    {
+      "settlement_id": 103, "name": "S3_MarshEdge", "init_pop": 200,
+      "arable_ha": 135.0, "cultivated_ha": 86.0, "soil_fertility": 0.99,
+      "forest_m3": 14000.0, "timber_m3": 85.0, "stone_deposit_kg": 350000.0, "stone_kg": 10000.0, "tools_units": 110.0,
+      "granary_cap_g": 55000000, "grain_stock_g": 32000000,
+      "init_inst": { "C": 0.15, "P": 0.80, "A": 0.18, "R": 0.30, "U": 0.85 }
+    },
+    {
+      "settlement_id": 104, "name": "S4_Foothill", "init_pop": 200,
+      "arable_ha": 130.0, "cultivated_ha": 82.0, "soil_fertility": 0.97,
+      "forest_m3": 15000.0, "timber_m3": 90.0, "stone_deposit_kg": 600000.0, "stone_kg": 15000.0, "tools_units": 125.0,
+      "granary_cap_g": 52000000, "grain_stock_g": 31000000,
+      "init_inst": { "C": 0.30, "P": 0.65, "A": 0.38, "R": 0.45, "U": 0.70 }
+    },
+    {
+      "settlement_id": 105, "name": "S5_AlluvialFan", "init_pop": 200,
+      "arable_ha": 150.0, "cultivated_ha": 92.0, "soil_fertility": 1.03,
+      "forest_m3": 12000.0, "timber_m3": 70.0, "stone_deposit_kg": 420000.0, "stone_kg": 12000.0, "tools_units": 120.0,
+      "granary_cap_g": 60000000, "grain_stock_g": 35000000,
+      "init_inst": { "C": 0.58, "P": 0.25, "A": 0.50, "R": 0.62, "U": 0.25 }
+    },
+    {
+      "settlement_id": 106, "name": "S6_UplandSteppe", "init_pop": 200,
+      "arable_ha": 125.0, "cultivated_ha": 80.0, "soil_fertility": 0.96,
+      "forest_m3": 11000.0, "timber_m3": 65.0, "stone_deposit_kg": 500000.0, "stone_kg": 13000.0, "tools_units": 110.0,
+      "granary_cap_g": 50000000, "grain_stock_g": 30000000,
+      "init_inst": { "C": 0.12, "P": 0.68, "A": 0.15, "R": 0.28, "U": 0.88 }
+    }
+  ]
+}

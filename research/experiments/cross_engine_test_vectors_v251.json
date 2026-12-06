@@ -1,0 +1,225 @@
+{
+  "model_identity": "HTM_V01_UNIFIED_ACCOUNTS_V251",
+  "registry_version": "v2.5.1",
+  "rng_vectors_blake2b_16B": [
+    {
+      "world_seed": 2026120601,
+      "stream_id": 1,
+      "quarter_index": 0,
+      "entity_stable_id": 101,
+      "seed_128_hex": "0xb44138e4d0cfaca2e34a09d77fa733b4"
+    },
+    {
+      "world_seed": 123456789,
+      "stream_id": 2,
+      "quarter_index": 0,
+      "entity_stable_id": 0,
+      "seed_128_hex": "0x19cf0c815cb9990b50ad66a119701539"
+    },
+    {
+      "world_seed": 123456789,
+      "stream_id": 2,
+      "quarter_index": 1,
+      "entity_stable_id": 16777216,
+      "seed_128_hex": "0x9c73dbee520284dd8d38a7fe7f9970e2"
+    }
+  ],
+  "granary_40k_35k_exact_g": {
+    "retained_g": 38552166,
+    "spoiled_g": 1447834
+  },
+  "hamilton_clearing_3b_1s_g": {
+    "total_D_g": 3000,
+    "total_S_g": 1000,
+    "bought_by_id": {
+      "101": 333,
+      "102": 333,
+      "103": 334
+    },
+    "sold_by_id": {
+      "201": 1000
+    }
+  },
+  "deterministic_12q_fixed_climate_1_0": {
+    "initial_hashes": {
+      "H_X": "52c7eb35d94f320fe08272bbf0796882f0463c6077bfdf0d2bbe06b0117dc78a",
+      "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+      "H_snapshot": "ff61879e7b61946dc9c1b429da65abc4fdca610071a640e4d31c9df9d8e6a5bf"
+    },
+    "q12_hashes": {
+      "H_X": "fd39fe4e7fed73d5d11e15a916f21e5e77e807bd08f3325887d61d9f37487945",
+      "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+      "H_snapshot": "bf756b5aa8c3ffed9b9de4bd01a679c3fb79139e7346a80e7d96c36d23e7810f"
+    },
+    "quarters": [
+      {
+        "quarter": 0,
+        "year_offset": 0.0,
+        "season": 0,
+        "total_pop": 1210,
+        "births": 18,
+        "deaths": 8,
+        "pop_err": 0,
+        "total_grain_kg": 139187.141,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.740818,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      },
+      {
+        "quarter": 1,
+        "year_offset": 0.25,
+        "season": 1,
+        "total_pop": 1217,
+        "births": 18,
+        "deaths": 11,
+        "pop_err": 0,
+        "total_grain_kg": 81111.044,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.548812,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      },
+      {
+        "quarter": 2,
+        "year_offset": 0.5,
+        "season": 2,
+        "total_pop": 1225,
+        "births": 16,
+        "deaths": 8,
+        "pop_err": 0,
+        "total_grain_kg": 379685.102,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.40657,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      },
+      {
+        "quarter": 3,
+        "year_offset": 0.75,
+        "season": 3,
+        "total_pop": 1234,
+        "births": 18,
+        "deaths": 9,
+        "pop_err": 0,
+        "total_grain_kg": 312912.962,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.301194,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      },
+      {
+        "quarter": 4,
+        "year_offset": 1.0,
+        "season": 0,
+        "total_pop": 1246,
+        "births": 18,
+        "deaths": 6,
+        "pop_err": 0,
+        "total_grain_kg": 247574.846,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.229925,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      },
+      {
+        "quarter": 5,
+        "year_offset": 1.25,
+        "season": 1,
+        "total_pop": 1259,
+        "births": 20,
+        "deaths": 7,
+        "pop_err": 0,
+        "total_grain_kg": 183640.232,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.182775,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      },
+      {
+        "quarter": 6,
+        "year_offset": 1.5,
+        "season": 2,
+        "total_pop": 1279,
+        "births": 27,
+        "deaths": 7,
+        "pop_err": 0,
+        "total_grain_kg": 430955.726,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.150382,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      },
+      {
+        "quarter": 7,
+        "year_offset": 1.75,
+        "season": 3,
+        "total_pop": 1279,
+        "births": 16,
+        "deaths": 16,
+        "pop_err": 0,
+        "total_grain_kg": 359383.324,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.15,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      },
+      {
+        "quarter": 8,
+        "year_offset": 2.0,
+        "season": 0,
+        "total_pop": 1284,
+        "births": 17,
+        "deaths": 12,
+        "pop_err": 0,
+        "total_grain_kg": 290527.658,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.15,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      },
+      {
+        "quarter": 9,
+        "year_offset": 2.25,
+        "season": 1,
+        "total_pop": 1293,
+        "births": 15,
+        "deaths": 6,
+        "pop_err": 0,
+        "total_grain_kg": 223348.417,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.15,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      },
+      {
+        "quarter": 10,
+        "year_offset": 2.5,
+        "season": 2,
+        "total_pop": 1285,
+        "births": 10,
+        "deaths": 18,
+        "pop_err": 0,
+        "total_grain_kg": 475749.895,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.15,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      },
+      {
+        "quarter": 11,
+        "year_offset": 2.75,
+        "season": 3,
+        "total_pop": 1293,
+        "births": 20,
+        "deaths": 12,
+        "pop_err": 0,
+        "total_grain_kg": 402044.473,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.15,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      }
+    ]
+  }
+}

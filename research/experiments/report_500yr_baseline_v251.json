@@ -1,0 +1,29 @@
+{
+  "experiment": "V251_500yr_6settlement_unified_accounts_baseline",
+  "model_identity": "HTM_V01_UNIFIED_ACCOUNTS_V251",
+  "python_version": "3.11.2",
+  "numpy_version": "2.1.3",
+  "platform": "Linux-6.12.105+-x86_64-with-glibc2.36",
+  "initial_total_pop": 1200,
+  "final_total_pop": 2757,
+  "annualized_pop_growth_pct": 0.1665,
+  "pop_weighted_mean_kcal_day": 2017.74,
+  "zero_grain_quarters_pct": 0.0,
+  "final_institutional_archetypes": {
+    "BUREAUCRATIC_PROTO_STATE": 2,
+    "COUNCIL_CONFEDERATION": 4
+  },
+  "max_pop_err": 0,
+  "max_grain_err_g": 0,
+  "initial_hashes": {
+    "H_X": "52c7eb35d94f320fe08272bbf0796882f0463c6077bfdf0d2bbe06b0117dc78a",
+    "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+    "H_snapshot": "ff61879e7b61946dc9c1b429da65abc4fdca610071a640e4d31c9df9d8e6a5bf"
+  },
+  "final_hashes": {
+    "H_X": "9380c3b71795b8f861dd56265fa9f9d37af688baf37ef46cbb5d9d98cdba52be",
+    "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+    "H_snapshot": "862b508dbc5c7dbf1580236db902719549d81d22fa017e72ee7462fa8cdeb4bb"
+  },
+  "permutation_invariant_500yr": true
+}

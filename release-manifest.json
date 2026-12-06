@@ -1,0 +1,18 @@
+{
+  "project": "Humanity: Ten Millennia",
+  "episode": "文明种子",
+  "channel": "candidate",
+  "gameVersion": "0.1.0-alpha.1",
+  "engineVersion": "0.1.0-alpha.1",
+  "modelVersion": "2.5.1",
+  "modelIdentity": "HTM_V01_UNIFIED_ACCOUNTS_V251",
+  "dataVersion": "dec-0009-qa1-world.1",
+  "apiVersion": 1,
+  "saveProtocol": 1,
+  "rngProtocol": 1,
+  "decision": "DEC-0009",
+  "referenceCommit": "9771183071bcfd264134fa59bbdff5cabff1a045",
+  "modelAcceptance": "DEC-0009-QA1-conditional",
+  "independentAcceptance": null,
+  "services": { "browserSimulation": true, "localIndexedDb": true, "cloudSave": false, "accounts": false }
+}
