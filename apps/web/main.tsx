@@ -59,7 +59,8 @@ function App() {
   const [newDialog, setNewDialog] = useState(false)
   const [experiment, setExperiment] = useState<LabResult | null>(null)
   const [jump, setJump] = useState(10)
-  const lock = useRef(false)
+  const operation = useRef<Promise<void> | null>(null)
+  const playerActions = useRef(0)
   const active = useRef<{ id: string; revision: number; savedAtQuarter: number; dirty: boolean }>({ id: crypto.randomUUID(), revision: 0, savedAtQuarter: 0, dirty: false })
   const announce = (value: string) => { setToast(value); setAlert('') }
   const fail = (error: unknown) => { setAlert(error instanceof Error ? error.message : String(error)); setSpeed(0); setToast('') }
@@ -88,11 +89,17 @@ function App() {
   }, [client])
 
   async function perform(action: () => Promise<void>, showBusy = true) {
-    if (lock.current) return
-    lock.current = true
-    if (showBusy) setBusy(true)
-    try { await action() } catch (error) { fail(error) }
-    finally { lock.current = false; if (showBusy) setBusy(false) }
+    if (!showBusy && operation.current) return
+    if (showBusy) { playerActions.current++; setBusy(true) }
+    // An autosave may already be waiting on the worker. Let player actions
+    // wait in order, while background timers skip an occupied slot.
+    const next = (operation.current ?? Promise.resolve()).then(async () => {
+      try { await action() } catch (error) { fail(error) }
+      finally { if (showBusy && --playerActions.current === 0) setBusy(false) }
+    })
+    operation.current = next
+    await next
+    if (operation.current === next) operation.current = null
   }
   async function persist() {
     const snapshot = await client.ask<SnapshotReply>({ kind: 'snapshot' })
@@ -119,7 +126,7 @@ function App() {
   }, [speed, world?.quarter, viewing])
   useEffect(() => {
     if (!world || speed || !active.current.dirty) return
-    const timer = setTimeout(() => void perform(async () => { await persist() }, false), 2000)
+    const timer = setTimeout(() => void perform(async () => { if (active.current.dirty) await persist() }, false), 2000)
     return () => clearTimeout(timer)
   }, [world, speed])
   function send(command: Command) {

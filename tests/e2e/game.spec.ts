@@ -144,3 +144,32 @@ test('runs 500 years in the browser worker and records render timing', async ({ 
     rafSamples: samples.length, frameP50Ms: samples[59], frameP95Ms: samples[113], maxFrameMs: samples.at(-1) }
   await info.attach('browser-performance', { body: JSON.stringify(report, null, 2), contentType: 'application/json' })
 })
+
+test('executes a player order submitted while autosave is waiting for the worker', async ({ page }) => {
+  await page.addInitScript(() => {
+    const deliver = Worker.prototype.postMessage
+    const state = window as Window & { htmSaving?: boolean }
+    Worker.prototype.postMessage = function (message, transfer) {
+      if (message.request?.kind === 'snapshot' && !state.htmSaving) {
+        state.htmSaving = true
+        // Delay transport only. The genuine worker and IndexedDB still handle the save.
+        setTimeout(() => {
+          state.htmSaving = false
+          Reflect.apply(deliver, this, transfer ? [message, transfer] : [message])
+        }, 1500)
+        return
+      }
+      Reflect.apply(deliver, this, transfer ? [message, transfer] : [message])
+    }
+  })
+  await page.goto('/')
+  await expect(page.getByTestId('quarter')).toHaveText('0')
+  await page.getByRole('button', { name: '劳动与建设' }).click()
+  await page.getByRole('button', { name: '下一季度' }).click()
+  await expect(page.getByTestId('quarter')).toHaveText('1')
+  await page.waitForFunction(() => (window as Window & { htmSaving?: boolean }).htmSaving === true)
+  await page.getByRole('button', { name: '申请扩建粮仓' }).click()
+  await expect(page.getByText('待执行 1 项')).toBeVisible()
+  await page.getByRole('button', { name: '下一季度' }).click()
+  await expect(page.getByTestId('quarter')).toHaveText('2')
+})
