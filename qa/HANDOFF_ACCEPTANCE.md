@@ -1,0 +1,26 @@
+# DEC-0009 · MODEL V2.5.1 · QA handoff revision 1
+
+Decision: CONDITIONAL IMPLEMENTATION ACCEPTANCE. Approved for execution-team local-first Alpha implementation only. Not a scientific validation, cloud-save security approval, or public production release.
+
+## Evidence
+- Original ZIP CRC valid; all 18 manifest entries matched; 19/19 original tests passed from repository root.
+- SQLite integrity_check ok, declared FK check zero, 24 business tables / 611 rows.
+- Upstream DEC-0007 ZIP and encyclopedia SHA-256 matched ASSET_DEPENDENCY_MANIFEST_v251.json. Both are research dependencies, not claimed to be synchronized V2.5.1 prose.
+- Independent Python 3.13.5 / NumPy 2.3.5 execution: 2,000 quarters, 1,200 to 2,757 population; max population and grain error zero; CSV and vectors byte-identical; baseline JSON identical except runtime metadata. Snapshot 862b508dbc5c7dbf1580236db902719549d81d22fa017e72ee7462fa8cdeb4bb.
+- Original dependency target Python 3.11.2 / NumPy 2.1.3 not independently installed here; GitHub Actions not executed remotely.
+- Additional 7 tests (26 total) passed. Actual Draft202012 JSON Schema validation covers representative valid envelope, missing core/config, malformed resource, negative telemetry, uint64 overflow. Hash tampering rejected explicitly. Original data and model equations unchanged.
+
+## QA modifications (not a new scientific model)
+1. Retained original workflow/config as inactive docs/templates files. Active CI verifies reference only, no deploy or secrets. No unsupported job-level hashFiles condition. Web jobs must be implemented and tested by execution team.
+2. Strengthened schema based on actual reference serializer, including all config, state, institution, labor, age and telemetry fields; hash check uses explicit exception. This schema is a structural check only. Runtime semantic validation, canonical numeric encoding, uint64 handling without JS Number precision loss, hash recomputation, uniqueness and matching IDs, bounds, and authorization remain required before accepting untrusted saves. Historical event/policy log and future interventions not fully implemented. Telemetry is not authenticated by core hash. Never enable cloud writes on this basis.
+3. Checked all five occupation aggregates and existing five mapped parameters; changed misleading exhaustive zero-drift claim. Remaining mappings, assumptions and historical prose require review; database seed summaries (e.g. annual crop capacity vs realized production, initial wood/stone, pottery) not equivalent to all registry states. No silent research parameter modifications.
+4. qa/verify_reference.py replays experiments in a temporary directory. Original submitted experiment files preserved. Original generation script is historical source, not recommended as an install command.
+
+## Stable defect status
+QA-V25-01/02: passed original path/import retest. QA-V25-03: original ID semantics restored in tested row. QA-V25-04: structural regression tests passed after QA patch, semantic and untrusted-save validation still open. QA-V25-05: original three SQLite cases passed; real D1 API ownership/CAS/409 not implemented. QA-V25-06: hard-coded incorrect URL removed. QA-V25-07/08: deploy disabled in handoff; production approvals and isolated bindings not implemented remotely. QA-V25-09: Python vectors reproducible, TypeScript PCG64/distributions, float/uint64 serialization and statistical equivalence criteria not implemented. KS p>0.05 is not proof of equivalence. QA-V25-10: specified UI fields restored; full event log open. QA-V25-11: two upstream asset hashes verified. QA-V25-12: household labor modeling remains research simplification. QA-V24-03: partial, not exhaustive. Other research defects remain open, including accumulated health, institutional dynamics, evidence and calibration. New QA-V251-01 structural schema weakness (patched/tested); QA-V251-02 unsafe/unready deployment configuration (quarantined); QA-V251-03 broad cross-carrier certification unsupported (claim narrowed); QA-V251-04 explicit snapshot hash validation (patched/tested).
+
+## GitHub/Cloudflare status
+Authenticated GitHub connector lists Windesk, Petal-Realms, ChatGPT-Web; GET liuzhide666/Humanity-Ten-Millennia returned 404. No repository creation action or authenticated local git transport exposed. No remote write. Do not use other repositories. Local Git bundle is transferable; remote repository should be created privately pending license review. Cloudflare account connection confirmed, but package lacks package.json, web client, TS engine, Worker entrypoint, actual D1 bindings and approved deployment. No cloud resources created or deployed. Do not deploy a report/demo pretending to be the game.
+
+## Execution gates
+Create private independent repository, import Git bundle, run remote reference CI. Build Vite/TypeScript app and reference vectors, local IndexedDB, map, policies, mobile/desktop e2e. Keep cloud writes off until API and data checks pass. Configure real Worker project, independent preview bindings, secrets, protected production and immutable QA evidence. Deploy only tested runnable application. Record URLs/commit/build and release.json/health checks. No production release authorized by this receipt.

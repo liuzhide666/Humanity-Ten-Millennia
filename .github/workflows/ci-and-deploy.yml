@@ -1,0 +1,60 @@
+name: Civilization Seed verification
+on:
+  push:
+    branches: ['main', 'game/**', 'handoff/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Clone advertised ref and verify event commit
+        shell: bash
+        env:
+          HTM_CHECKOUT_REF: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          HTM_CHECKOUT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          HTM_CHECKOUT_REPO: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$HTM_CHECKOUT_REPO" =~ ^[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+$ ]]
+          [[ "$HTM_CHECKOUT_SHA" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]
+          git check-ref-format "refs/heads/$HTM_CHECKOUT_REF"
+          git clone --no-tags --single-branch --branch "$HTM_CHECKOUT_REF" "$GITHUB_SERVER_URL/$HTM_CHECKOUT_REPO.git" .
+          git merge-base --is-ancestor "$HTM_CHECKOUT_SHA" HEAD
+          git checkout --detach "$HTM_CHECKOUT_SHA"
+          test "$(git rev-parse HEAD)" = "$HTM_CHECKOUT_SHA"
+          git rev-parse --show-object-format HEAD
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11.2'
+      - run: python -m pip install -r research/reference-engine/requirements.txt -r qa/requirements.txt
+      - name: Verify scientific reference
+        run: |
+          if test -f database/humanity_ten_millennia_db_v2.5.1.sqlite; then
+            python -m unittest discover -s research/reference-engine -p 'test*.py' -v
+            python scripts/verify_cross_carrier_sync.py
+            python qa/verify_reference.py
+          else
+            python qa/verify_public_reference.py
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npm run test:cross
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: candidate-build-and-browser-evidence
+          path: |
+            dist/
+            build-worker/
+            test-results/
+            qa/generated/cross-engine.json

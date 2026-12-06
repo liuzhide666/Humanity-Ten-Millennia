@@ -1,0 +1,36 @@
+{
+  "name": "humanity-ten-millennia",
+  "version": "0.1.0-alpha.1",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "npm run typecheck && vite build && esbuild apps/api/worker.ts --bundle --format=esm --platform=browser --outfile=build-worker/worker.mjs && node scripts/build-release.mjs",
+    "preview": "vite preview --host 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:pressure": "node --import tsx scripts/pressure.ts",
+    "test:cross": "node --import tsx scripts/compare-engines.ts",
+    "deploy:candidate": "node scripts/deploy-candidate.mjs"
+  },
+  "dependencies": {
+    "@noble/hashes": "2.0.1",
+    "react": "19.2.3",
+    "react-dom": "19.2.3"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.58.2",
+    "@types/node": "24.10.1",
+    "@types/react": "19.2.7",
+    "@types/react-dom": "19.2.3",
+    "esbuild": "0.27.7",
+    "tsx": "4.21.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.1",
+    "vitest": "4.0.18"
+  }
+}

@@ -1,0 +1,129 @@
+[
+  {
+    "seed": "2026120601",
+    "quarters": 12,
+    "climate": 1,
+    "elapsedMs": 64,
+    "compared": 30768,
+    "differingFields": 0,
+    "maxFloatDelta": 0,
+    "finalPopulation": 1293,
+    "pythonPopulation": 1293,
+    "typescript": {
+      "H_X": "fd39fe4e7fed73d5d11e15a916f21e5e77e807bd08f3325887d61d9f37487945",
+      "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+      "H_snapshot": "bf756b5aa8c3ffed9b9de4bd01a679c3fb79139e7346a80e7d96c36d23e7810f"
+    },
+    "python": {
+      "H_X": "fd39fe4e7fed73d5d11e15a916f21e5e77e807bd08f3325887d61d9f37487945",
+      "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+      "H_snapshot": "bf756b5aa8c3ffed9b9de4bd01a679c3fb79139e7346a80e7d96c36d23e7810f"
+    },
+    "errors": []
+  },
+  {
+    "seed": "2026120601",
+    "quarters": 2000,
+    "elapsedMs": 1819,
+    "compared": 75040,
+    "differingFields": 0,
+    "maxFloatDelta": 2.7755575615628914e-17,
+    "finalPopulation": 2757,
+    "pythonPopulation": 2757,
+    "typescript": {
+      "H_X": "9380c3b71795b8f861dd56265fa9f9d37af688baf37ef46cbb5d9d98cdba52be",
+      "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+      "H_snapshot": "862b508dbc5c7dbf1580236db902719549d81d22fa017e72ee7462fa8cdeb4bb"
+    },
+    "python": {
+      "H_X": "9380c3b71795b8f861dd56265fa9f9d37af688baf37ef46cbb5d9d98cdba52be",
+      "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+      "H_snapshot": "862b508dbc5c7dbf1580236db902719549d81d22fa017e72ee7462fa8cdeb4bb"
+    },
+    "errors": []
+  },
+  {
+    "seed": "0",
+    "quarters": 2000,
+    "elapsedMs": 1478,
+    "compared": 75040,
+    "differingFields": 0,
+    "maxFloatDelta": 0,
+    "finalPopulation": 2772,
+    "pythonPopulation": 2772,
+    "typescript": {
+      "H_X": "e46c99e5e00aef4009cd62794df417bc823a7fe72a186781484d4fe4d9a8179f",
+      "H_M": "04c70e685f3370e2b67f02fd83f5c92f0c4012b74f950aac0a70fa6bb7b6eb1e",
+      "H_snapshot": "3c36851c23b5c37919d84119fe56c17ba2604fa76ce3c8f6642c46bc9a457b6b"
+    },
+    "python": {
+      "H_X": "e46c99e5e00aef4009cd62794df417bc823a7fe72a186781484d4fe4d9a8179f",
+      "H_M": "04c70e685f3370e2b67f02fd83f5c92f0c4012b74f950aac0a70fa6bb7b6eb1e",
+      "H_snapshot": "3c36851c23b5c37919d84119fe56c17ba2604fa76ce3c8f6642c46bc9a457b6b"
+    },
+    "errors": []
+  },
+  {
+    "seed": "7271720",
+    "quarters": 2000,
+    "elapsedMs": 1242,
+    "compared": 75040,
+    "differingFields": 0,
+    "maxFloatDelta": 0,
+    "finalPopulation": 3085,
+    "pythonPopulation": 3085,
+    "typescript": {
+      "H_X": "91cc251ae18f1d95aa36ae38e200473bc8af4276e2b2c06877b3114e4e1471ec",
+      "H_M": "8c8400ba53c228402b82e9820621bd3b2fb7973b56988b40fce8dbd461d8a6fc",
+      "H_snapshot": "3d559cf09671c1745b8a420d3335ff0b8b8277fb16f75749224ec52b758ef52f"
+    },
+    "python": {
+      "H_X": "91cc251ae18f1d95aa36ae38e200473bc8af4276e2b2c06877b3114e4e1471ec",
+      "H_M": "8c8400ba53c228402b82e9820621bd3b2fb7973b56988b40fce8dbd461d8a6fc",
+      "H_snapshot": "3d559cf09671c1745b8a420d3335ff0b8b8277fb16f75749224ec52b758ef52f"
+    },
+    "errors": []
+  },
+  {
+    "seed": "9007199254740993",
+    "quarters": 2000,
+    "elapsedMs": 1298,
+    "compared": 75040,
+    "differingFields": 0,
+    "maxFloatDelta": 0,
+    "finalPopulation": 2244,
+    "pythonPopulation": 2244,
+    "typescript": {
+      "H_X": "356764153ae291df8bb485a6e04c8fccedfdbd0d266f90991acbe8719b4ff728",
+      "H_M": "30d478a02f50cab3f33389036d293be10814dc720a22c71bf3155fca387a611f",
+      "H_snapshot": "e861ca9fcb2c2489723df2b8bdd90530b7da5ce169f006e83cf61353a1994c2f"
+    },
+    "python": {
+      "H_X": "356764153ae291df8bb485a6e04c8fccedfdbd0d266f90991acbe8719b4ff728",
+      "H_M": "30d478a02f50cab3f33389036d293be10814dc720a22c71bf3155fca387a611f",
+      "H_snapshot": "e861ca9fcb2c2489723df2b8bdd90530b7da5ce169f006e83cf61353a1994c2f"
+    },
+    "errors": []
+  },
+  {
+    "seed": "18446744073709551615",
+    "quarters": 2000,
+    "elapsedMs": 1263,
+    "compared": 75040,
+    "differingFields": 0,
+    "maxFloatDelta": 2.7755575615628914e-17,
+    "finalPopulation": 1956,
+    "pythonPopulation": 1956,
+    "typescript": {
+      "H_X": "350e0a9f58c8c7da684bc7833fee0ff1cde01943579a62fae30683bab6327280",
+      "H_M": "f54d1a5c7dee0da182e89b7623f198fb6110f4d26b7ba2f6f20172903ca3851c",
+      "H_snapshot": "52eb0fef6a5433187a67554a658bafdd24a9bd48aeb3f5e0a7ca4819d101c4df"
+    },
+    "python": {
+      "H_X": "350e0a9f58c8c7da684bc7833fee0ff1cde01943579a62fae30683bab6327280",
+      "H_M": "f54d1a5c7dee0da182e89b7623f198fb6110f4d26b7ba2f6f20172903ca3851c",
+      "H_snapshot": "52eb0fef6a5433187a67554a658bafdd24a9bd48aeb3f5e0a7ca4819d101c4df"
+    },
+    "errors": []
+  }
+]
