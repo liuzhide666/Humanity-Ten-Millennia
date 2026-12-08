@@ -1,0 +1,11 @@
+[package]
+name = "civ-storage"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+civ-protocol.workspace = true
+rusqlite = { version = "=0.37.0", features = ["bundled"] }
+zstd = "=0.13.3"

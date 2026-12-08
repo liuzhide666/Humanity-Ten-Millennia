@@ -1,0 +1,165 @@
+use civ_core::{
+    runtime::World,
+    worker::{Action, Ticket, Worker},
+};
+use civ_protocol::command::PlayerCommand;
+use godot::prelude::*;
+use std::collections::VecDeque;
+use std::sync::mpsc::TryRecvError;
+
+#[derive(GodotClass)]
+#[class(init, base=RefCounted)]
+struct HtmWorld {
+    worker: Option<Worker>,
+    replies: VecDeque<Ticket>,
+}
+
+#[godot_api]
+impl HtmWorld {
+    #[func]
+    fn open(&mut self, world_id: GString, seed: GString) -> bool {
+        if self.worker.is_some() {
+            return false;
+        }
+        let id = world_id.to_string();
+        let seed = seed.to_string();
+        let (Ok(world_id), Ok(world_seed)) = (id.parse::<u64>(), seed.parse::<u64>()) else {
+            return false;
+        };
+        if id != world_id.to_string() || seed != world_seed.to_string() {
+            return false;
+        }
+        match World::create(world_id, world_seed).and_then(|world| Worker::spawn(world, 64)) {
+            Ok(worker) => {
+                self.worker = Some(worker);
+                true
+            }
+            Err(error) => {
+                godot_error!("Native world creation failed: {error}");
+                false
+            }
+        }
+    }
+
+    #[func]
+    fn submit(&mut self, wire: GString) -> bool {
+        if wire.len() > 4096 {
+            return false;
+        }
+        match serde_json::from_str::<PlayerCommand>(&wire.to_string()) {
+            Ok(command) => self.send(Action::Submit(command)),
+            Err(_) => false,
+        }
+    }
+
+    #[func]
+    fn advance(&mut self, quarters: i64) -> bool {
+        let Ok(quarters) = u64::try_from(quarters) else {
+            return false;
+        };
+        self.send(Action::Advance(quarters))
+    }
+
+    #[func]
+    fn pause(&mut self) -> bool {
+        self.send(Action::Pause)
+    }
+    #[func]
+    fn resume(&mut self) -> bool {
+        self.send(Action::Resume)
+    }
+    #[func]
+    fn cancel_run(&mut self) -> bool {
+        self.send(Action::CancelRun)
+    }
+    #[func]
+    fn status(&mut self) -> bool {
+        self.send(Action::Status)
+    }
+
+    #[func]
+    fn read_journal(&mut self, from_quarter: i64, from_event: i64, limit: i64) -> bool {
+        let (Ok(from_quarter), Ok(from_event), Ok(limit)) = (
+            u64::try_from(from_quarter),
+            usize::try_from(from_event),
+            usize::try_from(limit),
+        ) else {
+            return false;
+        };
+        self.send(Action::Journal {
+            from_quarter,
+            from_event,
+            limit,
+        })
+    }
+
+    #[func]
+    fn acknowledge(&mut self, quarter: i64) -> bool {
+        let Ok(through) = u64::try_from(quarter) else {
+            return false;
+        };
+        self.send(Action::Acknowledge(through))
+    }
+
+    #[func]
+    fn read_render(&self, previous_version: i64) -> GString {
+        let Some(worker) = &self.worker else {
+            return GString::new();
+        };
+        let frame = worker.render_snapshot();
+        if u64::try_from(previous_version).is_ok_and(|old| old >= frame.version) {
+            return GString::new();
+        }
+        serialize(frame.as_ref())
+    }
+
+    #[func]
+    fn poll_reply(&mut self) -> GString {
+        let Some(ticket) = self.replies.front() else {
+            return GString::new();
+        };
+        match ticket.try_recv() {
+            Err(TryRecvError::Empty) => GString::new(),
+            response => {
+                self.replies.pop_front();
+                match response {
+                    Ok(Ok(reply)) => serialize(&reply),
+                    Ok(Err(error)) => {
+                        serialize(&serde_json::json!({"reply": "ERROR", "data": error}))
+                    }
+                    Err(_) => serialize(
+                        &serde_json::json!({"reply": "ERROR", "data": "native worker disconnected"}),
+                    ),
+                }
+            }
+        }
+    }
+}
+
+impl HtmWorld {
+    fn send(&mut self, action: Action) -> bool {
+        let Some(worker) = &self.worker else {
+            return false;
+        };
+        if self.replies.len() >= 256 {
+            return false;
+        }
+        match worker.request(action) {
+            Ok(ticket) => {
+                self.replies.push_back(ticket);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+}
+
+fn serialize(value: &impl serde::Serialize) -> GString {
+    match serde_json::to_string(value) {
+        Ok(wire) => GString::from(&wire),
+        Err(error) => {
+            godot_error!("Native JSON encoding failed: {error}");
+            GString::new()
+        }
+    }
+}

@@ -1,0 +1,16 @@
+[package]
+name = "civ-gdext"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+civ-core.workspace = true
+civ-protocol.workspace = true
+godot = { version = "=0.5.6", default-features = false, features = ["api-4-7"] }
+serde.workspace = true
+serde_json.workspace = true

@@ -1,0 +1,40 @@
+{
+  "adr_state": "CONDITIONALLY_APPROVED_MAINLINE",
+  "rust": {
+    "channel": "1.100.1",
+    "commit": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
+    "cargo_lock_sha256": "771e2d777ef8782ce3f4978cd30892b94599b977ea099edf6fdde3182a08aee7"
+  },
+  "godot": {
+    "version": "4.7.2.stable",
+    "linux_x64_zip_sha256": "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4",
+    "windows_x64_zip_sha256": "731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953",
+    "export_templates_sha256": "f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011"
+  },
+  "gdext": {
+    "crate_version": "0.5.6",
+    "api": "4.7",
+    "debug": "Strict",
+    "release": "Balanced"
+  },
+  "sqlite": {
+    "libsqlite3-sys": "0.35.0",
+    "rusqlite": "0.37.0",
+    "bundled": true
+  },
+  "zstd": {
+    "zstd-sys": "2.2.0+zstd.1.6.0",
+    "zstd": "0.13.3"
+  },
+  "actions": {
+    "actions/setup-python": "a26af69be951a213d495a4c3e4e4022e16d87065",
+    "actions/upload-artifact": "ea165f8d65b6e75b540449e92b4886f43607fa02"
+  },
+  "windows_final": {
+    "target": "x86_64-pc-windows-msvc",
+    "msvc_toolset": null,
+    "windows_sdk": null,
+    "inno_setup": null,
+    "status": "PENDING_VERIFIED_WINDOWS_LOCK"
+  }
+}

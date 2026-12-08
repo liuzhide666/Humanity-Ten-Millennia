@@ -1,0 +1,30 @@
+{
+  "rng_sha256": "47886b3e08274380cb5ce3b51858b34cc453f5b3a0121a2b86a3b27ebac7cc1a",
+  "threaded": {
+    "bench-02": "862b508dbc5c7dbf1580236db902719549d81d22fa017e72ee7462fa8cdeb4bb",
+    "bench-03-n64": "b85a2e56287cb8b60786d48d20c248a1e0e0d9782beb80a1934917ca8c6d6355"
+  },
+  "trajectories": {
+    "bench-01-fixed": {
+      "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+      "H_X": "fd39fe4e7fed73d5d11e15a916f21e5e77e807bd08f3325887d61d9f37487945",
+      "H_snapshot": "bf756b5aa8c3ffed9b9de4bd01a679c3fb79139e7346a80e7d96c36d23e7810f",
+      "telemetry.csv": "f515dae2be786e28bab7ec2f4bbb3d7b12be2259bdde2e39533beeaa8f8e20d9",
+      "timeline.jsonl": "43937b2f6b80846391e16a9b09248f25aa9e6bf34f0f38eaa72da202ff898f0d"
+    },
+    "bench-01-free": {
+      "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+      "H_X": "5fb96380bab112f851433a3be5dcaacaec00fa498d8e7c84a27e01690ca7ce27",
+      "H_snapshot": "7d19e7fca81dd0009b77684b9359a667400d2561bcabb9019ddf9a8b10500507",
+      "telemetry.csv": "2f6bbbb170c68d5c5a5f523818767e067214a4e438acb718a8aaa4d684f7348f",
+      "timeline.jsonl": "eb6513de2d9ba9ab5f6f01dbf3b62663de4580f3cd33c06767b6f9b5dfdd3039"
+    },
+    "bench-02": {
+      "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+      "H_X": "9380c3b71795b8f861dd56265fa9f9d37af688baf37ef46cbb5d9d98cdba52be",
+      "H_snapshot": "862b508dbc5c7dbf1580236db902719549d81d22fa017e72ee7462fa8cdeb4bb",
+      "telemetry.csv": "e5dbb85a87c3962ac348d6b1b935f699416f4c39159b0b2c59b7d118e5234ac0",
+      "timeline.jsonl": "0946cfc2ff6c095d70b5710c20398cfd94d324d6087e1a8476440edc33b4ebc3"
+    }
+  }
+}

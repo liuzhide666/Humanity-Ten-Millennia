@@ -1,0 +1,22 @@
+[workspace]
+members = ["crates/civ-protocol", "crates/civ-core", "crates/civ-headless", "crates/civ-gdext", "crates/civ-lab", "crates/civ-storage"]
+exclude = ["rust", "rust-bridge"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace.dependencies]
+civ-protocol = { path = "crates/civ-protocol" }
+civ-core = { path = "crates/civ-core" }
+civ-lab = { path = "crates/civ-lab" }
+civ-storage = { path = "crates/civ-storage" }
+rayon = "=1.11.0"
+serde = { version = "=1.0.228", features = ["derive"] }
+serde_json = { version = "=1.0.149", features = ["arbitrary_precision"] }
+
+[profile.release]
+overflow-checks = true

@@ -1,0 +1,15 @@
+config_version=5
+
+[application]
+config/name="Humanity Ten Millennia · N01-B"
+run/main_scene="res://main.tscn"
+run/max_fps=60
+
+[display]
+window/size/viewport_width=1040
+window/size/viewport_height=680
+window/stretch/mode="canvas_items"
+window/vsync/vsync_mode=0
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
