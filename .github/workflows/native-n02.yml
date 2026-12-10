@@ -63,6 +63,17 @@ jobs:
             cp "$target/civ-headless" "$target/libciv_gdext.so" evidence/binaries/
           fi
           (cd evidence/binaries && sha256sum *) | tee evidence/native-binaries.sha256
+      - name: Measure platform math at the first observed S4 differences
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        env:
+          NATIVE_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          probe="evidence/binaries/probe-s4-tool-rounding"
+          if [[ "$RUNNER_OS" == Windows ]]; then probe="$probe.exe"; fi
+          rustc --target "$NATIVE_TARGET" -C opt-level=3 -C lto=thin -C codegen-units=1 tools/probe_s4_tool_rounding.rs -o "$probe"
+          "$probe" | tee evidence/s4-platform-numeric-witness.txt
       - name: Test locked native workspace
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
