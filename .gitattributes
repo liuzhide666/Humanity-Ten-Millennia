@@ -1,0 +1,4 @@
+# These release inputs are verified as distributed bytes, including line endings.
+Cargo.lock -text
+crates/civ-protocol/data/*.json -text
+qa/native-fixtures/*.json -text
