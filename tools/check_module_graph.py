@@ -6,7 +6,7 @@ import subprocess
 
 def main():
     command = ["cargo", "metadata", "--format-version", "1", "--no-deps", "--locked", "--offline"]
-    result = subprocess.run(command, capture_output=True, text=True)
+    result = subprocess.run(command, capture_output=True, encoding="utf-8")
     if result.returncode:
         print(result.stderr, end="")
         return result.returncode
@@ -24,7 +24,7 @@ def main():
         assert local == expected[name], (name, local)
         if name in {"civ-protocol", "civ-core"}:
             assert not {"godot", "rusqlite", "zstd", "civ-probe"} & dependencies, (name, dependencies)
-        print(name, "→", ", ".join(sorted(local)) or "no project dependencies")
+        print(name, "->", ", ".join(sorted(local)) or "no project dependencies")
     return 0
 
 
