@@ -23,6 +23,53 @@ def run(binary, log, *args):
     return result.stdout
 
 
+def trajectory(binary, out, name, profile):
+    target = out / name
+    raw = run(binary, out / f"{name}-process", "--trace", FIXTURES / f"{name}.json", target)
+    result = json.loads(raw)
+    observed = {key: result[key] for key in ("H_X", "H_M", "H_snapshot")}
+    observed.update({file: digest((target / file).read_bytes()) for file in ("timeline.jsonl", "telemetry.csv")})
+    return profile, observed
+
+
+def random_protocol(binary, out, expected_digest):
+    raw = run(binary, out / "rng", "--rng", FIXTURES / "rng-v1-inputs.json")
+    rows = [json.loads(line) for line in raw.splitlines()]
+    return {"trials": 186, "sha256": expected_digest}, {"trials": len(rows), "sha256": digest(canonical(rows))}
+
+
+def threaded(binary, out, name, expected_hash):
+    fixture = FIXTURES / f"{name}.json"
+    work = json.loads(fixture.read_bytes())
+    observed = {}
+    for threads in (1, 4):
+        raw = run(binary, out / f"{name}-t{threads}", "--bench", work["case"],
+                  "--settlements", work["settlements"], "--quarters", work["quarters"], "--worlds", 1,
+                  "--threads", threads, "--workload", fixture)
+        report = json.loads(raw)
+        observed[str(threads)] = {
+            "max_ledger_errors": report["max_ledger_errors"],
+            "final_snapshot_hashes": report["final_snapshot_hashes"],
+        }
+    expected = {"max_ledger_errors": [[0, 0]], "final_snapshot_hashes": [expected_hash]}
+    return {"1": expected, "4": expected, "same_thread_results": True}, {
+        **observed, "same_thread_results": observed["1"] == observed["4"],
+    }
+
+
+def audit(name, operation, *args):
+    try:
+        expected, observed = operation(*args)
+    except (OSError, KeyError, ValueError, subprocess.SubprocessError) as exc:
+        result = {"status": "FAIL", "error": str(exc)}
+    else:
+        differences = {key: {"expected": value, "observed": observed.get(key)}
+                       for key, value in expected.items() if value != observed.get(key)}
+        result = {"status": "FAIL" if differences else "PASS", "differences": differences, "observed": observed}
+    print(f"{name}: {json.dumps(result, ensure_ascii=True)}", flush=True)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
@@ -32,38 +79,19 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=False)
     expected = json.loads((FIXTURES / "golden.json").read_bytes())
-    for name, profile in expected["trajectories"].items():
-        target = out / name
-        raw = run(binary, out / f"{name}-process", "--trace", FIXTURES / f"{name}.json", target)
-        actual = json.loads(raw)
-        for key in ("H_X", "H_M", "H_snapshot"):
-            if actual[key] != profile[key]:
-                raise ValueError(f"{name} {key}: expected {profile[key]}, got {actual[key]}; see timeline")
-        for file in ("timeline.jsonl", "telemetry.csv"):
-            if digest((target / file).read_bytes()) != profile[file]:
-                raise ValueError(f"{name} {file}: exact trajectory mismatch")
-    rng = run(binary, out / "rng", "--rng", FIXTURES / "rng-v1-inputs.json")
-    rows = [json.loads(line) for line in rng.splitlines()]
-    if len(rows) != 186 or digest(canonical(rows)) != expected["rng_sha256"]:
-        raise ValueError("RNG V1 result/state/cache mismatch; see rng.stdout")
-    for name in ("bench-02", "bench-03-n64"):
-        fixture = FIXTURES / f"{name}.json"
-        work = json.loads(fixture.read_bytes())
-        observed = []
-        for threads in (1, 4):
-            raw = run(binary, out / f"{name}-t{threads}", "--bench", work["case"],
-                      "--settlements", work["settlements"], "--quarters", work["quarters"], "--worlds", 1,
-                      "--threads", threads, "--workload", fixture)
-            report = json.loads(raw)
-            if report["max_ledger_errors"] != [[0, 0]]:
-                raise ValueError(f"{name} ledger errors on {threads} threads")
-            observed.append(report["final_snapshot_hashes"][0])
-        if observed != [expected["threaded"][name]] * 2:
-            raise ValueError(f"{name} thread determinism failed: {observed}")
-    (out / "result.json").write_text(json.dumps({"status": "PASS", "rng_trials": len(rows),
-                                                "binary_sha256": digest(binary.read_bytes())}) + "\n")
-    print("Exact RNG, fixed/free and 2,000-quarter trajectories, and 1/4-thread determinism passed.")
+    checks = {f"trajectory/{name}": audit(f"trajectory/{name}", trajectory, binary, out, name, profile)
+              for name, profile in expected["trajectories"].items()}
+    checks["rng"] = audit("rng", random_protocol, binary, out, expected["rng_sha256"])
+    threaded_profiles = {name: profile["H_snapshot"] for name, profile in expected["trajectories"].items()}
+    threaded_profiles.update(expected["threaded"])
+    for name, expected_hash in threaded_profiles.items():
+        checks[f"threads/{name}"] = audit(f"threads/{name}", threaded, binary, out, name, expected_hash)
+    passed = all(check["status"] == "PASS" for check in checks.values())
+    report = {"status": "PASS" if passed else "FAIL", "rng_trials": checks["rng"].get("observed", {}).get("trials"),
+              "binary_sha256": digest(binary.read_bytes()), "checks": checks}
+    (out / "result.json").write_text(json.dumps(report, indent=2) + "\n")
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
