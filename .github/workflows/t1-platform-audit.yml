@@ -1,0 +1,46 @@
+name: T1 platform diagnostics
+on:
+  push:
+    branches: ['candidate/native-t1-platform-audit']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout diagnostics
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --no-tags --single-branch --branch candidate/native-t1-platform-audit "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" .
+          git checkout --detach "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.11.2'
+      - name: Execute host math functions and retain their raw bits
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          probe=evidence/probe
+          if [[ "$RUNNER_OS" == Windows ]]; then probe="$probe.exe"; fi
+          rustc -vV | tee evidence/rustc.txt
+          rustc --edition 2024 --target "$TARGET" -C opt-level=3 tools/t1_platform_probe.rs -o "$probe"
+          python -B tools/t1_platform_audit.py --binary "$probe" --out evidence/host-scan
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: t1-host-scan-${{ matrix.target }}
+          path: evidence
+          retention-days: 14
