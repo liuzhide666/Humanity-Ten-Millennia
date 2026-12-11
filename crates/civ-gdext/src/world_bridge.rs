@@ -18,27 +18,28 @@ struct HtmWorld {
 impl HtmWorld {
     #[func]
     fn open(&mut self, world_id: GString, seed: GString) -> bool {
-        if self.worker.is_some() {
-            return false;
-        }
-        let id = world_id.to_string();
-        let seed = seed.to_string();
-        let (Ok(world_id), Ok(world_seed)) = (id.parse::<u64>(), seed.parse::<u64>()) else {
-            return false;
+        self.start(world_id, seed, false)
+    }
+
+    #[func]
+    fn open_view(&mut self, world_id: GString, seed: GString) -> bool {
+        self.start(world_id, seed, true)
+    }
+
+    #[func]
+    fn read_render_v2(&self, previous_version: i64) -> GString {
+        let Some(frame) = self.worker.as_ref().and_then(Worker::render_snapshot_v2) else {
+            return GString::new();
         };
-        if id != world_id.to_string() || seed != world_seed.to_string() {
-            return false;
+        if u64::try_from(previous_version).is_ok_and(|old| old >= frame.version) {
+            return GString::new();
         }
-        match World::create(world_id, world_seed).and_then(|world| Worker::spawn(world, 64)) {
-            Ok(worker) => {
-                self.worker = Some(worker);
-                true
-            }
-            Err(error) => {
-                godot_error!("Native world creation failed: {error}");
-                false
-            }
-        }
+        serialize(frame.as_ref())
+    }
+
+    #[func]
+    fn audit_view(&mut self) -> bool {
+        self.send(Action::Audit)
     }
 
     #[func]
@@ -137,6 +138,37 @@ impl HtmWorld {
 }
 
 impl HtmWorld {
+    fn start(&mut self, world_id: GString, seed: GString, expanded: bool) -> bool {
+        if self.worker.is_some() {
+            return false;
+        }
+        let id = world_id.to_string();
+        let seed = seed.to_string();
+        let (Ok(world_id), Ok(world_seed)) = (id.parse::<u64>(), seed.parse::<u64>()) else {
+            return false;
+        };
+        if id != world_id.to_string() || seed != world_seed.to_string() {
+            return false;
+        }
+        let worker = World::create(world_id, world_seed).and_then(|world| {
+            if expanded {
+                Worker::spawn_observed(world, 64)
+            } else {
+                Worker::spawn(world, 64)
+            }
+        });
+        match worker {
+            Ok(worker) => {
+                self.worker = Some(worker);
+                true
+            }
+            Err(error) => {
+                godot_error!("Native world creation failed: {error}");
+                false
+            }
+        }
+    }
+
     fn send(&mut self, action: Action) -> bool {
         let Some(worker) = &self.worker else {
             return false;

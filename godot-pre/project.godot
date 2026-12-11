@@ -1,0 +1,22 @@
+config_version=5
+
+[application]
+config/name="文明纪元 · 河谷六聚落"
+run/main_scene="res://preview.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+config/description="六聚落原生表现切片"
+
+[display]
+window/size/viewport_width=1440
+window/size/viewport_height=900
+window/size/window_width_override=1440
+window/size/window_height_override=900
+window/size/min_width=960
+window/size/min_height=640
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+environment/defaults/default_clear_color=Color(0.1176, 0.1059, 0.0941, 1)

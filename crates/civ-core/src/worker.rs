@@ -3,7 +3,12 @@ use crate::{
     Checked,
     runtime::{CancelToken, QuarterRecord, World, WorldStatus},
 };
-use civ_protocol::command::{CommandEvent, PlayerCommand, Receipt, canonical_id};
+use civ_protocol::{
+    command::{CommandEvent, PlayerCommand, Receipt, canonical_id},
+    model::Hashes,
+    numeric::sha256,
+    render::RenderSnapshotV2,
+};
 use serde::Serialize;
 use std::sync::{
     Arc, Mutex,
@@ -55,6 +60,28 @@ impl RenderSnapshot {
     }
 }
 
+struct PublishedFrame {
+    summary: Arc<RenderSnapshot>,
+    view: Option<Arc<RenderSnapshotV2>>,
+}
+
+impl PublishedFrame {
+    fn collect(world: &World, expanded: bool) -> Self {
+        Self {
+            summary: Arc::new(RenderSnapshot::collect(world)),
+            view: expanded.then(|| Arc::new(crate::presentation::render(world))),
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub struct ScientificAudit {
+    pub tick: u64,
+    pub hashes: Hashes,
+    pub rng_history_sha256: String,
+    pub rng_streams: usize,
+}
+
 #[derive(Clone, Debug)]
 pub enum Action {
     Advance(u64),
@@ -64,6 +91,7 @@ pub enum Action {
     Submit(PlayerCommand),
     CancelCommand(u64),
     Status,
+    Audit,
     Journal {
         from_quarter: u64,
         from_event: usize,
@@ -101,6 +129,7 @@ pub enum Reply {
     Accepted,
     Receipt(Receipt),
     Status(Status),
+    Audit(ScientificAudit),
     Journal(JournalPage),
 }
 
@@ -109,16 +138,27 @@ type Request = (Action, SyncSender<Checked<Reply>>);
 
 pub struct Worker {
     sender: Option<SyncSender<Request>>,
-    render: Arc<Mutex<Arc<RenderSnapshot>>>,
+    render: Arc<Mutex<PublishedFrame>>,
     task: JoinHandle<World>,
 }
 
 impl Worker {
     pub fn spawn(world: World, telemetry_window: u64) -> Checked<Self> {
+        Self::start(world, telemetry_window, false)
+    }
+
+    pub fn spawn_observed(world: World, telemetry_window: u64) -> Checked<Self> {
+        Self::start(world, telemetry_window, true)
+    }
+
+    fn start(mut world: World, telemetry_window: u64, expanded: bool) -> Checked<Self> {
         if !(1..=4096).contains(&telemetry_window) {
             return Err("telemetry window outside supported range".into());
         }
-        let render = Arc::new(Mutex::new(Arc::new(RenderSnapshot::collect(&world))));
+        if expanded {
+            world.enable_observation();
+        }
+        let render = Arc::new(Mutex::new(PublishedFrame::collect(&world, expanded)));
         let (sender, receiver) = mpsc::sync_channel(MAILBOX_CAPACITY);
         let frames = Arc::clone(&render);
         let acked = world.tick();
@@ -129,6 +169,7 @@ impl Worker {
             delivered: acked,
             remaining: 0,
             error: None,
+            expanded,
         };
         let task = thread::Builder::new()
             .name("htm-world-owner".into())
@@ -154,7 +195,11 @@ impl Worker {
     }
 
     pub fn render_snapshot(&self) -> Arc<RenderSnapshot> {
-        Arc::clone(&self.render.lock().expect("render slot lock"))
+        Arc::clone(&self.render.lock().expect("render slot lock").summary)
+    }
+
+    pub fn render_snapshot_v2(&self) -> Option<Arc<RenderSnapshotV2>> {
+        self.render.lock().expect("render slot lock").view.clone()
     }
 
     /// Disconnect the queue, resolve admitted requests, then stop at a safe boundary.
@@ -173,6 +218,7 @@ struct Actor {
     delivered: u64,
     remaining: u64,
     error: Option<String>,
+    expanded: bool,
 }
 
 impl Actor {
@@ -184,7 +230,7 @@ impl Actor {
         self.remaining > 0 && self.world.status() == WorldStatus::Running && !self.blocked()
     }
 
-    fn run(mut self, receiver: &Receiver<Request>, render: &Mutex<Arc<RenderSnapshot>>) -> World {
+    fn run(mut self, receiver: &Receiver<Request>, render: &Mutex<PublishedFrame>) -> World {
         let cancel = CancelToken::default();
         loop {
             let available = if self.can_step() {
@@ -199,8 +245,8 @@ impl Actor {
                 Err(TryRecvError::Empty) => match self.world.advance(1, &cancel) {
                     Ok(report) => {
                         self.remaining -= report.committed;
-                        *render.lock().expect("render slot lock") =
-                            Arc::new(RenderSnapshot::collect(&self.world));
+                        let next = PublishedFrame::collect(&self.world, self.expanded);
+                        *render.lock().expect("render slot lock") = next;
                     }
                     Err(error) => {
                         self.error = Some(error);
@@ -236,6 +282,19 @@ impl Actor {
                     remaining: self.remaining,
                     telemetry_blocked: self.blocked(),
                     last_error: self.error.clone(),
+                }));
+            }
+            Action::Audit => {
+                if !self.expanded {
+                    return Err("scientific view audit requires an observed world".into());
+                }
+                let rng: Vec<_> = self.world.history().iter().map(|q| &q.rng).collect();
+                let bytes = serde_json::to_vec(&rng).map_err(|error| error.to_string())?;
+                return Ok(Reply::Audit(ScientificAudit {
+                    tick: self.world.tick(),
+                    hashes: self.world.snapshot()?.hashes,
+                    rng_history_sha256: sha256(&bytes),
+                    rng_streams: rng.iter().map(|events| events.len()).sum(),
                 }));
             }
             Action::Journal {

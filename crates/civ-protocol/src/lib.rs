@@ -5,3 +5,5 @@ pub mod command;
 pub mod model;
 pub mod numeric;
 pub mod workload;
+
+pub mod render;

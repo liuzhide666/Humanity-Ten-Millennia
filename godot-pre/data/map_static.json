@@ -1,0 +1,16 @@
+{
+  "protocol": "MAP-STATIC-DATA-V1",
+  "map_id": "neolithic-v01-valley",
+  "source": "ILLUSTRATIVE_LAYOUT",
+  "coordinate_unit": "visual_local_unit",
+  "visual_seed": 714921,
+  "bounds": [-67, -49, 67, 49],
+  "sites": [
+    {"id":"101","label":"河湾","terrain":"河流冲积岸","position":[-9,4],"accent":"#B9C58F"},
+    {"id":"102","label":"黄土台地","terrain":"旱地台地","position":[-30,-16],"accent":"#D9B780"},
+    {"id":"103","label":"沼泽边缘","terrain":"低地湿原","position":[18,21],"accent":"#A0BFA5"},
+    {"id":"104","label":"山麓","terrain":"岩质坡麓","position":[33,-8],"accent":"#B0B9A9"},
+    {"id":"105","label":"冲积扇","terrain":"河漫滩农地","position":[-28,26],"accent":"#CCB777"},
+    {"id":"106","label":"高地草原","terrain":"低木草甸","position":[14,-25],"accent":"#BFC69C"}
+  ]
+}

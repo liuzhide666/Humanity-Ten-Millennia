@@ -1,0 +1,331 @@
+extends Node3D
+
+const Assets := "res://assets/packs/neolithic_v01/"
+const Geometry := preload("res://view/algorithms.gd")
+const COLORS := [Color("#a4bd8d"), Color("#d8a571"), Color("#d8c275"), Color("#83b6ac"), Color("#bca4c6")]
+const ARCHETYPE := [Color("#b6886e"), Color("#b4a156"), Color("#83a9b4"), Color("#90ac81"), Color("#ad9db6")]
+
+var sites: Dictionary = {}
+var districts: Dictionary = {}
+var anchors: Dictionary = {}
+var noise := FastNoiseLite.new()
+var config: Dictionary
+var terrain_material := StandardMaterial3D.new()
+var water_material := ShaderMaterial.new()
+var canopy_material := StandardMaterial3D.new()
+var field_material := StandardMaterial3D.new()
+var furrow_material := StandardMaterial3D.new()
+var field_mesh := BoxMesh.new()
+var furrow_mesh := MultiMesh.new()
+var camera := Camera3D.new()
+var motion := true
+var target_season := 0
+var target_color := Color.WHITE
+var target_water := Color("#507981")
+var last_dwellings := {}
+
+func build(map: Dictionary) -> void:
+	config = JSON.parse_string(FileAccess.get_file_as_string(Assets + "terrain.json"))
+	noise.seed = int(map.visual_seed)
+	noise.frequency = 0.067
+	noise.fractal_octaves = 4
+	for site: Dictionary in map.sites:
+		sites[site.id] = site
+		var source := Vector2(float(site.position[0]), float(site.position[1]))
+		anchors[site.id] = Vector3(source.x, height(source.x, source.y), source.y)
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("#2a3430")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("#e4e3cd")
+	env.ambient_light_energy = 0.72
+	var world_env := WorldEnvironment.new()
+	world_env.environment = env
+	add_child(world_env)
+	var sunlight := DirectionalLight3D.new()
+	sunlight.rotation_degrees = Vector3(-46, -34, 0)
+	sunlight.light_color = Color("#fff0ce")
+	sunlight.light_energy = 0.83
+	sunlight.shadow_enabled = RenderingServer.get_current_rendering_method() == "forward_plus"
+	add_child(sunlight)
+	terrain_material.vertex_color_use_as_albedo = true
+	terrain_material.roughness = 1.0
+	terrain_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mesh_node(self, _terrain_mesh(), terrain_material)
+	water_material.shader = load(Assets + "water.gdshader")
+	water_material.set_shader_parameter("richness", 1.0 if sunlight.shadow_enabled else 0.58)
+	_mesh_node(self, _river_mesh(), water_material)
+	canopy_material.vertex_color_use_as_albedo = true
+	field_material.vertex_color_use_as_albedo = true
+	field_mesh.size = Vector3(2.05, 0.12, 2.25)
+	var row := BoxMesh.new()
+	row.size = Vector3(0.060, 0.018, 2.05)
+	furrow_material.albedo_color = Color("#4f4937")
+	furrow_material.roughness = 0.95
+	furrow_mesh.transform_format = MultiMesh.TRANSFORM_3D
+	furrow_mesh.mesh = row
+	furrow_mesh.instance_count = 7
+	for stripe: int in range(furrow_mesh.instance_count):
+		furrow_mesh.set_instance_transform(stripe, Transform3D(Basis.IDENTITY,
+			Vector3((stripe - 3) * 0.252, 0.077, 0)))
+	for id: String in sites:
+		_create_district(id)
+	add_child(camera)
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.far = 200
+	steer(Vector2.ZERO, 70.0)
+
+func river_at(z: float) -> float:
+	return 8.5 * sin(z * 0.099 + 0.38) + 0.12 * z + 1.5
+
+func river_half(z: float) -> float:
+	return 2.4 + 1.1 * smoothstep(3.0, 46.0, z) + 0.40 * sin(z * 0.33 + 0.4)
+
+func height(x: float, z: float) -> float:
+	var dist := absf(x - river_at(z))
+	var bank := smoothstep(river_half(z) - 0.4, river_half(z) + 7.2, dist)
+	var low := 2.1 + 1.9 * noise.get_noise_2d(x * 0.8, z * 0.8)
+	var flank := smoothstep(11.0, 48.0, absf(x + 0.1 * z))
+	var peak := pow(clampf((noise.get_noise_2d(x * 0.51 + 380.0, z * 0.48 - 200.0) + 0.50), 0.0, 1.2), 1.4)
+	var hills := flank * (1.8 + 13.8 * peak) * (0.85 + 0.35 * sin(z * 0.051 + 1.4))
+	return lerpf(-0.94, low + hills, bank)
+
+func _terrain_mesh() -> ArrayMesh:
+	var xyz := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var triangles := PackedInt32Array()
+	var palette: Dictionary = config.palette
+	const W := 127
+	const H := 97
+	for iy: int in range(H):
+		for ix: int in range(W):
+			var x := float(ix) - (W - 1) * 0.5
+			var z := float(iy) - (H - 1) * 0.5
+			var y := height(x, z)
+			xyz.append(Vector3(x, y, z))
+			var normal := Vector3(height(x - 0.3, z) - height(x + 0.3, z), 0.6,
+				height(x, z - 0.3) - height(x, z + 0.3)).normalized()
+			normals.append(normal)
+			var mottled := clampf(noise.get_noise_2d(x * 1.8, z * 1.4) * 0.8 + 0.46, 0.0, 1.0)
+			var tint := Color(palette.lowland).lerp(Color(palette.dry_soil), mottled * 0.76)
+			var scrub := clampf((noise.get_noise_2d(x + 109.0, z - 80.0) + 0.18) * 0.8, 0.0, 0.65)
+			tint = tint.lerp(Color(palette.woodland), scrub)
+			tint = tint.lerp(Color(palette.ridge), smoothstep(3.4, 10.8, y) * (0.85 - normal.y * 0.3))
+			var near_bank := 1.0 - smoothstep(river_half(z), river_half(z) + 4.0, absf(x - river_at(z)))
+			tint = tint.lerp(Color(palette.riparian), near_bank * 0.76)
+			colors.append(tint)
+	for iy: int in range(H - 1):
+		for ix: int in range(W - 1):
+			var a := iy * W + ix
+			triangles.append_array(PackedInt32Array([a, a + 1, a + W, a + 1, a + W + 1, a + W]))
+	var surfaces := []
+	surfaces.resize(Mesh.ARRAY_MAX)
+	surfaces[Mesh.ARRAY_VERTEX] = xyz
+	surfaces[Mesh.ARRAY_NORMAL] = normals
+	surfaces[Mesh.ARRAY_COLOR] = colors
+	surfaces[Mesh.ARRAY_INDEX] = triangles
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surfaces)
+	return mesh
+
+func _river_mesh() -> ArrayMesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for segment: int in range(120):
+		var z := -49.0 + segment * 0.825
+		var far := z + 0.825
+		for sample: Vector2 in [Vector2(-1, z), Vector2(1, z), Vector2(-1, far),
+				Vector2(1, z), Vector2(1, far), Vector2(-1, far)]:
+			var x := river_at(sample.y) + sample.x * (river_half(sample.y) + 0.20)
+			surface.set_uv(Vector2((sample.x+1.0)*0.5, (sample.y+49.0)/99.0))
+			surface.add_vertex(Vector3(x, -0.79, sample.y))
+	surface.generate_normals()
+	return surface.commit()
+
+func _create_district(id: String) -> void:
+	var center: Vector3 = anchors[id]
+	var plot := Node3D.new()
+	plot.position = center
+	add_child(plot)
+	var farms: Array[MeshInstance3D] = []
+	for index: int in range(5):
+		var span := Vector2(-6.0 + float(index % 3) * 2.25, 4.6 + floor(index / 3.0) * 2.45)
+		var tile := _mesh_node(plot, field_mesh, field_material)
+		tile.position = Vector3(span.x, height(center.x+span.x, center.z+span.y) - center.y + 0.10, span.y)
+		tile.rotation.y = -0.15
+		farms.append(tile)
+		var furrows := MultiMeshInstance3D.new()
+		furrows.multimesh = furrow_mesh
+		furrows.material_override = furrow_material
+		tile.add_child(furrows)
+	var dwellings := Node3D.new()
+	plot.add_child(dwellings)
+	var trees := _make_woodland(plot, center, int(id))
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.92
+	ring.outer_radius = 1.12
+	ring.rings = 24
+	ring.ring_segments = 7
+	var marker := _mesh_node(plot, ring, _mat(COLORS[0], true))
+	marker.position.y = 0.20
+	var silo_shape := CylinderMesh.new()
+	silo_shape.radial_segments = 8
+	silo_shape.height = 1.3
+	silo_shape.top_radius = 0.77
+	silo_shape.bottom_radius = 0.88
+	var silo := _mesh_node(plot, silo_shape, _mat(Color("#ac9068")))
+	silo.position = Vector3(2.5, height(center.x+2.5, center.z-0.7) - center.y + 0.65, -0.7)
+	var roof := CylinderMesh.new()
+	roof.radial_segments = 8
+	roof.top_radius = 0.0
+	roof.bottom_radius = 0.99
+	roof.height = 0.65
+	var cap := _mesh_node(silo, roof, _mat(Color(config.proxy_materials.thatch)))
+	cap.position.y = 0.9
+	var workshop := _house(plot, Vector2(-1.3, 1.6), center, 0.5, Color("#897d62"))
+	var stones := Node3D.new()
+	plot.add_child(stones)
+	var rock := SphereMesh.new()
+	rock.radial_segments = 5
+	rock.rings = 3
+	rock.radius = 0.36
+	rock.height = 0.5
+	for j: int in range(5):
+		var stone := _mesh_node(stones, rock, _mat(Color(config.palette.rock)))
+		stone.position = Vector3(3.7 + (j % 3) * 0.53, 0.15 + (j % 2) * 0.095, -2.55 - floor(j / 3.0) * 0.5)
+		stone.scale = Vector3(1.2, 0.8, 0.78)
+	districts[id] = {"dwellings":dwellings, "field":farms, "trees":trees, "ring":marker,
+		"granary":silo, "workshop":workshop, "quarry":stones}
+
+func _make_woodland(parent: Node3D, origin: Vector3, id: int) -> MultiMesh:
+	var crown := CylinderMesh.new()
+	crown.top_radius = 0.05
+	crown.bottom_radius = 0.72
+	crown.height = 1.44
+	crown.radial_segments = 6
+	crown.rings = 1
+	var multi := MultiMesh.new()
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.use_colors = true
+	multi.mesh = crown
+	multi.instance_count = 114
+	var visual := RandomNumberGenerator.new()
+	visual.seed = 714921 * 13 + id
+	for index: int in range(multi.instance_count):
+		var distance := 7.0 + 13.4 * sqrt(visual.randf())
+		var angle := visual.randf_range(-PI, PI)
+		var x := cos(angle) * distance + (2.2 if id % 2 == 0 else -2.2)
+		var z := sin(angle) * distance
+		var abs_z := origin.z + z
+		if absf(origin.x + x - river_at(abs_z)) < river_half(abs_z) + 0.90:
+			x += signf(x) * 6.0
+		var y := height(origin.x + x, abs_z) - origin.y
+		var factor := visual.randf_range(0.52, 1.4)
+		var pose := Transform3D(Basis.from_scale(Vector3(factor, factor * 0.97, factor)),
+			Vector3(x, y + factor * 0.77, z))
+		multi.set_instance_transform(index, pose)
+		multi.set_instance_color(index, Color.WHITE.darkened(visual.randf() * 0.34))
+	var rendered := MultiMeshInstance3D.new()
+	rendered.multimesh = multi
+	rendered.material_override = canopy_material
+	parent.add_child(rendered)
+	return multi
+
+func _house(parent: Node3D, position: Vector2, origin: Vector3, rotation: float, roof_color: Color) -> Node3D:
+	var house := Node3D.new()
+	house.position = Vector3(position.x, height(origin.x + position.x, origin.z + position.y) - origin.y, position.y)
+	house.rotation.y = rotation
+	parent.add_child(house)
+	var walls := BoxMesh.new()
+	walls.size = Vector3(0.91, 0.50, 0.80)
+	var corner := _mesh_node(house, walls, _mat(Color(config.proxy_materials.earth_wall)))
+	corner.position.y = 0.27
+	var cover := PrismMesh.new()
+	cover.size = Vector3(1.12, 0.49, 0.98)
+	var roof := _mesh_node(house, cover, _mat(roof_color))
+	roof.position.y = 0.68
+	var door := BoxMesh.new()
+	door.size = Vector3(0.23, 0.38, 0.030)
+	var trim := _mesh_node(house, door, _mat(Color(config.proxy_materials.wood)))
+	trim.position = Vector3(0, 0.20, 0.407)
+	return house
+
+func apply(snapshot: Dictionary, mode: int, chosen: String) -> void:
+	var committed: Variant = snapshot.last_completed_quarter
+	target_season = int(committed) % 4 if committed != null else int(snapshot.season_next)
+	target_color = [Color("#eff3d6"),Color("#f0f2d1"),Color("#f2d7a2"),Color("#c8d4d4")][target_season]
+	var total_climate := 0.0
+	for site: Dictionary in snapshot.settlements:
+		var id: String = site.id
+		if not districts.has(id):
+			continue
+		total_climate += float(site.climate_w)
+		var district: Dictionary = districts[id]
+		var stocks: Dictionary = site.stocks
+		var scale := clampf(sqrt(float(stocks.cultivated_ha) / 70.0), 0.24, 1.26)
+		for tile: MeshInstance3D in district.field:
+			tile.visible = float(stocks.cultivated_ha) > 0.0
+			tile.scale = Vector3(scale, 1.0, scale)
+		var forestry: MultiMesh = district.trees
+		forestry.visible_instance_count = roundi(forestry.instance_count * clampf(float(stocks.forest_m3) / float(snapshot.forest_capacity_m3), 0.0, 1.0))
+		district.granary.visible = int(stocks.granary_capacity_g) > 0
+		var silo_scale := 0.72 + clampf(log(1.0 + int(stocks.granary_capacity_g) / 10000000.0) * 0.22, 0.0, 0.82)
+		district.granary.scale = Vector3.ONE * silo_scale
+		district.workshop.visible = float(stocks.tools_units) > 0.0
+		district.quarry.visible = float(stocks.stone_deposit_kg) > 0.0
+		var count := Geometry.dwelling_count(int(site.population))
+		if int(last_dwellings.get(id, -1)) != count:
+			var excluded: Array[Vector2] = [Vector2(2.5,-0.7), Vector2(-1.3,1.6), Vector2(4.2,-2.7)]
+			var offsets: Array[Vector2] = Geometry.plots(int(site.population), excluded)
+			var plot: Node3D = district.dwellings
+			while plot.get_child_count() > offsets.size():
+				var old := plot.get_child(plot.get_child_count() - 1)
+				plot.remove_child(old)
+				old.queue_free()
+			for i: int in range(plot.get_child_count(), offsets.size()):
+				_house(plot, offsets[i], anchors[id], float(i) * 1.19, Color(config.proxy_materials.thatch))
+			last_dwellings[id] = count
+		var marker: MeshInstance3D = district.ring
+		marker.scale = Vector3.ONE * (1.5 if chosen == id else 1.02)
+		var tint: Color = COLORS[mode]
+		if mode == 4:
+			tint = ARCHETYPE[int(site.archetype)]
+		elif mode == 1:
+			tint = tint.darkened(0.43 * (1.0 - clampf(float(site.population) / 750.0, 0.0, 1.0)))
+		elif mode == 2:
+			tint = tint.lightened(clampf(float(stocks.grain_g) / maxf(float(stocks.granary_capacity_g), 1.0), 0.0, 1.0) * 0.33)
+		marker.material_override.albedo_color = tint
+	target_water = Color("#385f63").lerp(Color("#69959e"),
+		clampf(total_climate / maxf(float(snapshot.settlements.size()), 1.0) - 0.25, 0.0, 1.0))
+
+func transition(delta: float) -> void:
+	var amount := Geometry.blend_fraction(delta, 0.42) if motion else 1.0
+	var palette: Dictionary = config.palette
+	terrain_material.albedo_color = terrain_material.albedo_color.lerp(target_color, amount)
+	canopy_material.albedo_color = canopy_material.albedo_color.lerp(Color(palette.canopy[target_season]), amount)
+	field_material.albedo_color = field_material.albedo_color.lerp(Color(palette.fields[target_season]), amount)
+	var old: Variant = water_material.get_shader_parameter("water_tint")
+	water_material.set_shader_parameter("water_tint", old.lerp(target_water, amount) if old is Color else target_water)
+	water_material.set_shader_parameter("motion", 1.0 if motion else 0.0)
+
+func steer(pan: Vector2, span: float) -> void:
+	var focus := Vector3(pan.x, 1.5, pan.y)
+	camera.position = focus + Vector3(0, 67.0, 44.0)
+	camera.look_at(focus)
+	camera.size = span
+
+func _mat(color: Color, unshaded: bool = false) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = 0.95
+	if unshaded:
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return material
+
+func _mesh_node(parent: Node3D, mesh: Mesh, material: Material) -> MeshInstance3D:
+	var instance := MeshInstance3D.new()
+	instance.mesh = mesh
+	instance.material_override = material
+	parent.add_child(instance)
+	return instance
