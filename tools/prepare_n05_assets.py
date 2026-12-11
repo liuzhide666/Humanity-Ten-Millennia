@@ -100,6 +100,10 @@ def main():
         (icon_dir / f"{name}.svg").write_text(svg, encoding="ascii")
     if args.font_dir:
         put_fonts(root, args.font_dir, pack)
+        portable_atlas = {path.stem: path.read_text(encoding="ascii")
+                          for path in sorted(icon_dir.glob("*.svg"))}
+        (icon_dir / "svg-atlas.json").write_text(
+            json.dumps(portable_atlas, ensure_ascii=True) + "\n", encoding="ascii")
     entries = []
     for file in sorted([*pack.rglob("*"), root / "data/map_static.json"]):
         if not file.is_file() or file.name in {"manifest.json", "manifest-build.json"} or file.suffix in {".import", ".uid"}:

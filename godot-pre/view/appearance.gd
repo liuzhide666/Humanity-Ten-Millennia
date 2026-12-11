@@ -13,6 +13,7 @@ const IX_ALERT := 7
 var high_contrast := false
 var fonts := {}
 var icons := {}
+var packaged_svg := {}
 
 func color(token: int) -> Color:
 	var normal := ["1e1b18","302a23","42392d","ede6d6","beb4a2","8c6d46","d9bb79","e28b7d"]
@@ -42,6 +43,13 @@ func icon(name: String) -> Texture2D:
 		return icons[name]
 	var path := ROOT + "icons/" + name + ".svg"
 	var source := FileAccess.get_file_as_string(path)
+	if source.is_empty():
+		if packaged_svg.is_empty():
+			var atlas := FileAccess.get_file_as_string(ROOT + "icons/svg-atlas.json")
+			var parsed: Variant = JSON.parse_string(atlas)
+			if parsed is Dictionary:
+				packaged_svg = parsed
+		source = packaged_svg.get(name, "")
 	# Godot 4.7 DPITexture re-rasterizes using viewport oversampling.
 	var texture := DPITexture.create_from_string(source, 1.0)
 	icons[name] = texture

@@ -35,7 +35,9 @@ def wait_with_usage(process, timeout):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot", type=Path, required=True)
-    parser.add_argument("--project", type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--project", type=Path)
+    source.add_argument("--pack", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--renderer", choices=["gl_compatibility", "forward_plus"], required=True)
     parser.add_argument("--width", type=int, default=1920)
@@ -47,8 +49,10 @@ def main():
     output = args.out.resolve()
     output.mkdir(parents=True, exist_ok=False)
     proof = output / "proof.json"
+    location = (["--path", str(args.project.resolve())] if args.project
+                else ["--main-pack", str(args.pack.resolve())])
     cmd = [
-        str(args.godot.resolve()), "--path", str(args.project.resolve()),
+        str(args.godot.resolve()), *location,
         "--rendering-method", args.renderer, "--audio-driver", "Dummy",
         "--script", "res://qa/visual_proof.gd", "--", "--width", str(args.width),
         "--height", str(args.height), "--dpi", str(args.dpi), "--end", str(args.end),
@@ -59,7 +63,8 @@ def main():
     env = os.environ | {"XDG_DATA_HOME": str(output / "user-data")}
     start = time.monotonic()
     with (output / "godot.log").open("wb") as console:
-        with subprocess.Popen(cmd, env=env, stdout=console, stderr=subprocess.STDOUT) as process:
+        cwd = args.pack.resolve().parent if args.pack else None
+        with subprocess.Popen(cmd, cwd=cwd, env=env, stdout=console, stderr=subprocess.STDOUT) as process:
             usage = wait_with_usage(process, 140)
     measured = {
         "exit_code": process.returncode,
