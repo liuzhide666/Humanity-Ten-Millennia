@@ -4,12 +4,13 @@ use crate::{
     Checked,
     policy::Schedule,
     simulation::snapshot,
-    world::{self, Ledgers, Row},
+    world::{self, Ledgers, RngIdentity, Row},
 };
 use civ_protocol::{
     authority::Registry,
     command::{CommandEvent, PlayerCommand, Reason, Receipt, command_log_hash},
     model::{Config, CoreState, Snapshot, Telemetry},
+    render::QuarterObservations,
     workload::Workload,
 };
 use serde::Serialize;
@@ -57,6 +58,10 @@ pub struct QuarterRecord {
     pub row: Row,
     pub ledgers: Ledgers,
     pub settlement_telemetry: Vec<(u64, Telemetry)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub observations: Option<QuarterObservations>,
+    #[serde(skip)]
+    pub(crate) rng: Vec<RngIdentity>,
     pub public_reserve: bool,
 }
 
@@ -72,6 +77,7 @@ pub struct World {
     schedule: Schedule,
     history: Vec<QuarterRecord>,
     status: WorldStatus,
+    observe: bool,
 }
 
 pub struct Checkpoint(World);
@@ -111,7 +117,12 @@ impl World {
             schedule: Schedule::default(),
             history: Vec::new(),
             status: WorldStatus::Running,
+            observe: false,
         }
+    }
+
+    pub(crate) fn enable_observation(&mut self) {
+        self.observe = true;
     }
 
     pub fn world_id(&self) -> u64 {
@@ -224,7 +235,11 @@ impl World {
             .evaluate(self.id, q, self.start_config.factor_granary_reserve);
         let mut config = self.config.clone();
         config.factor_granary_reserve = decision.enabled;
-        let output = world::step(&self.state, &config, self.climate, false, false)?;
+        let output = if self.observe {
+            world::step_observed(&self.state, &config, self.climate)?
+        } else {
+            world::step(&self.state, &config, self.climate, false, false)?
+        };
         let settlement_telemetry = output
             .state
             .settlements
@@ -237,6 +252,8 @@ impl World {
             row: output.row,
             ledgers: output.ledgers,
             settlement_telemetry,
+            observations: output.observations,
+            rng: output.rng,
             public_reserve: config.factor_granary_reserve,
         });
         self.state = output.state;

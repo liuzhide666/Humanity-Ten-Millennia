@@ -1,0 +1,260 @@
+extends Control
+
+signal site_selected(id: String)
+signal camera_changed
+
+const Landscape := preload("res://view/landscape.gd")
+const Geometry := preload("res://view/algorithms.gd")
+const Appearance := preload("res://view/appearance.gd")
+const MODES := ["地理生态","人口","粮食营养","生产资源","制度组织"]
+const MODE_ICONS := ["forest","people","grain","tools","institution"]
+const ARCHETYPE := ["官僚原型国家","再分配酋邦","议事联盟","平等公域","混合政体"]
+
+var world: Node3D
+var view: SubViewport
+var label_layer: Control
+var look
+var map: Dictionary
+var snapshot: Dictionary = {}
+var chosen := "101"
+var mode := 0
+var last_migrations: Array = []
+var boxes: Dictionary = {}
+var placements: Dictionary = {}
+var anchor_points: Dictionary = {}
+var sites: Dictionary = {}
+var labels_clock := 0.0
+var labels_dirty := true
+var pan := Vector2.ZERO
+var desired_pan := Vector2.ZERO
+var zoom := 69.0
+var desired_zoom := 69.0
+var motion := true
+var held := false
+var drag_size := 0.0
+var mode_buttons: Array[Button] = []
+var legend: Label
+var details: Label
+
+func setup(static_data: Dictionary, appearance) -> void:
+	map = static_data
+	look = appearance
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	var surface := SubViewportContainer.new()
+	surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	surface.stretch = true
+	surface.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(surface)
+	view = SubViewport.new()
+	view.own_world_3d = true
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	view.msaa_3d = Viewport.MSAA_DISABLED
+	surface.add_child(view)
+	view.size_changed.connect(func() -> void: labels_dirty = true)
+	world = Landscape.new()
+	view.add_child(world)
+	world.build(map)
+	label_layer = Control.new()
+	label_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	label_layer.draw.connect(_paint_overlay)
+	add_child(label_layer)
+	for site: Dictionary in map.sites:
+		sites[site.id] = site
+	var y := 20
+	var header := Label.new()
+	header.text = "河谷与台地"
+	header.add_theme_font_override("font", look.font("title"))
+	header.add_theme_font_size_override("font_size", 26)
+	header.position = Vector2(22, y)
+	add_child(header)
+	details = Label.new()
+	details.text = "表现地图 · 六个注册聚落"
+	details.position = Vector2(23, y + 35)
+	details.add_theme_font_size_override("font_size", 12)
+	add_child(details)
+	var toolbar := VBoxContainer.new()
+	toolbar.position = Vector2(19, 94)
+	toolbar.add_theme_constant_override("separation", 5)
+	add_child(toolbar)
+	for i: int in range(MODES.size()):
+		var button := Button.new()
+		button.text = MODES[i]
+		button.icon = look.icon(MODE_ICONS[i])
+		button.add_theme_constant_override("icon_max_width", 20)
+		button.custom_minimum_size = Vector2(119, 42)
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.toggle_mode = true
+		button.button_pressed = i == 0
+		button.pressed.connect(set_mode.bind(i))
+		mode_buttons.append(button)
+		toolbar.add_child(button)
+	var zoom_strip := HBoxContainer.new()
+	zoom_strip.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	zoom_strip.position = size - Vector2(174, 53)
+	zoom_strip.offset_left = -177
+	zoom_strip.offset_top = -53
+	zoom_strip.offset_right = -17
+	zoom_strip.offset_bottom = -10
+	add_child(zoom_strip)
+	for item: Array in [["minus","缩小",8.0],["plus","放大",-8.0],["focus","回到全图",0.0]]:
+		var button := Button.new()
+		button.icon = look.icon(item[0])
+		button.tooltip_text = item[1]
+		button.add_theme_constant_override("icon_max_width", 20)
+		button.custom_minimum_size = Vector2(43, 39)
+		if item[2] == 0.0:
+			button.pressed.connect(reset_camera)
+		else:
+			button.pressed.connect(change_zoom.bind(float(item[2])))
+		zoom_strip.add_child(button)
+	legend = Label.new()
+	legend.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	legend.offset_left = 22
+	legend.offset_top = -37
+	legend.add_theme_font_size_override("font_size", 14)
+	legend.add_theme_color_override("font_shadow_color", Color("#1e1b18"))
+	legend.add_theme_constant_override("shadow_offset_y", 2)
+	add_child(legend)
+	set_mode(0)
+
+func set_mode(index: int) -> void:
+	mode = clampi(index, 0, 4)
+	for i: int in range(mode_buttons.size()):
+		mode_buttons[i].set_pressed_no_signal(i == mode)
+	legend.text = ["耕地面积 / 可耕面积","聚落人口 · 高亮随人口变化","谷物存量 · 高亮随仓容利用率变化",
+		"工具存量 · 生产与资源账户","制度原型 · 色彩只区分类别"][mode]
+	_refresh_geometry()
+
+func choose(id: String) -> void:
+	if not sites.has(id):
+		return
+	chosen = id
+	_refresh_geometry()
+
+func apply_frame(frame: Dictionary) -> void:
+	snapshot = frame
+	_refresh_geometry()
+
+func apply_migration(values: Array) -> void:
+	last_migrations = values
+	label_layer.queue_redraw()
+
+func change_zoom(amount: float) -> void:
+	desired_zoom = clampf(desired_zoom + amount, 33, 92)
+	camera_changed.emit()
+
+func reset_camera() -> void:
+	desired_pan = Vector2.ZERO
+	desired_zoom = 69.0
+	camera_changed.emit()
+
+func _refresh_geometry() -> void:
+	if not snapshot.is_empty():
+		world.apply(snapshot,mode,chosen)
+		_update_labels()
+
+func _process(delta: float) -> void:
+	if world == null or not is_visible_in_tree():
+		return
+	var amount := Geometry.blend_fraction(delta, 0.095) if motion else 1.0
+	var camera_moved := pan.distance_to(desired_pan) > 0.015 or absf(zoom - desired_zoom) > 0.015
+	if camera_moved:
+		pan = pan.lerp(desired_pan, amount)
+		zoom = lerpf(zoom, desired_zoom, amount)
+		world.steer(pan,zoom)
+		labels_dirty = true
+	world.motion = motion
+	world.transition(delta)
+	labels_clock += delta
+	if labels_dirty and labels_clock > 0.050:
+		labels_clock = 0.0
+		_update_labels()
+
+func _metric(item: Dictionary) -> String:
+	match mode:
+		1: return "%s 人" % item.population
+		2: return "%.1f 吨" % (float(item.stocks.grain_g) / 1000000.0)
+		3: return "%.1f 工具单位" % float(item.stocks.tools_units)
+		4: return ARCHETYPE[int(item.archetype)]
+	return "%.0f / %.0f 公顷" % [float(item.stocks.cultivated_ha),float(item.stocks.arable_ha)]
+
+func _update_labels() -> void:
+	if not is_instance_valid(view) or view.size.x <= 2 or snapshot.is_empty():
+		return
+	labels_dirty = false
+	var entries: Array = []
+	anchor_points.clear()
+	for item: Dictionary in snapshot.settlements:
+		var id: String = item.id
+		var origin: Vector3 = world.anchors[id]
+		var screen: Vector2 = world.camera.unproject_position(origin + Vector3(0, 1.1, 0))
+		anchor_points[id] = screen
+		var title: String = sites[id].label
+		var line := _metric(item)
+		var width := maxf(look.font("title").get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x,
+			look.font("numeric").get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x) + 28.0
+		entries.append({"id":id,"anchor":screen,"size":Vector2(width,49),"priority":5000 if id == chosen else int(item.population)})
+	var bounds := Rect2(Vector2(147,72), size-Vector2(157,136))
+	var layout := Geometry.place_labels(entries, bounds, placements)
+	boxes.clear()
+	for item: Dictionary in snapshot.settlements:
+		var id: String = item.id
+		if layout.has(id):
+			placements[id] = layout[id].slot
+			boxes[id] = {"rect":layout[id].rect,"metric":_metric(item)}
+	label_layer.queue_redraw()
+
+func _paint_overlay() -> void:
+	if look == null:
+		return
+	for route: Dictionary in last_migrations:
+		if not anchor_points.has(route.from_id) or not anchor_points.has(route.to_id):
+			continue
+		var a: Vector2 = anchor_points[route.from_id]
+		var b: Vector2 = anchor_points[route.to_id]
+		var tint := Color("#e3a28e")
+		label_layer.draw_dashed_line(a, b, tint, 2.1, 6.0, true, true)
+		var d := (b - a).normalized()
+		label_layer.draw_polyline(PackedVector2Array([b - d * 12 + d.orthogonal() * 5, b, b - d * 12 - d.orthogonal() * 5]), tint, 2.0, true)
+		label_layer.draw_string(look.font("numeric"), (a+b)*0.5 + Vector2(7,-9), str(int(route.people)), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, tint)
+	for id: String in boxes:
+		var box: Rect2 = boxes[id].rect
+		var active := id == chosen
+		var border: Color = look.color(Appearance.IX_SELECTED if active else Appearance.IX_RULE)
+		var fill: Color = look.color(Appearance.IX_BACKGROUND)
+		fill.a = 0.94 if active else 0.88
+		var anchor: Vector2 = anchor_points[id]
+		var contact := Vector2(clampf(anchor.x, box.position.x, box.end.x), clampf(anchor.y, box.position.y, box.end.y))
+		label_layer.draw_line(anchor, contact, border, 1.3, true)
+		label_layer.draw_circle(anchor, 3.0, border, true, -1.0, true)
+		label_layer.draw_style_box(look.panel(fill,border,4), box)
+		label_layer.draw_rect(Rect2(box.position + Vector2(0,7),Vector2(3,35)),border)
+		label_layer.draw_string(look.font("title"), box.position+Vector2(12,20), sites[id].label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, look.color(Appearance.IX_TEXT))
+		label_layer.draw_string(look.font("numeric"), box.position+Vector2(12,38), boxes[id].metric, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, look.color(Appearance.IX_MUTED))
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			change_zoom(-6.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 6.0)
+			accept_event()
+		elif event.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_MIDDLE]:
+			held = event.pressed
+			if held:
+				drag_size = 0.0
+			elif drag_size < 4.0:
+				for id: String in boxes:
+					if boxes[id].rect.has_point(event.position):
+						site_selected.emit(id)
+						return
+				for id: String in anchor_points:
+					if anchor_points[id].distance_to(event.position) < 24.0:
+						site_selected.emit(id)
+						return
+	elif event is InputEventMouseMotion and held:
+		drag_size += event.relative.length()
+		if drag_size >= 4.0:
+			var ratio := zoom/maxf(size.y,1.0)
+			desired_pan = (desired_pan - event.relative*ratio).clamp(Vector2(-30,-22),Vector2(30,22))
+			camera_changed.emit()
+			accept_event()

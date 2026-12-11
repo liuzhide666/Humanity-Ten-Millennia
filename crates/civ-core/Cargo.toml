@@ -7,10 +7,8 @@ publish.workspace = true
 
 [dependencies]
 civ-math.workspace = true
+serde_json.workspace = true
 blake2b_simd = "=1.0.4"
 civ-protocol.workspace = true
 rayon.workspace = true
 serde.workspace = true
-
-[dev-dependencies]
-serde_json.workspace = true

@@ -1,0 +1,14 @@
+{
+  "id": "htm.neolithic.v01.terrain",
+  "heights": {"river_floor":-1.0,"plain_min":0.7,"hill_relief":11.0},
+  "palette": {
+    "lowland":"#8E925D","dry_soil":"#AE9566","ridge":"#A6A295","woodland":"#526548",
+    "fields":["#A08D5A","#839050","#B8A45E","#9E9880"],
+    "water":"#638F9F","water_deep":"#334E4B","riparian":"#ABA381","rock":"#8B8577",
+    "canopy":["#526B48","#69866A","#A49A57","#76817A"]
+  },
+  "proxy_materials": {
+    "thatch":"#BC9D5F","wood":"#56483A","earth_wall":"#B39872",
+    "plaza":"#9C8568","stone":"#9C9986"
+  }
+}

@@ -5,6 +5,7 @@ use crate::Checked;
 use crate::rng::{self, RandomStream};
 use civ_protocol::model::{Config, CoreState, Institutions, Labor, SLOTS, Settlement, Telemetry};
 use civ_protocol::numeric::{round_decimal, rounded_account, truncated_account, wide_account};
+use civ_protocol::render::{MigrationEvent, QuarterObservations, SettlementQuarterView};
 use rayon::prelude::*;
 use serde::Serialize;
 
@@ -97,6 +98,7 @@ pub struct StepOutput {
     pub row: Row,
     pub ledgers: Ledgers,
     pub rng: Vec<RngIdentity>,
+    pub observations: Option<QuarterObservations>,
 }
 
 struct Production {
@@ -659,7 +661,7 @@ fn s3_s4(
     })
 }
 
-fn s5(settlements: &mut [Updated]) -> Checked<usize> {
+fn s5(settlements: &mut [Updated], mut events: Option<&mut Vec<MigrationEvent>>) -> Checked<usize> {
     let target = settlements
         .iter()
         .enumerate()
@@ -686,7 +688,7 @@ fn s5(settlements: &mut [Updated]) -> Checked<usize> {
         .collect();
     sources.sort_unstable();
     let mut moved = 0;
-    for (_, source) in sources {
+    for (source_id, source) in sources {
         if let Some(slot) =
             (80..160).find(|&slot| settlements[source].settlement.age_quarters[slot] > 0)
         {
@@ -694,6 +696,14 @@ fn s5(settlements: &mut [Updated]) -> Checked<usize> {
             let incoming = &mut settlements[target].settlement.age_quarters[slot];
             *incoming = incoming.checked_add(1).ok_or("migration slot overflow")?;
             moved += 1;
+            if let Some(events) = events.as_deref_mut() {
+                events.push(MigrationEvent {
+                    from_id: source_id,
+                    to_id: settlements[target].settlement.settlement_id,
+                    people: 1,
+                    age_slot: slot,
+                });
+            }
         }
     }
     Ok(moved)
@@ -705,6 +715,25 @@ pub fn step(
     forced: Option<f64>,
     parallel: bool,
     trace: bool,
+) -> Checked<StepOutput> {
+    step_inner(start, config, forced, parallel, trace, false)
+}
+
+pub(crate) fn step_observed(
+    start: &CoreState,
+    config: &Config,
+    forced: Option<f64>,
+) -> Checked<StepOutput> {
+    step_inner(start, config, forced, false, true, true)
+}
+
+fn step_inner(
+    start: &CoreState,
+    config: &Config,
+    forced: Option<f64>,
+    parallel: bool,
+    trace: bool,
+    observe: bool,
 ) -> Checked<StepOutput> {
     if forced.is_some_and(|weather| !weather.is_finite() || weather < 0.0) {
         return Err("invalid forced climate".into());
@@ -718,7 +747,36 @@ pub fn step(
     let mut updates = local_work(&start.settlements, parallel, |i, s| {
         s3_s4(i, s, &prod[i], &market, config, q, trace)
     })?;
-    let migrations = s5(&mut updates)?;
+    let mut observations = observe.then(QuarterObservations::default);
+    let migrations = s5(
+        &mut updates,
+        observations.as_mut().map(|log| &mut log.migrations),
+    )?;
+    if let Some(log) = &mut observations {
+        log.settlements = updates
+            .iter()
+            .enumerate()
+            .map(|(i, u)| {
+                let s = &start.settlements[i];
+                SettlementQuarterView {
+                    id: s.settlement_id,
+                    population_before: u.pop_before.to_string(),
+                    births: u.ui.last_births.to_string(),
+                    deaths: u.ui.last_deaths.to_string(),
+                    kcal_per_person_day: (u.pop_before > 0).then_some(u.ui.kcal_intake_per_cap_day),
+                    labor_target: s.labor_alloc.values(),
+                    actual_workers: prod[i].labor.values(),
+                    build_workers: u.ui.last_build_split,
+                    grain_produced_g: prod[i].grain.to_string(),
+                    grain_consumed_g: u.food.consumed.to_string(),
+                    grain_spoiled_g: u.food.spoiled.to_string(),
+                    market_in_g: market.bought[i].to_string(),
+                    market_out_g: market.sold[i].to_string(),
+                    granary_added_g: (u.settlement.granary_cap_g - s.granary_cap_g).to_string(),
+                }
+            })
+            .collect();
+    }
 
     let before_pop = updates
         .iter()
@@ -807,6 +865,7 @@ pub fn step(
         row,
         ledgers,
         rng,
+        observations,
     })
 }
 
