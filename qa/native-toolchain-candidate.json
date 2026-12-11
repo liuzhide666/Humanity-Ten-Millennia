@@ -3,7 +3,7 @@
   "rust": {
     "channel": "1.100.1",
     "commit": "20ddd01716a87c0fcf06ae4752d85a4abc15bcdf",
-    "cargo_lock_sha256": "771e2d777ef8782ce3f4978cd30892b94599b977ea099edf6fdde3182a08aee7"
+    "cargo_lock_sha256": "6650d0364a4fa7849b3a96aee1495869ad452e60825b9db9d46d91ff238f586a"
   },
   "godot": {
     "version": "4.7.2.stable",

@@ -1,0 +1,16 @@
+{
+  "isolated_world_inputs": 47404,
+  "reference": "Debian glibc 2.41-12+deb13u5 log1p x86_64 FMA; NaNs compared by class",
+  "groups": {
+    "n02_original": {
+      "count": 112956,
+      "input_ascii_sha256": "fd12b13ed5a7549b4d53c22ed406d99f6ac1bbed04e18367a0af562b5df92e67",
+      "reference_ascii_sha256": "8341bc882ba568224f7dc603d42b4c5d6e3590ed54f14faebdf9df55567eac79"
+    },
+    "t1_boundaries": {
+      "count": 17331,
+      "input_ascii_sha256": "1a6401dd899a9b55bcc07e387fbbefac5128db6e8521d4240ae10fe5b8b7c99e",
+      "reference_ascii_sha256": "ea725201ff214aa58d3fd7179478b3c6e5d63ace1637ed8e1a815fe286dc3254"
+    }
+  }
+}

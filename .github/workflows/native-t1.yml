@@ -1,0 +1,171 @@
+name: T1 frozen math verification
+on:
+  push:
+    branches: ['candidate/native-t1-civ-math']
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout candidate and confirm source identity
+        shell: bash
+        env:
+          NATIVE_SHA: ${{ github.sha }}
+          NATIVE_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$NATIVE_SHA" =~ ^([a-f0-9]{40}|[a-f0-9]{64})$ ]]
+          [[ "$NATIVE_REPOSITORY" =~ ^[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+$ ]]
+          git clone --no-tags --single-branch --branch candidate/native-t1-civ-math "$GITHUB_SERVER_URL/$NATIVE_REPOSITORY.git" .
+          git checkout --detach "$NATIVE_SHA"
+          test "$(git rev-parse HEAD)" = "$NATIVE_SHA"
+          mkdir -p evidence
+          {
+            git log -1 --format='%H %T'
+            git ls-files --eol Cargo.lock crates/civ-protocol/data qa/native-fixtures
+            for asset in Cargo.lock crates/civ-protocol/data/*.json qa/native-fixtures/*.json qa/t1/*; do
+              test "$(git hash-object --no-filters "$asset")" = "$(git rev-parse "HEAD:$asset")"
+              sha256sum "$asset"
+            done
+          } | tee evidence/checkout.txt
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.11.2'
+      - name: Build locked native workspace and retain binaries
+        id: build
+        shell: bash
+        env:
+          NATIVE_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          rustup show
+          rustup target add "$NATIVE_TARGET"
+          rustc -vV | tee evidence/rustc.txt
+          cargo fmt --all -- --check
+          python -B tools/check_module_graph.py
+          cargo build --workspace --locked --release --target "$NATIVE_TARGET" 2>&1 | tee evidence/cargo-build.log
+          mkdir evidence/binaries
+          target="target/$NATIVE_TARGET/release"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cp "$target/civ-headless.exe" "$target/civ_gdext.dll" "$target/civ-math-probe.exe" evidence/binaries/
+          else
+            cp "$target/civ-headless" "$target/libciv_gdext.so" "$target/civ-math-probe" evidence/binaries/
+          fi
+          (cd evidence/binaries && sha256sum *) | tee evidence/native-binaries.sha256
+      - name: Compare the isolated log1p operands to the frozen FMA reference
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe=evidence/binaries/civ-math-probe
+          if [[ "$RUNNER_OS" == Windows ]]; then probe="$probe.exe"; fi
+          python -B tools/t1_log1p_corpus.py --binary "$probe" --out evidence/log1p
+      - name: Test locked native workspace
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        env:
+          NATIVE_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          cargo test --workspace --locked --release --target "$NATIVE_TARGET" 2>&1 | tee evidence/cargo-test.log
+      - name: Verify native science
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        env:
+          NATIVE_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          bin="evidence/binaries/civ-headless"
+          if [[ "$RUNNER_OS" == Windows ]]; then bin="$bin.exe"; fi
+          python -B tools/verify_release_contract.py --binary "$bin" --out evidence/science
+      - name: Verify complete state, random streams and snapshots for ten trajectories
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin=evidence/binaries/civ-headless
+          if [[ "$RUNNER_OS" == Windows ]]; then bin="$bin.exe"; fi
+          python -B tools/t1_conformance.py exact --binary "$bin" --out evidence/full-trajectories
+      - name: Run and record the nine-workload BENCH matrix
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin=evidence/binaries/civ-headless
+          if [[ "$RUNNER_OS" == Windows ]]; then bin="$bin.exe"; fi
+          python -B tools/t1_conformance.py bench --binary "$bin" --out evidence/bench
+      - name: Verify registry and workload identity
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="evidence/binaries/civ-headless"
+          if [[ "$RUNNER_OS" == Windows ]]; then bin="$bin.exe"; fi
+          python -B tools/check_registry_contract.py --binary "$bin" --fixtures qa/native-fixtures \
+            --registry crates/civ-protocol/data/registry-v251.json --out evidence/admission
+      - name: Identify the Windows runner and installed compiler
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        run: |
+          Get-ComputerInfo -Property OsName,OsVersion,OsBuildNumber | Out-File evidence/windows-runner.txt
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $visualStudio = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $defaultToolset = (Get-Content (Join-Path $visualStudio 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt') -Raw).Trim()
+          $cl = Join-Path $visualStudio "VC/Tools/MSVC/$defaultToolset/bin/Hostx64/x64/cl.exe"
+          $sdkRoot = (Get-ItemProperty 'HKLM:/SOFTWARE/Microsoft/Windows Kits/Installed Roots').KitsRoot10
+          [ordered]@{
+            visual_studio = $visualStudio
+            default_msvc_toolset = $defaultToolset
+            cl_file_version = (Get-Item $cl).VersionInfo.FileVersion
+            cl_sha256 = (Get-FileHash $cl).Hash.ToLowerInvariant()
+            installed_sdk_include_versions = @(Get-ChildItem (Join-Path $sdkRoot 'Include') -Directory | Select-Object -ExpandProperty Name)
+            runner_image = $env:ImageOS
+            runner_image_version = $env:ImageVersion
+          } | ConvertTo-Json | Tee-Object evidence/windows-compiler-inventory.json
+      - name: Load the x64 extension on the Windows runner
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.build.outcome == 'success' }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = Join-Path $env:RUNNER_TEMP 'htm-native-check'
+          $godotZip = Join-Path $env:RUNNER_TEMP 'godot-4.7.2.zip'
+          $godotApp = Join-Path $env:RUNNER_TEMP 'godot-4.7.2'
+          $uri = 'https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_win64.exe.zip'
+          Invoke-WebRequest -Uri $uri -OutFile $godotZip
+          if ((Get-FileHash $godotZip).Hash.ToLowerInvariant() -ne '731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953') { throw 'Godot download digest mismatch' }
+          Expand-Archive $godotZip -DestinationPath $godotApp
+          $console = @(Get-ChildItem $godotApp -Filter '*console.exe' -Recurse)
+          if ($console.Count -ne 1) { throw 'Missing Godot console executable' }
+          Copy-Item godot-client $stage -Recurse
+          New-Item (Join-Path $stage 'bin'), (Join-Path $stage '.godot'), (Join-Path $stage 'cases') -ItemType Directory | Out-Null
+          Copy-Item 'evidence/binaries/civ_gdext.dll' (Join-Path $stage 'bin')
+          Copy-Item 'qa/native-fixtures/bench-02.json' (Join-Path $stage 'cases/bench-02.dat')
+          Set-Content (Join-Path $stage '.godot/extension_list.cfg') 'res://science.gdextension' -Encoding ascii
+          & $console[0].FullName --headless --path $stage --script res://verify_world_bridge.gd 2>&1 | Tee-Object evidence/godot-bridge.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $capture = Join-Path $stage 'world-result.json'
+          & $console[0].FullName --headless --path $stage -- --capture $capture 2>&1 | Tee-Object evidence/godot-scene.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $result = Get-Content $capture -Raw | ConvertFrom-Json
+          $expected = (Get-Content qa/native-fixtures/golden.json -Raw | ConvertFrom-Json).trajectories.'bench-02'.H_snapshot
+          $result | ConvertTo-Json -Depth 10 | Tee-Object evidence/godot-scene-result.json
+          if ($result.hash -ne $expected -or $result.tick -ne 2000 -or $result.ledger.pop_err -ne 0 -or $result.ledger.grain_err_g -ne 0) {
+            throw 'Godot scene science output differs from the approved baseline'
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-t1-${{ matrix.target }}
+          path: evidence
+          retention-days: 14

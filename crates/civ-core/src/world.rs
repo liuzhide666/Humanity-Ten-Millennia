@@ -180,7 +180,7 @@ fn s1(
     } else {
         0.0
     };
-    let knowledge = 1.0 + 0.18 * (s.knowledge_stock - 1.0).max(0.0).ln_1p();
+    let knowledge = 1.0 + 0.18 * civ_math::log1p((s.knowledge_stock - 1.0).max(0.0));
     let crop = s.crop_biomass_g;
     let (biomass, grain) = match q % 4 {
         0 if labor.agr > 0.0 && s.cultivated_ha > 0.0 && s.soil_fertility > 0.0 => {
@@ -546,7 +546,7 @@ fn s4(s: &mut Settlement, pop: i64, food: &Food, labor: Labor, cfg: &Config) -> 
     s.stone_kg = (s.stone_kg + quarried).max(0.0);
     let labor_tools = labor.craft
         * cfg.tool_max_per_worker_q
-        * (1.0 + 0.10 * (s.knowledge_stock - 1.0).max(0.0).ln_1p());
+        * (1.0 + 0.10 * civ_math::log1p((s.knowledge_stock - 1.0).max(0.0)));
     let timber_tools = if cfg.tool_timber_m3 > 0.0 {
         s.timber_m3 / cfg.tool_timber_m3
     } else {

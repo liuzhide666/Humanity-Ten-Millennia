@@ -63,6 +63,7 @@ name = "civ-core"
 version = "0.1.0"
 dependencies = [
  "blake2b_simd",
+ "civ-math",
  "civ-protocol",
  "rayon",
  "serde",
@@ -101,6 +102,10 @@ dependencies = [
  "civ-protocol",
  "rayon",
 ]
+
+[[package]]
+name = "civ-math"
+version = "0.1.0"
 
 [[package]]
 name = "civ-protocol"

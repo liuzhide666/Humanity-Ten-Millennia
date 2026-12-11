@@ -12,3 +12,5 @@
 | .NET SDK 10.0.404 | .NET 的运行时和 SDK 许可由 Microsoft 发布。对照的 `win-x64` 自包含目录包含 Microsoft.NETCore.App 10.0.15 的运行时。Windows Godot Mono 与托管扩展尚待平台验证。 [官方发行元数据](https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json) |
 
 冻结研究素材通过单独的权威交接包获取。内部原包、源数据库和未清理的第三方文献数据继续维持私有。此包中的测试向量随项目验收流转。
+
+- `civ-math` includes a Rust adaptation of the Sun fdlibm log1p computation. The retained notice and attribution are in [licenses/Sun-fdlibm.txt](licenses/Sun-fdlibm.txt).

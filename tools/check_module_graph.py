@@ -13,7 +13,7 @@ def main():
     metadata = json.loads(result.stdout)
     members = set(metadata["workspace_members"])
     crates = {entry["name"]: entry for entry in metadata["packages"] if entry["id"] in members}
-    expected = {"civ-protocol": set(), "civ-core": {"civ-protocol"},
+    expected = {"civ-protocol": set(), "civ-math": set(), "civ-core": {"civ-protocol", "civ-math"},
                 "civ-storage": {"civ-protocol"}, "civ-lab": {"civ-core", "civ-protocol"},
                 "civ-headless": {"civ-core", "civ-protocol", "civ-storage", "civ-lab"},
                 "civ-gdext": {"civ-core", "civ-protocol"}}

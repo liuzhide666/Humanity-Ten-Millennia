@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/civ-protocol", "crates/civ-core", "crates/civ-headless", "crates/civ-gdext", "crates/civ-lab", "crates/civ-storage"]
+members = ["crates/civ-protocol", "crates/civ-math", "crates/civ-core", "crates/civ-headless", "crates/civ-gdext", "crates/civ-lab", "crates/civ-storage"]
 exclude = ["rust", "rust-bridge"]
 resolver = "3"
 
@@ -10,6 +10,7 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
+civ-math = { path = "crates/civ-math" }
 civ-protocol = { path = "crates/civ-protocol" }
 civ-core = { path = "crates/civ-core" }
 civ-lab = { path = "crates/civ-lab" }

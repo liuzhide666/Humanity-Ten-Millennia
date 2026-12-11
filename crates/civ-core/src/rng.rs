@@ -143,8 +143,8 @@ impl RandomStream {
             }
             if layer == 0 {
                 loop {
-                    let a = -INVERSE_TAIL * (-self.uniform()).ln_1p();
-                    let b = -(-self.uniform()).ln_1p();
+                    let a = -INVERSE_TAIL * civ_math::log1p(-self.uniform());
+                    let b = -civ_math::log1p(-self.uniform());
                     if b + b > a * a {
                         return if (magnitude >> 8) & 1 == 1 {
                             -(TAIL + a)

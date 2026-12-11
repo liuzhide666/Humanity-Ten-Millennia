@@ -2,3 +2,6 @@
 Cargo.lock -text
 crates/civ-protocol/data/*.json -text
 qa/native-fixtures/*.json -text
+qa/t1/*.zlib -text
+qa/t1/*.json -text
+qa/t1/*.zip -text
