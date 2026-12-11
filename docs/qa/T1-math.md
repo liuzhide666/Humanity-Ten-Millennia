@@ -20,3 +20,13 @@ python -B tools/t1_conformance.py bench --binary target/release/civ-headless --o
 ```
 
 Windows 调用对应 MSVC 目标的 `.exe`。摘要是冻结独立参照的校验值。测试运行时读取实参、实时求值、运行全周期模拟，输出实际追踪。测试输入含匿名、无实体及时序的 47,404 个数学实参，以及公开注册表构造的合成工作负载。当前候选保留物理机、洁净 Windows 客户端和独立验收门禁。
+
+## S2 exp 位级差异
+
+首轮 MSVC 的十条扩展轨迹仅储备实验分支一出现三个差异季度。独立的同实参探针确认状态季度 666 与 831 的 `exp` 输出各偏 1 ULP。对应 `log` 实参在两端的位型一致。收敛后的终态、账本和 CSV 保持原判据。
+
+S2 指数计算采用 Arm Optimized Routines v25.01 的许可数据和测得的冻结 FMA 操作顺序。已逐字对照 128 对缩放及校正常数。其他 `exp` 调用及 `expm1`、`log`、`pow`、`sqrt` 仍保留原实现并接受原科学证据检验。 [Arm MIT 通知](../../licenses/Arm-optimized-routines.txt)
+
+```sh
+python -B tools/t1_exp_corpus.py --binary target/release/civ-math-probe --out evidence/exp
+```

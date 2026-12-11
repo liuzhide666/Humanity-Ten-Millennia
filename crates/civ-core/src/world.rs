@@ -353,8 +353,8 @@ fn s2(start: &CoreState, supplies: &[Production], cfg: &Config) -> Checked<Marke
     let reversion = -cfg.scarcity_reversion_lambda * start.grain_scarcity_index.max(0.05).ln();
     let exponent = (cfg.scarcity_adjust_k * excess + reversion)
         .clamp(-cfg.scarcity_clip_a, cfg.scarcity_clip_a);
-    let scarcity =
-        (start.grain_scarcity_index * exponent.exp()).clamp(cfg.scarcity_min, cfg.scarcity_max);
+    let scarcity = (start.grain_scarcity_index * civ_math::exp(exponent))
+        .clamp(cfg.scarcity_min, cfg.scarcity_max);
     Ok(Market {
         bought,
         sold,

@@ -14,3 +14,5 @@
 冻结研究素材通过单独的权威交接包获取。内部原包、源数据库和未清理的第三方文献数据继续维持私有。此包中的测试向量随项目验收流转。
 
 - `civ-math` includes a Rust adaptation of the Sun fdlibm log1p computation. The retained notice and attribution are in [licenses/Sun-fdlibm.txt](licenses/Sun-fdlibm.txt).
+
+- `civ-math` includes Arm `exp` range-reduction data from Optimized Routines v25.01 under the MIT option. [License](licenses/Arm-optimized-routines.txt).

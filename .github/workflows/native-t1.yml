@@ -63,7 +63,7 @@ jobs:
             cp "$target/civ-headless" "$target/libciv_gdext.so" "$target/civ-math-probe" evidence/binaries/
           fi
           (cd evidence/binaries && sha256sum *) | tee evidence/native-binaries.sha256
-      - name: Compare the isolated log1p operands to the frozen FMA reference
+      - name: Compare log1p and exp to the frozen FMA reference
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
         run: |
@@ -71,6 +71,7 @@ jobs:
           probe=evidence/binaries/civ-math-probe
           if [[ "$RUNNER_OS" == Windows ]]; then probe="$probe.exe"; fi
           python -B tools/t1_log1p_corpus.py --binary "$probe" --out evidence/log1p
+          python -B tools/t1_exp_corpus.py --binary "$probe" --out evidence/exp
       - name: Test locked native workspace
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         shell: bash
