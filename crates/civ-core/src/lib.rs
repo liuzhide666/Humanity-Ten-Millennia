@@ -1,5 +1,6 @@
 pub use civ_protocol::Checked;
 
+mod journal_wire;
 mod pcg;
 mod policy;
 mod presentation;

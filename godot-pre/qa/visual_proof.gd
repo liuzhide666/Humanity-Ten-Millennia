@@ -86,6 +86,9 @@ func _profile_idle() -> void:
 
 func _run() -> void:
 	var live := DisplayServer.get_name() != "headless"
+	var quiet := _arg("--scenario","interactive") == "quiet"
+	var baseline := _arg("--scenario","interactive") == "baseline"
+	proof["scenario"] = _arg("--scenario","interactive")
 	_setup_window()
 	deadline = Time.get_ticks_msec()+110000
 	demo = Preview.instantiate()
@@ -116,70 +119,77 @@ func _run() -> void:
 		{"id":"a","anchor":Vector2(110,80),"size":Vector2(95,43),"priority":80},
 		{"id":"b","anchor":Vector2(113,80),"size":Vector2(95,43),"priority":10}],Rect2(0,0,230,160),{})
 	_check(labels.has("a") and labels.has("b") and not labels.a.rect.intersects(labels.b.rect),"screen label separation")
-	var glyph_font: Font = demo.look.font("body")
-	for sample: String in ["文明纪元","黄土台地","谷物储备","迁徙"]:
-		for i: int in range(sample.length()):
-			_check(glyph_font.has_char(sample.unicode_at(i)), "CJK "+sample)
-	var numeric: Font = demo.look.font("numeric")
-	var digit_width: float = numeric.get_string_size("0000",HORIZONTAL_ALIGNMENT_LEFT,-1,18).x
-	for digit: int in range(1,10):
-		_check(is_equal_approx(digit_width,numeric.get_string_size(str(digit).repeat(4),HORIZONTAL_ALIGNMENT_LEFT,-1,18).x),"tabular digits")
-	var icon: Texture2D = demo.look.icon("grain")
-	_check(icon is DPITexture and icon.get_width()==24 and icon.get_height()==24,"Godot DPITexture source")
-	proof["font_digit_width"] = digit_width
-	proof["icon_native_type"] = icon.get_class()
+	if _arg("--font-probe","yes") == "yes":
+		var glyph_font: Font = demo.look.font("body")
+		for sample: String in ["文明纪元","黄土台地","谷物储备","迁徙"]:
+			for i: int in range(sample.length()):
+				_check(glyph_font.has_char(sample.unicode_at(i)), "CJK "+sample)
+		var numeric: Font = demo.look.font("numeric")
+		var digit_width: float = numeric.get_string_size("0000",HORIZONTAL_ALIGNMENT_LEFT,-1,18).x
+		for digit: int in range(1,10):
+			_check(is_equal_approx(digit_width,numeric.get_string_size(str(digit).repeat(4),HORIZONTAL_ALIGNMENT_LEFT,-1,18).x),"tabular digits")
+		var icon: Texture2D = demo.look.icon("grain")
+		_check(icon is DPITexture and icon.get_width()==24 and icon.get_height()==24,"Godot DPITexture source")
+		proof["font_digit_width"] = digit_width
+		proof["icon_native_type"] = icon.get_class()
 	proof["modes"] = []
-	var untouched: Dictionary = demo.model.snapshot.duplicate(true)
-	for mode: int in range(5):
+	if not quiet:
+		var untouched: Dictionary = demo.model.snapshot.duplicate(true)
+		for mode: int in range(5):
+			if live:
+				await _click(demo.map_view.mode_buttons[mode])
+				_check(demo.map_view.mode == mode,"pointer activates map layer %d" % mode)
+			else:
+				demo.map_view.mode_buttons[mode].pressed.emit()
+			_check(demo.map_view.mode==mode,"map mode command")
+			proof.modes.append(demo.map_view.legend.text)
+		_check(untouched==demo.model.snapshot,"map controls leave world byte view unchanged")
+		demo.map_view.mode_buttons[0].pressed.emit()
 		if live:
-			await _click(demo.map_view.mode_buttons[mode])
-			_check(demo.map_view.mode == mode,"pointer activates map layer %d" % mode)
-		else:
-			demo.map_view.mode_buttons[mode].pressed.emit()
-		_check(demo.map_view.mode==mode,"map mode command")
-		proof.modes.append(demo.map_view.legend.text)
-	_check(untouched==demo.model.snapshot,"map controls leave world byte view unchanged")
-	demo.map_view.mode_buttons[0].pressed.emit()
-	if live:
-		_check(demo.map_view.boxes.has("102"),"test settlement has a visible label")
-	if live and demo.map_view.boxes.has("102"):
-		var box: Rect2 = demo.map_view.boxes["102"].rect
-		var point: Vector2 = root.get_stretch_transform() * (demo.map_view.global_position+box.get_center())
-		var event := InputEventMouseButton.new()
-		event.button_index = MOUSE_BUTTON_LEFT
-		event.position = point
-		event.global_position = point
-		event.pressed = true
-		Input.parse_input_event(event)
-		var release := event.duplicate()
-		release.pressed = false
-		Input.parse_input_event(release)
-		await process_frame
-		_check(demo.selected=="102","map pointer selects real registry site")
-	demo._select("101")
-	demo.map_view.change_zoom(-6.0)
-	demo.map_view.reset_camera()
-	demo._switch_contrast()
-	demo._switch_contrast()
-	demo._switch_audio()
-	demo._switch_audio()
-	demo._switch_motion()
-	demo._switch_motion()
+			_check(demo.map_view.boxes.has("102"),"test settlement has a visible label")
+		if live and demo.map_view.boxes.has("102"):
+			var box: Rect2 = demo.map_view.boxes["102"].rect
+			var point: Vector2 = root.get_stretch_transform() * (demo.map_view.global_position+box.get_center())
+			var event := InputEventMouseButton.new()
+			event.button_index = MOUSE_BUTTON_LEFT
+			event.position = point
+			event.global_position = point
+			event.pressed = true
+			Input.parse_input_event(event)
+			var release := event.duplicate()
+			release.pressed = false
+			Input.parse_input_event(release)
+			await process_frame
+			_check(demo.selected=="102","map pointer selects real registry site")
+		demo._select("101")
+		demo.map_view.change_zoom(-6.0)
+		demo.map_view.reset_camera()
+		demo._switch_contrast()
+		demo._switch_contrast()
+		demo._switch_audio()
+		demo._switch_audio()
+		demo._switch_motion()
+		demo._tab(1)
+		demo._history()
+		demo._history()
+		demo._tab(0)
+		_check(untouched==demo.model.snapshot,"local settings and panels preserve the science view")
 	var click_ms := 0.0
-	if live:
-		var pressed := []
-		demo.button_reserve.pressed.connect(func(): pressed.append(Time.get_ticks_usec()),CONNECT_ONE_SHOT)
-		var begin := Time.get_ticks_usec()
-		await _click(demo.button_reserve)
-		_check(not pressed.is_empty(),"native button pointer routing")
-		if not pressed.is_empty():
-			click_ms = (int(pressed[0])-begin)/1000.0
-	else:
-		demo.button_reserve.pressed.emit()
-	if not await wait_for(func() -> bool: return demo.model.events.size()==1,"reserve command admitted"):
-		_finish()
-		return
-	_check(str(demo.model.events[0].receipt.status)=="QUEUED","queued receipt")
+	if not baseline:
+		if live:
+			var pressed := []
+			demo.button_reserve.pressed.connect(func(): pressed.append(Time.get_ticks_usec()),CONNECT_ONE_SHOT)
+			var begin := Time.get_ticks_usec()
+			await _click(demo.button_reserve)
+			_check(not pressed.is_empty(),"native button pointer routing")
+			if not pressed.is_empty():
+				click_ms = (int(pressed[0])-begin)/1000.0
+		else:
+			demo.button_reserve.pressed.emit()
+		if not await wait_for(func() -> bool: return demo.model.events.size()==1,"reserve command admitted"):
+			_finish()
+			return
+		_check(str(demo.model.events[0].receipt.status)=="QUEUED","queued receipt")
 	if live:
 		await _profile_idle()
 		RenderingServer.frame_post_draw.connect(_frame_drawn)
@@ -193,7 +203,7 @@ func _run() -> void:
 			"quarter %d and reliable receipt" % expected):
 			_finish()
 			return
-	_check(not demo.model.snapshot.public_reserve,"policy applied to authoritative view")
+	_check(demo.model.snapshot.public_reserve == baseline,"policy applied to authoritative view")
 	_check(demo.model.snapshot.settlements[0].last.kcal_per_person_day!=null,"nutrition values after commit")
 	demo._tab(0)
 	if live:
@@ -221,8 +231,10 @@ func _run() -> void:
 			_finish()
 			return
 	_check(demo.model.snapshot.public_reserve,"reserve policy expires")
-	_check(demo.model.events.size()==3,"queue/applied/expiry retained")
-	_check(demo.model.events[-1].receipt.reason_code=="DURATION_ELAPSED","true expiry receipt")
+	var expected_events := 0 if baseline else 3
+	_check(demo.model.events.size()==expected_events,"queue/applied/expiry retained")
+	if not baseline and not demo.model.events.is_empty():
+		_check(demo.model.events[-1].receipt.reason_code=="DURATION_ELAPSED","true expiry receipt")
 	proof["quarters_received"] = demo.model.quarters.size()
 	var journal_folder := ProjectSettings.globalize_path(demo.model.journal_folder)
 	var pages := DirAccess.get_files_at(journal_folder)
@@ -234,7 +246,7 @@ func _run() -> void:
 		if page is Dictionary and page.reply=="JOURNAL":
 			journal_quarters += page.data.quarters.size()
 			journal_events += page.data.events.size()
-	_check(journal_quarters==end and journal_events==3,"raw page counts")
+	_check(journal_quarters==end and journal_events==expected_events,"raw page counts")
 	proof["journal_pages"] = pages.size()
 	proof["journal_folder"] = journal_folder
 	proof["receipts"] = demo.model.events.map(func(event: Dictionary) -> Dictionary: return event.receipt)
@@ -252,6 +264,8 @@ func _run() -> void:
 	proof["audit"] = audit
 	_check(audit.get("rng_streams")==end*12,"RNG stream count")
 	_check(audit.get("tick")==end,"exact scientific version")
+	if end==2000 and baseline:
+		_check(audit.get("hashes",{}).get("H_snapshot")=="862b508dbc5c7dbf1580236db902719549d81d22fa017e72ee7462fa8cdeb4bb","frozen no-policy world")
 	var exported: String = demo.model.export_journal()
 	_check(not exported.is_empty() and FileAccess.file_exists(exported), "raw journal file")
 	proof["journal_path"] = exported

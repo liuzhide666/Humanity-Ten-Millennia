@@ -61,10 +61,11 @@ impl Schedule {
                 reject(Reason::IdConflict)
             };
         }
-        if self
-            .records
-            .last_key_value()
-            .is_some_and(|(last, _)| id <= *last)
+        if id == 0
+            || self
+                .records
+                .last_key_value()
+                .is_some_and(|(last, _)| id <= *last)
         {
             return reject(Reason::NonMonotonicId);
         }

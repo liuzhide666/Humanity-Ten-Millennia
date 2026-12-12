@@ -208,3 +208,27 @@ fn canonical_wire_ids_cover_full_uint64_and_reject_aliases() {
         .is_err()
     );
 }
+
+#[test]
+fn zero_id_and_unknown_target_do_not_admit_a_policy() {
+    let mut world = world();
+    let before = world.snapshot().unwrap().hashes;
+    assert_eq!(
+        world.submit(reserve(0, 0, 0, 1, false)).reason_code,
+        Reason::NonMonotonicId
+    );
+    let mut unknown = reserve(1, 0, 0, 1, false);
+    unknown.target = Target::Settlement {
+        settlement_id: u64::MAX,
+    };
+    assert_eq!(
+        world.submit(unknown).reason_code,
+        Reason::WorldTargetRequired
+    );
+    assert_eq!(world.cancel_command(9).reason_code, Reason::UnknownCommand);
+    assert_eq!(world.snapshot().unwrap().hashes, before);
+
+    let mut malformed = serde_json::to_value(reserve(2, 0, 0, 1, false)).unwrap();
+    malformed["payload"]["enabled"] = serde_json::json!("false");
+    assert!(serde_json::from_value::<PlayerCommand>(malformed).is_err());
+}

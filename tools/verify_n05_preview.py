@@ -45,6 +45,7 @@ def main():
     parser.add_argument("--dpi", type=float, default=1)
     parser.add_argument("--end", type=int, default=2000)
     parser.add_argument("--all-modes", action="store_true")
+    parser.add_argument("--scenario", choices=["interactive", "quiet", "baseline"], default="interactive")
     args = parser.parse_args()
     output = args.out.resolve()
     output.mkdir(parents=True, exist_ok=False)
@@ -56,6 +57,7 @@ def main():
         "--rendering-method", args.renderer, "--audio-driver", "Dummy",
         "--script", "res://qa/visual_proof.gd", "--", "--width", str(args.width),
         "--height", str(args.height), "--dpi", str(args.dpi), "--end", str(args.end),
+        "--scenario", args.scenario,
         "--proof", str(proof), "--png", str(output / "capture.png"),
     ]
     if args.all_modes:

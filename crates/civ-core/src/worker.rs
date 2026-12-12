@@ -106,7 +106,6 @@ pub enum MailboxError {
     Closed,
 }
 
-#[derive(Serialize)]
 pub struct JournalPage {
     pub next_quarter: u64,
     pub next_event: usize,

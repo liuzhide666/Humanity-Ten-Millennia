@@ -7,6 +7,8 @@ signal audit_ready(audit: Dictionary)
 signal failure(detail: String)
 
 const MAX_QUARTER := 2000
+const JOURNAL_PROTOCOL := "QUARTER-TELEMETRY-V2"
+const JOURNAL_INTEGER_ENCODING := "HTM-DECIMAL-I64-I128-V1"
 var bridge: Object
 var snapshot: Dictionary = {}
 var quarters: Array = []
@@ -120,6 +122,9 @@ func _poll_frame() -> void:
 	snapshot_ready.emit(snapshot)
 
 func _receive_journal(page: Dictionary, raw: String) -> void:
+	if page.get("protocol") != JOURNAL_PROTOCOL or page.get("integer_encoding") != JOURNAL_INTEGER_ENCODING:
+		failure.emit("观察日志整数编码不匹配")
+		return
 	if int(page.next_quarter) != quarters.size() + page.quarters.size() or int(page.next_event) != events.size() + page.events.size():
 		failure.emit("季度日志游标不连续")
 		return
@@ -175,12 +180,14 @@ func export_journal() -> String:
 	var file := FileAccess.open(temp, FileAccess.WRITE)
 	if file == null:
 		return ""
-	file.store_line(JSON.stringify({"protocol":"QUARTER-TELEMETRY-V2","world_id":snapshot.world_id,
-		"received_quarters":quarters.size(),"receipts":events.size(),"complete_through_view":quarters.size()==version}))
-	for line: Dictionary in quarters:
-		file.store_line(JSON.stringify({"quarter_telemetry":line}))
-	for event: Dictionary in events:
-		file.store_line(JSON.stringify({"command_event":event}))
+	file.store_line(JSON.stringify({"protocol":JOURNAL_PROTOCOL,"integer_encoding":JOURNAL_INTEGER_ENCODING,"world_id":snapshot.world_id,
+		"layout":"NATIVE_JOURNAL_PAGES_JSONL_V1","received_quarters":quarters.size(),
+		"receipts":events.size(),"complete_through_view":quarters.size()==version}))
+	for index: int in range(journal_pages):
+		var raw := FileAccess.get_file_as_string(journal_folder.path_join("%06d.json" % index))
+		if raw.is_empty() or not file.store_line(raw):
+			file.close()
+			return ""
 	file.flush()
 	var error := file.get_error()
 	file.close()

@@ -4,6 +4,8 @@ use crate::command::canonical_id;
 use serde::{Serialize, Serializer};
 
 pub const RENDER_SNAPSHOT_V2: &str = "RENDER-SNAPSHOT-V2";
+pub const QUARTER_TELEMETRY_V2: &str = "QUARTER-TELEMETRY-V2";
+pub const JOURNAL_INTEGER_ENCODING: &str = "HTM-DECIMAL-I64-I128-V1";
 
 #[derive(Debug, Serialize)]
 pub struct RenderSnapshotV2 {
