@@ -1,0 +1,1805 @@
+{
+  "$defs": {
+    "command": {
+      "additionalProperties": false,
+      "properties": {
+        "command_id": {
+          "pattern": "^(?:0|[1-9][0-9]{0,19})$",
+          "type": "string"
+        },
+        "command_type": {
+          "const": "TOGGLE_PUBLIC_RESERVE"
+        },
+        "duration_quarters": {
+          "maximum": 9223372036854775807,
+          "minimum": -9223372036854775808,
+          "type": "integer"
+        },
+        "effective_quarter": {
+          "maximum": 18446744073709551615,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "payload": {
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "enabled"
+          ],
+          "type": "object"
+        },
+        "preconditions": {
+          "additionalProperties": false,
+          "properties": {
+            "reserve_enabled": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            }
+          },
+          "required": [
+            "reserve_enabled"
+          ],
+          "type": "object"
+        },
+        "submitted_quarter": {
+          "maximum": 18446744073709551615,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "target": {
+          "oneOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "scope": {
+                  "const": "WORLD"
+                }
+              },
+              "required": [
+                "scope"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "scope": {
+                  "const": "SETTLEMENT"
+                },
+                "settlement_id": {
+                  "pattern": "^(?:0|[1-9][0-9]{0,19})$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scope",
+                "settlement_id"
+              ],
+              "type": "object"
+            }
+          ]
+        },
+        "world_id": {
+          "pattern": "^(?:0|[1-9][0-9]{0,19})$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command_id",
+        "command_type",
+        "duration_quarters",
+        "effective_quarter",
+        "payload",
+        "preconditions",
+        "submitted_quarter",
+        "target",
+        "world_id"
+      ],
+      "type": "object"
+    },
+    "event": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "input": {
+              "additionalProperties": false,
+              "properties": {
+                "command": {
+                  "$ref": "#/$defs/command"
+                },
+                "kind": {
+                  "const": "Submit"
+                }
+              },
+              "required": [
+                "command",
+                "kind"
+              ],
+              "type": "object"
+            },
+            "quarter": {
+              "maximum": 2000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "response": {
+              "$ref": "#/$defs/receipt"
+            }
+          },
+          "required": [
+            "input",
+            "quarter",
+            "response"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "input": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "pattern": "^(?:0|[1-9][0-9]{0,19})$",
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "Cancel"
+                }
+              },
+              "required": [
+                "id",
+                "kind"
+              ],
+              "type": "object"
+            },
+            "quarter": {
+              "maximum": 2000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "response": {
+              "$ref": "#/$defs/receipt"
+            }
+          },
+          "required": [
+            "input",
+            "quarter",
+            "response"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "input": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "pattern": "^[1-9][0-9]{0,19}$",
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "Fork"
+                }
+              },
+              "required": [
+                "id",
+                "kind"
+              ],
+              "type": "object"
+            },
+            "quarter": {
+              "maximum": 2000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "response": {
+              "type": "null"
+            }
+          },
+          "required": [
+            "input",
+            "quarter",
+            "response"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "legacy": {
+      "additionalProperties": false,
+      "properties": {
+        "config": {
+          "additionalProperties": false,
+          "properties": {
+            "adult_mu_yr": {
+              "const": "0x1.cac083126e979p-7"
+            },
+            "annual_spoilage_in": {
+              "const": "0x1.eb851eb851eb8p-4"
+            },
+            "annual_spoilage_over": {
+              "const": "0x1.0000000000000p-2"
+            },
+            "child_mu_yr": {
+              "const": "0x1.999999999999ap-6"
+            },
+            "clim_ar1_rho": {
+              "const": "0x1.ccccccccccccdp-2"
+            },
+            "clim_sigma_q": {
+              "const": "0x1.999999999999ap-4"
+            },
+            "crowding_k_mu": {
+              "const": "0x1.47ae147ae147bp-4"
+            },
+            "dt_years": {
+              "const": "0x1.0000000000000p-2"
+            },
+            "factor_granary_reserve": {
+              "type": "boolean"
+            },
+            "factor_org_coord_bonus": {
+              "const": true
+            },
+            "famine_alpha": {
+              "const": "0x1.0000000000000p+2"
+            },
+            "famine_gamma": {
+              "const": "0x1.ccccccccccccdp+0"
+            },
+            "fert_nat_yr": {
+              "const": "0x1.b851eb851eb85p-3"
+            },
+            "forage_max_kg_yr": {
+              "const": "0x1.7700000000000p+14"
+            },
+            "forest_max_m3": {
+              "const": "0x1.1940000000000p+14"
+            },
+            "forest_regen_r_yr": {
+              "const": "0x1.1eb851eb851ecp-5"
+            },
+            "fuel_m3_per_cap_yr": {
+              "const": "0x1.eb851eb851eb8p-4"
+            },
+            "grain_labor_cap_kg_worker_yr": {
+              "const": "0x1.a900000000000p+9"
+            },
+            "grain_yield_base_kg_ha_yr": {
+              "const": "0x1.1800000000000p+9"
+            },
+            "granary_labor_per_ton": {
+              "const": "0x1.8000000000000p+2"
+            },
+            "granary_max_cap_g": {
+              "const": 250000000
+            },
+            "granary_stone_kg_per_ton": {
+              "const": "0x1.f400000000000p+7"
+            },
+            "granary_timber_m3_per_ton": {
+              "const": "0x1.3333333333333p+0"
+            },
+            "infant_mu_yr": {
+              "const": "0x1.0a3d70a3d70a4p-2"
+            },
+            "kcal_demand_per_cap_q": {
+              "const": "0x1.6d5b400000000p+17"
+            },
+            "kcal_per_kg_fresh": {
+              "const": "0x1.2c00000000000p+10"
+            },
+            "kcal_per_kg_grain": {
+              "const": "0x1.a900000000000p+11"
+            },
+            "logging_timber_m3_per_worker_q": {
+              "const": "0x1.6666666666666p+0"
+            },
+            "model_identity": {
+              "const": "HTM_V01_UNIFIED_ACCOUNTS_V251"
+            },
+            "open_399_mu_yr": {
+              "const": "0x1.4cccccccccccdp-1"
+            },
+            "quarry_stone_kg_per_worker_q": {
+              "const": "0x1.6000000000000p+5"
+            },
+            "registry_version": {
+              "const": "v2.5.1"
+            },
+            "repro_slot_hi": {
+              "const": 180
+            },
+            "repro_slot_lo": {
+              "const": 60
+            },
+            "scarcity_adjust_k": {
+              "const": "0x1.ccccccccccccdp-2"
+            },
+            "scarcity_clip_a": {
+              "const": "0x1.3333333333333p-2"
+            },
+            "scarcity_max": {
+              "const": "0x1.9000000000000p+4"
+            },
+            "scarcity_min": {
+              "const": "0x1.3333333333333p-3"
+            },
+            "scarcity_reversion_lambda": {
+              "const": "0x1.3333333333333p-3"
+            },
+            "senior_mu_yr": {
+              "const": "0x1.a9fbe76c8b439p-5"
+            },
+            "soil_dep_yr": {
+              "const": "0x1.1eb851eb851ecp-5"
+            },
+            "soil_rec_yr": {
+              "const": "0x1.999999999999ap-5"
+            },
+            "starvation_max_mu_yr": {
+              "const": "0x1.8000000000000p+3"
+            },
+            "starvation_threshold_ratio": {
+              "const": "0x1.199999999999ap-1"
+            },
+            "strict_assertions": {
+              "const": true
+            },
+            "tool_depreciation_q": {
+              "const": "0x1.999999999999ap-5"
+            },
+            "tool_max_per_worker_q": {
+              "const": "0x1.199999999999ap-1"
+            },
+            "tool_stone_kg": {
+              "const": "0x1.0000000000000p+3"
+            },
+            "tool_timber_m3": {
+              "const": "0x1.3333333333333p-3"
+            },
+            "work_slot_hi": {
+              "const": 240
+            },
+            "work_slot_lo": {
+              "const": 60
+            },
+            "world_seed": {
+              "maximum": 18446744073709551615,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "adult_mu_yr",
+            "annual_spoilage_in",
+            "annual_spoilage_over",
+            "child_mu_yr",
+            "clim_ar1_rho",
+            "clim_sigma_q",
+            "crowding_k_mu",
+            "dt_years",
+            "factor_granary_reserve",
+            "factor_org_coord_bonus",
+            "famine_alpha",
+            "famine_gamma",
+            "fert_nat_yr",
+            "forage_max_kg_yr",
+            "forest_max_m3",
+            "forest_regen_r_yr",
+            "fuel_m3_per_cap_yr",
+            "grain_labor_cap_kg_worker_yr",
+            "grain_yield_base_kg_ha_yr",
+            "granary_labor_per_ton",
+            "granary_max_cap_g",
+            "granary_stone_kg_per_ton",
+            "granary_timber_m3_per_ton",
+            "infant_mu_yr",
+            "kcal_demand_per_cap_q",
+            "kcal_per_kg_fresh",
+            "kcal_per_kg_grain",
+            "logging_timber_m3_per_worker_q",
+            "model_identity",
+            "open_399_mu_yr",
+            "quarry_stone_kg_per_worker_q",
+            "registry_version",
+            "repro_slot_hi",
+            "repro_slot_lo",
+            "scarcity_adjust_k",
+            "scarcity_clip_a",
+            "scarcity_max",
+            "scarcity_min",
+            "scarcity_reversion_lambda",
+            "senior_mu_yr",
+            "soil_dep_yr",
+            "soil_rec_yr",
+            "starvation_max_mu_yr",
+            "starvation_threshold_ratio",
+            "strict_assertions",
+            "tool_depreciation_q",
+            "tool_max_per_worker_q",
+            "tool_stone_kg",
+            "tool_timber_m3",
+            "work_slot_hi",
+            "work_slot_lo",
+            "world_seed"
+          ],
+          "type": "object"
+        },
+        "currentTick": {
+          "maximum": 2000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "engineVersion": {
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9.]+)?$",
+          "type": "string"
+        },
+        "expectedRevision": {
+          "maximum": 18446744073709551615,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "gameVersion": {
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[a-zA-Z0-9.]+)?$",
+          "type": "string"
+        },
+        "hashes": {
+          "additionalProperties": false,
+          "properties": {
+            "H_M": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "H_X": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "H_snapshot": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "H_M",
+            "H_X",
+            "H_snapshot"
+          ],
+          "type": "object"
+        },
+        "modelVersion": {
+          "const": "2.5.1"
+        },
+        "policyLog": {
+          "const": []
+        },
+        "revision": {
+          "maximum": 18446744073709551615,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "rngProtocolVersion": {
+          "const": 1
+        },
+        "saveSchemaVersion": {
+          "const": 1
+        },
+        "scheduledInterventions": {
+          "const": []
+        },
+        "state": {
+          "additionalProperties": false,
+          "properties": {
+            "grain_scarcity_index": {
+              "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+              "type": "string"
+            },
+            "quarter_index": {
+              "maximum": 2000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "settlements": {
+              "items": {
+                "$ref": "#/$defs/site"
+              },
+              "maxItems": 6,
+              "minItems": 6,
+              "type": "array"
+            }
+          },
+          "required": [
+            "grain_scarcity_index",
+            "quarter_index",
+            "settlements"
+          ],
+          "type": "object"
+        },
+        "ui_telemetry": {
+          "additionalProperties": false,
+          "properties": {
+            "101": {
+              "$ref": "#/$defs/ui"
+            },
+            "102": {
+              "$ref": "#/$defs/ui"
+            },
+            "103": {
+              "$ref": "#/$defs/ui"
+            },
+            "104": {
+              "$ref": "#/$defs/ui"
+            },
+            "105": {
+              "$ref": "#/$defs/ui"
+            },
+            "106": {
+              "$ref": "#/$defs/ui"
+            }
+          },
+          "required": [
+            "101",
+            "102",
+            "103",
+            "104",
+            "105",
+            "106"
+          ],
+          "type": "object"
+        },
+        "worldId": {
+          "maxLength": 64,
+          "minLength": 4,
+          "type": "string"
+        },
+        "worldSeed": {
+          "pattern": "^(?:0|[1-9][0-9]{0,19})$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "config",
+        "currentTick",
+        "engineVersion",
+        "gameVersion",
+        "hashes",
+        "modelVersion",
+        "revision",
+        "rngProtocolVersion",
+        "saveSchemaVersion",
+        "state",
+        "ui_telemetry",
+        "worldId",
+        "worldSeed"
+      ],
+      "type": "object"
+    },
+    "receipt": {
+      "additionalProperties": false,
+      "properties": {
+        "command_id": {
+          "pattern": "^(?:0|[1-9][0-9]{0,19})$",
+          "type": "string"
+        },
+        "quarter": {
+          "maximum": 2000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reason_code": {
+          "enum": [
+            "NONE",
+            "WRONG_WORLD",
+            "WORLD_TARGET_REQUIRED",
+            "ID_CONFLICT",
+            "NON_MONOTONIC_ID",
+            "SUBMISSION_QUARTER_MISMATCH",
+            "EFFECTIVE_IN_PAST",
+            "INVALID_DURATION",
+            "PRECONDITION_MISMATCH",
+            "QUEUE_FULL",
+            "UNKNOWN_COMMAND",
+            "PLAYER_CANCELLED",
+            "DURATION_ELAPSED",
+            "WORLD_STOPPED"
+          ]
+        },
+        "status": {
+          "enum": [
+            "QUEUED",
+            "APPLIED",
+            "REJECTED",
+            "CANCELLED",
+            "PARTIALLY_APPLIED"
+          ]
+        },
+        "world_id": {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "command_id",
+        "quarter",
+        "reason_code",
+        "status",
+        "world_id"
+      ],
+      "type": "object"
+    },
+    "row": {
+      "additionalProperties": false,
+      "properties": {
+        "H_snapshot": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "ledgers": {
+          "additionalProperties": false,
+          "properties": {
+            "births": {
+              "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+              "type": "string"
+            },
+            "consumed_g": {
+              "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+              "type": "string"
+            },
+            "deaths": {
+              "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+              "type": "string"
+            },
+            "grain_after_g": {
+              "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+              "type": "string"
+            },
+            "grain_before_g": {
+              "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+              "type": "string"
+            },
+            "market_demand_g": {
+              "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+              "type": "string"
+            },
+            "market_supply_g": {
+              "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+              "type": "string"
+            },
+            "migrations": {
+              "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+              "type": "string"
+            },
+            "pop_after": {
+              "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+              "type": "string"
+            },
+            "pop_before": {
+              "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+              "type": "string"
+            },
+            "produced_g": {
+              "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+              "type": "string"
+            },
+            "spoiled_g": {
+              "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+              "type": "string"
+            },
+            "traded_g": {
+              "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "births",
+            "consumed_g",
+            "deaths",
+            "grain_after_g",
+            "grain_before_g",
+            "market_demand_g",
+            "market_supply_g",
+            "migrations",
+            "pop_after",
+            "pop_before",
+            "produced_g",
+            "spoiled_g",
+            "traded_g"
+          ],
+          "type": "object"
+        },
+        "observations": {
+          "additionalProperties": false,
+          "properties": {
+            "migrations": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "age_slot": {
+                    "maximum": 399,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "from_id": {
+                    "enum": [
+                      "101",
+                      "102",
+                      "103",
+                      "104",
+                      "105",
+                      "106"
+                    ]
+                  },
+                  "people": {
+                    "const": 1
+                  },
+                  "to_id": {
+                    "enum": [
+                      "101",
+                      "102",
+                      "103",
+                      "104",
+                      "105",
+                      "106"
+                    ]
+                  }
+                },
+                "required": [
+                  "age_slot",
+                  "from_id",
+                  "people",
+                  "to_id"
+                ],
+                "type": "object"
+              },
+              "maxItems": 6,
+              "minItems": 0,
+              "type": "array"
+            },
+            "settlements": {
+              "items": {
+                "$ref": "#/$defs/site_quarter"
+              },
+              "maxItems": 6,
+              "minItems": 6,
+              "type": "array"
+            }
+          },
+          "required": [
+            "migrations",
+            "settlements"
+          ],
+          "type": "object"
+        },
+        "public_reserve": {
+          "type": "boolean"
+        },
+        "quarter": {
+          "maximum": 2000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rng_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "row": {
+          "additionalProperties": false,
+          "properties": {
+            "births": {
+              "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+              "type": "string"
+            },
+            "deaths": {
+              "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+              "type": "string"
+            },
+            "distinct_archetypes_count": {
+              "maximum": 5,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "grain_err_g": {
+              "const": "0"
+            },
+            "grain_scarcity_index": {
+              "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+              "type": "string"
+            },
+            "pop_err": {
+              "const": "0"
+            },
+            "pop_weighted_kcal_day": {
+              "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+              "type": "string"
+            },
+            "quarter": {
+              "maximum": 2000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "season": {
+              "maximum": 3,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "total_grain_g": {
+              "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+              "type": "string"
+            },
+            "total_pop": {
+              "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+              "type": "string"
+            },
+            "year_offset": {
+              "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "births",
+            "deaths",
+            "distinct_archetypes_count",
+            "grain_err_g",
+            "grain_scarcity_index",
+            "pop_err",
+            "pop_weighted_kcal_day",
+            "quarter",
+            "season",
+            "total_grain_g",
+            "total_pop",
+            "year_offset"
+          ],
+          "type": "object"
+        },
+        "settlement_telemetry": {
+          "items": {
+            "items": false,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "enum": [
+                  "101",
+                  "102",
+                  "103",
+                  "104",
+                  "105",
+                  "106"
+                ]
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kcal_intake_per_cap_day": {
+                    "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+                    "type": "string"
+                  },
+                  "last_births": {
+                    "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+                    "type": "string"
+                  },
+                  "last_build_split": {
+                    "items": {
+                      "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+                      "type": "string"
+                    },
+                    "maxItems": 3,
+                    "minItems": 3,
+                    "type": "array"
+                  },
+                  "last_deaths": {
+                    "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kcal_intake_per_cap_day",
+                  "last_births",
+                  "last_build_split",
+                  "last_deaths"
+                ],
+                "type": "object"
+              }
+            ],
+            "type": "array"
+          },
+          "maxItems": 6,
+          "minItems": 6,
+          "type": "array"
+        }
+      },
+      "required": [
+        "H_snapshot",
+        "ledgers",
+        "observations",
+        "public_reserve",
+        "quarter",
+        "rng_sha256",
+        "row",
+        "settlement_telemetry"
+      ],
+      "type": "object"
+    },
+    "site": {
+      "additionalProperties": false,
+      "properties": {
+        "age_quarters": {
+          "items": {
+            "maximum": 9223372036854775807,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 400,
+          "minItems": 400,
+          "type": "array"
+        },
+        "arable_ha": {
+          "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+          "type": "string"
+        },
+        "climate_w": {
+          "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+          "type": "string"
+        },
+        "crop_biomass_g": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cultivated_ha": {
+          "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+          "type": "string"
+        },
+        "forest_m3": {
+          "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+          "type": "string"
+        },
+        "grain_stock_g": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "granary_cap_g": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "inst": {
+          "additionalProperties": false,
+          "properties": {
+            "A": {
+              "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+              "type": "string"
+            },
+            "C": {
+              "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+              "type": "string"
+            },
+            "P": {
+              "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+              "type": "string"
+            },
+            "R": {
+              "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+              "type": "string"
+            },
+            "U": {
+              "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "A",
+            "C",
+            "P",
+            "R",
+            "U"
+          ],
+          "type": "object"
+        },
+        "knowledge_stock": {
+          "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+          "type": "string"
+        },
+        "labor_alloc": {
+          "additionalProperties": false,
+          "properties": {
+            "agr": {
+              "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+              "type": "string"
+            },
+            "build": {
+              "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+              "type": "string"
+            },
+            "craft": {
+              "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+              "type": "string"
+            },
+            "forage": {
+              "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+              "type": "string"
+            },
+            "knowledge": {
+              "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+              "type": "string"
+            },
+            "public": {
+              "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "agr",
+            "build",
+            "craft",
+            "forage",
+            "knowledge",
+            "public"
+          ],
+          "type": "object"
+        },
+        "name": {
+          "enum": [
+            "S1_RiverBend",
+            "S2_LoessTerrace",
+            "S3_MarshEdge",
+            "S4_Foothill",
+            "S5_AlluvialFan",
+            "S6_UplandSteppe"
+          ]
+        },
+        "settlement_id": {
+          "enum": [
+            101,
+            102,
+            103,
+            104,
+            105,
+            106
+          ]
+        },
+        "soil_fertility": {
+          "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+          "type": "string"
+        },
+        "stone_deposit_kg": {
+          "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+          "type": "string"
+        },
+        "stone_kg": {
+          "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+          "type": "string"
+        },
+        "timber_m3": {
+          "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+          "type": "string"
+        },
+        "tools_units": {
+          "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "age_quarters",
+        "arable_ha",
+        "climate_w",
+        "crop_biomass_g",
+        "cultivated_ha",
+        "forest_m3",
+        "grain_stock_g",
+        "granary_cap_g",
+        "inst",
+        "knowledge_stock",
+        "labor_alloc",
+        "name",
+        "settlement_id",
+        "soil_fertility",
+        "stone_deposit_kg",
+        "stone_kg",
+        "timber_m3",
+        "tools_units"
+      ],
+      "type": "object"
+    },
+    "site_quarter": {
+      "additionalProperties": false,
+      "properties": {
+        "actual_workers": {
+          "items": {
+            "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+            "type": "string"
+          },
+          "maxItems": 6,
+          "minItems": 6,
+          "type": "array"
+        },
+        "births": {
+          "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+          "type": "string"
+        },
+        "build_workers": {
+          "items": {
+            "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+            "type": "string"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "deaths": {
+          "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+          "type": "string"
+        },
+        "grain_consumed_g": {
+          "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+          "type": "string"
+        },
+        "grain_produced_g": {
+          "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+          "type": "string"
+        },
+        "grain_spoiled_g": {
+          "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+          "type": "string"
+        },
+        "granary_added_g": {
+          "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+          "type": "string"
+        },
+        "id": {
+          "enum": [
+            "101",
+            "102",
+            "103",
+            "104",
+            "105",
+            "106"
+          ]
+        },
+        "kcal_per_person_day": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+              "type": "string"
+            }
+          ]
+        },
+        "labor_target": {
+          "items": {
+            "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+            "type": "string"
+          },
+          "maxItems": 6,
+          "minItems": 6,
+          "type": "array"
+        },
+        "market_in_g": {
+          "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+          "type": "string"
+        },
+        "market_out_g": {
+          "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+          "type": "string"
+        },
+        "population_before": {
+          "pattern": "^(?:0|[1-9][0-9]{0,38})$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "actual_workers",
+        "births",
+        "build_workers",
+        "deaths",
+        "grain_consumed_g",
+        "grain_produced_g",
+        "grain_spoiled_g",
+        "granary_added_g",
+        "id",
+        "kcal_per_person_day",
+        "labor_target",
+        "market_in_g",
+        "market_out_g",
+        "population_before"
+      ],
+      "type": "object"
+    },
+    "ui": {
+      "additionalProperties": false,
+      "properties": {
+        "kcal_intake_per_cap_day": {
+          "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+          "type": "string"
+        },
+        "last_births": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "last_build_split": {
+          "items": {
+            "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+            "type": "string"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "last_deaths": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kcal_intake_per_cap_day",
+        "last_births",
+        "last_build_split",
+        "last_deaths"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "H_commands": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "H_history": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "H_mods": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "H_save": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "command_protocol": {
+      "const": "PLAYER-COMMAND-PROTOCOL-V1"
+    },
+    "commands": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "$ref": "#/$defs/command"
+          },
+          "receipt": {
+            "$ref": "#/$defs/receipt"
+          }
+        },
+        "required": [
+          "command",
+          "receipt"
+        ],
+        "type": "object"
+      },
+      "maxItems": 24576,
+      "minItems": 0,
+      "type": "array"
+    },
+    "engine_version": {
+      "const": "0.1.0"
+    },
+    "format_version": {
+      "const": 2
+    },
+    "game_version": {
+      "const": "0.1.0-native"
+    },
+    "generation_id": {
+      "maximum": 9223372036854775807,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "history": {
+      "additionalProperties": false,
+      "properties": {
+        "events": {
+          "items": {
+            "$ref": "#/$defs/event"
+          },
+          "maxItems": 8192,
+          "minItems": 0,
+          "type": "array"
+        },
+        "missing_ranges": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "end_exclusive": {
+                "maximum": 2000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "start": {
+                "const": 0
+              }
+            },
+            "required": [
+              "end_exclusive",
+              "start"
+            ],
+            "type": "object"
+          },
+          "maxItems": 1,
+          "minItems": 0,
+          "type": "array"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/row"
+          },
+          "maxItems": 2000,
+          "minItems": 0,
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "COMPLETE",
+            "MISSING_IN_V1"
+          ]
+        }
+      },
+      "required": [
+        "events",
+        "missing_ranges",
+        "rows",
+        "status"
+      ],
+      "type": "object"
+    },
+    "migration": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "from": {
+              "const": "SAVE_V1"
+            },
+            "legacy_v1": {
+              "$ref": "#/$defs/legacy"
+            },
+            "migrator": {
+              "const": "HTM-N04-1"
+            },
+            "source_file_sha256": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "from",
+            "legacy_v1",
+            "migrator",
+            "source_file_sha256"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "model_identity": {
+      "const": "HTM_V01_UNIFIED_ACCOUNTS_V251"
+    },
+    "model_version": {
+      "const": "2.5.1"
+    },
+    "mods": {
+      "additionalProperties": false,
+      "properties": {
+        "entries": {
+          "const": []
+        },
+        "status": {
+          "enum": [
+            "NONE",
+            "MIGRATED_FROM_V1_UNVERIFIED"
+          ]
+        }
+      },
+      "required": [
+        "entries",
+        "status"
+      ],
+      "type": "object"
+    },
+    "origin_world_id": {
+      "pattern": "^[1-9][0-9]{0,19}$",
+      "type": "string"
+    },
+    "parent_world_id": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "pattern": "^[1-9][0-9]{0,19}$",
+          "type": "string"
+        }
+      ]
+    },
+    "registry_sha256": {
+      "const": "2763d2d11c15ecfc3443f557f12d01bd2bc814a20f64d698788752f91cfa08c6"
+    },
+    "rng_protocol": {
+      "const": 1
+    },
+    "seed": {
+      "pattern": "^(?:0|[1-9][0-9]{0,19})$",
+      "type": "string"
+    },
+    "snapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "config": {
+          "additionalProperties": false,
+          "properties": {
+            "adult_mu_yr": {
+              "const": "0x1.cac083126e979p-7"
+            },
+            "annual_spoilage_in": {
+              "const": "0x1.eb851eb851eb8p-4"
+            },
+            "annual_spoilage_over": {
+              "const": "0x1.0000000000000p-2"
+            },
+            "child_mu_yr": {
+              "const": "0x1.999999999999ap-6"
+            },
+            "clim_ar1_rho": {
+              "const": "0x1.ccccccccccccdp-2"
+            },
+            "clim_sigma_q": {
+              "const": "0x1.999999999999ap-4"
+            },
+            "crowding_k_mu": {
+              "const": "0x1.47ae147ae147bp-4"
+            },
+            "dt_years": {
+              "const": "0x1.0000000000000p-2"
+            },
+            "factor_granary_reserve": {
+              "type": "boolean"
+            },
+            "factor_org_coord_bonus": {
+              "const": true
+            },
+            "famine_alpha": {
+              "const": "0x1.0000000000000p+2"
+            },
+            "famine_gamma": {
+              "const": "0x1.ccccccccccccdp+0"
+            },
+            "fert_nat_yr": {
+              "const": "0x1.b851eb851eb85p-3"
+            },
+            "forage_max_kg_yr": {
+              "const": "0x1.7700000000000p+14"
+            },
+            "forest_max_m3": {
+              "const": "0x1.1940000000000p+14"
+            },
+            "forest_regen_r_yr": {
+              "const": "0x1.1eb851eb851ecp-5"
+            },
+            "fuel_m3_per_cap_yr": {
+              "const": "0x1.eb851eb851eb8p-4"
+            },
+            "grain_labor_cap_kg_worker_yr": {
+              "const": "0x1.a900000000000p+9"
+            },
+            "grain_yield_base_kg_ha_yr": {
+              "const": "0x1.1800000000000p+9"
+            },
+            "granary_labor_per_ton": {
+              "const": "0x1.8000000000000p+2"
+            },
+            "granary_max_cap_g": {
+              "const": 250000000
+            },
+            "granary_stone_kg_per_ton": {
+              "const": "0x1.f400000000000p+7"
+            },
+            "granary_timber_m3_per_ton": {
+              "const": "0x1.3333333333333p+0"
+            },
+            "infant_mu_yr": {
+              "const": "0x1.0a3d70a3d70a4p-2"
+            },
+            "kcal_demand_per_cap_q": {
+              "const": "0x1.6d5b400000000p+17"
+            },
+            "kcal_per_kg_fresh": {
+              "const": "0x1.2c00000000000p+10"
+            },
+            "kcal_per_kg_grain": {
+              "const": "0x1.a900000000000p+11"
+            },
+            "logging_timber_m3_per_worker_q": {
+              "const": "0x1.6666666666666p+0"
+            },
+            "model_identity": {
+              "const": "HTM_V01_UNIFIED_ACCOUNTS_V251"
+            },
+            "open_399_mu_yr": {
+              "const": "0x1.4cccccccccccdp-1"
+            },
+            "quarry_stone_kg_per_worker_q": {
+              "const": "0x1.6000000000000p+5"
+            },
+            "registry_version": {
+              "const": "v2.5.1"
+            },
+            "repro_slot_hi": {
+              "const": 180
+            },
+            "repro_slot_lo": {
+              "const": 60
+            },
+            "scarcity_adjust_k": {
+              "const": "0x1.ccccccccccccdp-2"
+            },
+            "scarcity_clip_a": {
+              "const": "0x1.3333333333333p-2"
+            },
+            "scarcity_max": {
+              "const": "0x1.9000000000000p+4"
+            },
+            "scarcity_min": {
+              "const": "0x1.3333333333333p-3"
+            },
+            "scarcity_reversion_lambda": {
+              "const": "0x1.3333333333333p-3"
+            },
+            "senior_mu_yr": {
+              "const": "0x1.a9fbe76c8b439p-5"
+            },
+            "soil_dep_yr": {
+              "const": "0x1.1eb851eb851ecp-5"
+            },
+            "soil_rec_yr": {
+              "const": "0x1.999999999999ap-5"
+            },
+            "starvation_max_mu_yr": {
+              "const": "0x1.8000000000000p+3"
+            },
+            "starvation_threshold_ratio": {
+              "const": "0x1.199999999999ap-1"
+            },
+            "strict_assertions": {
+              "const": true
+            },
+            "tool_depreciation_q": {
+              "const": "0x1.999999999999ap-5"
+            },
+            "tool_max_per_worker_q": {
+              "const": "0x1.199999999999ap-1"
+            },
+            "tool_stone_kg": {
+              "const": "0x1.0000000000000p+3"
+            },
+            "tool_timber_m3": {
+              "const": "0x1.3333333333333p-3"
+            },
+            "work_slot_hi": {
+              "const": 240
+            },
+            "work_slot_lo": {
+              "const": 60
+            },
+            "world_seed": {
+              "maximum": 18446744073709551615,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "adult_mu_yr",
+            "annual_spoilage_in",
+            "annual_spoilage_over",
+            "child_mu_yr",
+            "clim_ar1_rho",
+            "clim_sigma_q",
+            "crowding_k_mu",
+            "dt_years",
+            "factor_granary_reserve",
+            "factor_org_coord_bonus",
+            "famine_alpha",
+            "famine_gamma",
+            "fert_nat_yr",
+            "forage_max_kg_yr",
+            "forest_max_m3",
+            "forest_regen_r_yr",
+            "fuel_m3_per_cap_yr",
+            "grain_labor_cap_kg_worker_yr",
+            "grain_yield_base_kg_ha_yr",
+            "granary_labor_per_ton",
+            "granary_max_cap_g",
+            "granary_stone_kg_per_ton",
+            "granary_timber_m3_per_ton",
+            "infant_mu_yr",
+            "kcal_demand_per_cap_q",
+            "kcal_per_kg_fresh",
+            "kcal_per_kg_grain",
+            "logging_timber_m3_per_worker_q",
+            "model_identity",
+            "open_399_mu_yr",
+            "quarry_stone_kg_per_worker_q",
+            "registry_version",
+            "repro_slot_hi",
+            "repro_slot_lo",
+            "scarcity_adjust_k",
+            "scarcity_clip_a",
+            "scarcity_max",
+            "scarcity_min",
+            "scarcity_reversion_lambda",
+            "senior_mu_yr",
+            "soil_dep_yr",
+            "soil_rec_yr",
+            "starvation_max_mu_yr",
+            "starvation_threshold_ratio",
+            "strict_assertions",
+            "tool_depreciation_q",
+            "tool_max_per_worker_q",
+            "tool_stone_kg",
+            "tool_timber_m3",
+            "work_slot_hi",
+            "work_slot_lo",
+            "world_seed"
+          ],
+          "type": "object"
+        },
+        "hashes": {
+          "additionalProperties": false,
+          "properties": {
+            "H_M": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "H_X": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "H_snapshot": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "H_M",
+            "H_X",
+            "H_snapshot"
+          ],
+          "type": "object"
+        },
+        "state": {
+          "additionalProperties": false,
+          "properties": {
+            "grain_scarcity_index": {
+              "pattern": "^-?0x(?:0\\.0p\\+0|[01]\\.[0-9a-f]{13}p[+-][0-9]+)$",
+              "type": "string"
+            },
+            "quarter_index": {
+              "maximum": 2000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "settlements": {
+              "items": {
+                "$ref": "#/$defs/site"
+              },
+              "maxItems": 6,
+              "minItems": 6,
+              "type": "array"
+            }
+          },
+          "required": [
+            "grain_scarcity_index",
+            "quarter_index",
+            "settlements"
+          ],
+          "type": "object"
+        },
+        "ui_telemetry": {
+          "additionalProperties": false,
+          "properties": {
+            "101": {
+              "$ref": "#/$defs/ui"
+            },
+            "102": {
+              "$ref": "#/$defs/ui"
+            },
+            "103": {
+              "$ref": "#/$defs/ui"
+            },
+            "104": {
+              "$ref": "#/$defs/ui"
+            },
+            "105": {
+              "$ref": "#/$defs/ui"
+            },
+            "106": {
+              "$ref": "#/$defs/ui"
+            }
+          },
+          "required": [
+            "101",
+            "102",
+            "103",
+            "104",
+            "105",
+            "106"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "config",
+        "hashes",
+        "state",
+        "ui_telemetry"
+      ],
+      "type": "object"
+    },
+    "tick": {
+      "maximum": 2000,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "world_id": {
+      "pattern": "^[1-9][0-9]{0,19}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "H_commands",
+    "H_history",
+    "H_mods",
+    "H_save",
+    "command_protocol",
+    "commands",
+    "engine_version",
+    "format_version",
+    "game_version",
+    "generation_id",
+    "history",
+    "migration",
+    "model_identity",
+    "model_version",
+    "mods",
+    "origin_world_id",
+    "parent_world_id",
+    "registry_sha256",
+    "rng_protocol",
+    "seed",
+    "snapshot",
+    "tick",
+    "world_id"
+  ],
+  "title": "HTM SAVE V2 N04 uncompressed payload",
+  "type": "object"
+}
