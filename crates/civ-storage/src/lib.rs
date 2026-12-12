@@ -1,4 +1,7 @@
-//! SQLite/Zstd transaction benchmark. The SAVE V2 persistence contract is tracked in N04.
+//! Native SAVE V2 storage plus the isolated benchmark transaction.
+pub mod frame;
+pub mod location;
+pub mod vault;
 
 use civ_protocol::numeric::sha256;
 use std::{

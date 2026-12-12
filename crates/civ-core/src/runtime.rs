@@ -121,6 +121,10 @@ impl World {
         }
     }
 
+    pub(crate) fn discard_unobserved_v1_prefix(&mut self) {
+        self.history.clear();
+    }
+
     pub(crate) fn enable_observation(&mut self) {
         self.observe = true;
     }

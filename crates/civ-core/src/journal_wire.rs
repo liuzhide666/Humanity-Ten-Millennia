@@ -13,7 +13,7 @@ fn amount(value: impl Into<i128>) -> Result<String, &'static str> {
     Ok(value.to_string())
 }
 
-fn quarter_wire(q: &QuarterRecord) -> Result<Value, &'static str> {
+pub(crate) fn quarter_wire(q: &QuarterRecord) -> Result<Value, &'static str> {
     let l = &q.ledgers;
     let r = &q.row;
     let settlement_telemetry = q

@@ -4,6 +4,7 @@ mod journal_wire;
 mod pcg;
 mod policy;
 mod presentation;
+pub mod recording;
 pub mod rng;
 pub mod runtime;
 pub mod simulation;

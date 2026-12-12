@@ -3,4 +3,6 @@
 **/.godot/
 **/obj/
 **/bin/
+!crates/civ-headless/src/bin/
+!crates/civ-headless/src/bin/*.rs
 **/__pycache__/
