@@ -49,12 +49,20 @@ jobs:
             }
           } finally { $archive.Dispose() }
           Get-FileHash $templates,$editor,(Join-Path $tpl 'windows_release_x86_64.exe') | ConvertTo-Json | Out-File evidence/templates.json
-          $console=@(Get-ChildItem $bin -Filter '*console.exe' -Recurse)[0].FullName
-          & $console --headless --path godot-pre --import 2>&1 | Tee-Object evidence/import.log
-          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          # An export performs the asset import. Load the extension before the
+          # first scan, and wait on the editor itself, not the Windows shim.
+          $app=@(Get-ChildItem $bin -Filter '*win64.exe' -Recurse)
+          if ($app.Count -ne 1) {throw 'unexpected editor archive'}
+          $stage=Join-Path $env:RUNNER_TEMP 'offline-src'
+          Copy-Item godot-pre $stage -Recurse
+          New-Item (Join-Path $stage '.godot') -ItemType Directory -Force | Out-Null
+          Set-Content (Join-Path $stage '.godot/extension_list.cfg') 'res://science.gdextension' -Encoding ascii
           $exe=Join-Path $PWD 'evidence/preview/Humanity.exe'
-          & $console --headless --path godot-pre --export-release 'Windows Desktop' $exe 2>&1 | Tee-Object evidence/export.log
-          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          $log=Join-Path $PWD 'evidence/export.log'
+          $proc=Start-Process $app[0].FullName -ArgumentList "--headless --verbose --log-file `"$log`" --path `"$stage`" --export-release `"Windows Desktop`" `"$exe`"" -PassThru
+          if (!$proc.WaitForExit(180000)) {$proc.Kill();throw 'export timeout'}
+          if (Test-Path $log) {Get-Content $log -Tail 16}
+          if ($proc.ExitCode -ne 0) {throw "editor exit $($proc.ExitCode)"}
           foreach ($target in @('Humanity.exe','Humanity.pck','civ_gdext.dll')){
             if (!(Test-Path "evidence/preview/$target")){throw "missing $target"}
           }
@@ -66,12 +74,18 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference='Stop'
+          $roaming=[Environment]::GetFolderPath('ApplicationData')
           $env:APPDATA=Join-Path $env:RUNNER_TEMP 'offline-qa'
           New-Item $env:APPDATA -ItemType Directory -Force | Out-Null
           $exe=Join-Path $PWD 'evidence/preview/Humanity.exe'
-          $child=Start-Process $exe -ArgumentList '--headless -- --htm-qa-export' -WorkingDirectory (Split-Path $exe) -PassThru
+          $log=Join-Path $PWD 'evidence/runtime.log'
+          $child=Start-Process $exe -ArgumentList "--headless --log-file `"$log`" -- --htm-qa-export" -WorkingDirectory (Split-Path $exe) -PassThru
           if (!$child.WaitForExit(140000)) { $child.Kill(); throw 'EXE timed out' }
           $smoke=@(Get-ChildItem $env:APPDATA -Filter 'offline-smoke.json' -Recurse)
+          if (Test-Path $log) {Get-Content $log -Tail 12}
+          if ($smoke.Count -eq 0) {
+            $smoke=@(Get-ChildItem (Join-Path $roaming 'Godot/app_userdata') -Filter 'offline-smoke.json' -Recurse -ErrorAction SilentlyContinue)
+          }
           if ($smoke.Count -ne 1) { throw "missing receipt exit=$($child.ExitCode)" }
           Copy-Item $smoke[0].FullName evidence/smoke.json
           $r=Get-Content evidence/smoke.json -Raw | ConvertFrom-Json
