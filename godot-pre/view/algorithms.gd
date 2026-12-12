@@ -13,7 +13,10 @@ static func plots(population: int, exclusion: Array[Vector2]) -> Array[Vector2]:
 	var grid: Dictionary = {}
 	const CELL := 1.3
 	for p: Vector2 in exclusion:
-		grid[Vector2i(floor(p / CELL))] = [p]
+		var key := Vector2i(floor(p / CELL))
+		if not grid.has(key):
+			grid[key] = []
+		grid[key].append(p)
 	for proposal: int in range(capacity * 12):
 		if result.size() >= capacity:
 			break

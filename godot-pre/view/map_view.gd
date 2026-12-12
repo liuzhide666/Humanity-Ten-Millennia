@@ -30,6 +30,9 @@ var desired_pan := Vector2.ZERO
 var zoom := 69.0
 var desired_zoom := 69.0
 var motion := true
+var scene_dirty := true
+var was_moving := true
+var atmosphere_time := 0.0
 var held := false
 var drag_size := 0.0
 var mode_buttons: Array[Button] = []
@@ -47,10 +50,12 @@ func setup(static_data: Dictionary, appearance) -> void:
 	add_child(surface)
 	view = SubViewport.new()
 	view.own_world_3d = true
-	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	view.render_target_update_mode = SubViewport.UPDATE_ONCE
 	view.msaa_3d = Viewport.MSAA_DISABLED
 	surface.add_child(view)
-	view.size_changed.connect(func() -> void: labels_dirty = true)
+	view.size_changed.connect(func() -> void:
+		labels_dirty = true
+		scene_dirty = true)
 	world = Landscape.new()
 	view.add_child(world)
 	world.build(map)
@@ -152,6 +157,7 @@ func reset_camera() -> void:
 func _refresh_geometry() -> void:
 	if not snapshot.is_empty():
 		world.apply(snapshot,mode,chosen)
+		scene_dirty = true
 		_update_labels()
 
 func _process(delta: float) -> void:
@@ -164,8 +170,16 @@ func _process(delta: float) -> void:
 		zoom = lerpf(zoom, desired_zoom, amount)
 		world.steer(pan,zoom)
 		labels_dirty = true
-	world.motion = motion
-	world.transition(delta)
+	# The HUD still draws each frame. Only the 3D surface is cached.
+	# At rest, water motion samples at 15 Hz, with no scientific clock inputs.
+	atmosphere_time += delta
+	if scene_dirty or camera_moved or was_moving != motion or (motion and atmosphere_time >= 1.0/15.0):
+		world.motion = motion
+		world.transition(atmosphere_time)
+		atmosphere_time = 0.0
+		view.render_target_update_mode = SubViewport.UPDATE_ONCE
+		scene_dirty = false
+		was_moving = motion
 	labels_clock += delta
 	if labels_dirty and labels_clock > 0.050:
 		labels_clock = 0.0
