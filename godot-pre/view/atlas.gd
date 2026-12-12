@@ -69,6 +69,10 @@ func _ready() -> void:
 		_controls(false)
 	else:
 		_journal()
+	if "--htm-qa-export" in OS.get_cmdline_user_args():
+		var probe := preload("res://qa/package_probe.gd").new()
+		add_child(probe)
+		probe.run.call_deferred(self)
 
 func _build() -> void:
 	backdrop = ColorRect.new()

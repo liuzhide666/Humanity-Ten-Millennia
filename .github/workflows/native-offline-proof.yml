@@ -1,0 +1,85 @@
+name: Offline scene executable candidate
+on:
+  push:
+    branches: ['prototype/native-int01-offline']
+permissions:
+  contents: read
+jobs:
+  package-proof:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Confirm the candidate and build Rust x64
+        shell: bash
+        env:
+          COMMIT: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          git clone --single-branch --no-tags --branch prototype/native-int01-offline "$GITHUB_SERVER_URL/$REPO.git" .
+          git checkout --detach "$COMMIT"
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          mkdir -p evidence/preview godot-pre/bin
+          git log -1 --format='%H %T' >evidence/checkout.txt
+          rustup target add x86_64-pc-windows-msvc
+          rustc -vV >evidence/rustc.txt
+          cargo build --locked --release --target x86_64-pc-windows-msvc -p civ-gdext 2>&1 | tee evidence/build.log
+          cp target/x86_64-pc-windows-msvc/release/civ_gdext.dll godot-pre/bin/
+      - name: Verify upstream Godot binaries and import the licensed package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $base = 'https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable'
+          $editor = Join-Path $env:RUNNER_TEMP 'godot.zip'
+          $templates = Join-Path $env:RUNNER_TEMP 'templates.tpz'
+          $bin = Join-Path $env:RUNNER_TEMP 'editor'
+          $tpl = Join-Path $env:APPDATA 'Godot/export_templates/4.7.2.stable'
+          New-Item $tpl -ItemType Directory -Force | Out-Null
+          curl.exe -fsSL --retry 3 "$base/Godot_v4.7.2-stable_win64.exe.zip" -o $editor
+          if ((Get-FileHash $editor).Hash.ToLowerInvariant() -ne '731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953') { throw 'editor hash' }
+          Expand-Archive $editor $bin
+          curl.exe -fsSL --retry 3 "$base/Godot_v4.7.2-stable_export_templates.tpz" -o $templates
+          if ((Get-FileHash $templates).Hash.ToLowerInvariant() -ne 'f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011') { throw 'templates hash' }
+          $archive=[IO.Compression.ZipFile]::OpenRead($templates)
+          try {
+            foreach($entry in $archive.Entries) {
+              if ($entry.Name -in @('windows_release_x86_64.exe','windows_release_x86_64_console.exe')) {
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,(Join-Path $tpl $entry.Name),$true)
+              }
+            }
+          } finally { $archive.Dispose() }
+          Get-FileHash $templates,$editor,(Join-Path $tpl 'windows_release_x86_64.exe') | ConvertTo-Json | Out-File evidence/templates.json
+          $console=@(Get-ChildItem $bin -Filter '*console.exe' -Recurse)[0].FullName
+          & $console --headless --path godot-pre --import 2>&1 | Tee-Object evidence/import.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          $exe=Join-Path $PWD 'evidence/preview/Humanity.exe'
+          & $console --headless --path godot-pre --export-release 'Windows Desktop' $exe 2>&1 | Tee-Object evidence/export.log
+          if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+          foreach ($target in @('Humanity.exe','Humanity.pck','civ_gdext.dll')){
+            if (!(Test-Path "evidence/preview/$target")){throw "missing $target"}
+          }
+          Copy-Item licenses evidence/preview/licenses -Recurse
+          Copy-Item godot-pre/assets/packs/neolithic_v01/fonts/Noto-CJK-NOTICE.txt evidence/preview/licenses/
+          Copy-Item THIRD-PARTY.md evidence/preview/
+          Get-ChildItem evidence/preview -File | Get-FileHash | ConvertTo-Json | Out-File evidence/binaries.json
+      - name: Launch the exported EXE and check its journal, command and RNG
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:APPDATA=Join-Path $env:RUNNER_TEMP 'offline-qa'
+          New-Item $env:APPDATA -ItemType Directory -Force | Out-Null
+          $exe=Join-Path $PWD 'evidence/preview/Humanity.exe'
+          $child=Start-Process $exe -ArgumentList '--headless -- --htm-qa-export' -WorkingDirectory (Split-Path $exe) -PassThru
+          if (!$child.WaitForExit(140000)) { $child.Kill(); throw 'EXE timed out' }
+          $smoke=@(Get-ChildItem $env:APPDATA -Filter 'offline-smoke.json' -Recurse)
+          if ($smoke.Count -ne 1) { throw "missing receipt exit=$($child.ExitCode)" }
+          Copy-Item $smoke[0].FullName evidence/smoke.json
+          $r=Get-Content evidence/smoke.json -Raw | ConvertFrom-Json
+          if ($child.ExitCode -ne 0 -or !$r.pass -or $r.is_editor -or !$r.native_loaded -or $r.platform -ne 'Windows' -or $r.received -ne 2000) { throw 'native export proof failed' }
+          $r | ConvertTo-Json -Depth 6
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: int01-export-windows-x64
+          path: evidence
+          retention-days: 14

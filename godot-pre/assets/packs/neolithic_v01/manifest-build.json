@@ -1,0 +1,475 @@
+{
+  "pack": "neolithic.v01",
+  "assets": [
+    {
+      "id": "neolithic.v01.HTMValleySans",
+      "file": "assets/packs/neolithic_v01/fonts/HTMValleySans.otf",
+      "sha256": "fdcc0dad141307caa844e183a9773c539f2f531e3ce1048e179c81ccfef0be03",
+      "author": "Noto CJK authors",
+      "source": "https://github.com/notofonts/noto-cjk",
+      "license": "OFL-1.1",
+      "modifications": "SC subset and renamed family",
+      "render": "scene resource"
+    },
+    {
+      "id": "neolithic.v01.HTMValleySerif",
+      "file": "assets/packs/neolithic_v01/fonts/HTMValleySerif.otf",
+      "sha256": "10432c39b4bda3d0f577578df7e51c758bb527128e96bb7063a3f07b09a0dbc2",
+      "author": "Noto CJK authors",
+      "source": "https://github.com/notofonts/noto-cjk",
+      "license": "OFL-1.1",
+      "modifications": "SC subset and renamed family",
+      "render": "scene resource"
+    },
+    {
+      "id": "neolithic.v01.Noto-CJK-NOTICE",
+      "file": "assets/packs/neolithic_v01/fonts/Noto-CJK-NOTICE.txt",
+      "sha256": "849f4ea9c214fa4ac3593b770c699f387534b11ce671264c1b10d85bdcb5997b",
+      "author": "Noto CJK authors",
+      "source": "https://github.com/notofonts/noto-cjk",
+      "license": "OFL-1.1",
+      "modifications": "as recorded",
+      "render": "scene resource"
+    },
+    {
+      "id": "neolithic.v01.alert",
+      "file": "assets/packs/neolithic_v01/icons/alert.svg",
+      "sha256": "3928dea752077da360d39de66b2d848374c4a1c102b95a3b81cc1ad0393eee3c",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.autumn",
+      "file": "assets/packs/neolithic_v01/icons/autumn.svg",
+      "sha256": "d4f55b4693293f9326a448daa9dfe61bd51fd2f7fda69a06e69ad4e55df4db4a",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.build",
+      "file": "assets/packs/neolithic_v01/icons/build.svg",
+      "sha256": "cae14b9fd155a961b9d92546bb3229a6767e2ce27f58ae6dc1f4ea9843ab4448",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.climate",
+      "file": "assets/packs/neolithic_v01/icons/climate.svg",
+      "sha256": "d6074696cafb0e853a5d8f157e587d8dfd49a6f022b6b588846a9f094e13f81e",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.compass",
+      "file": "assets/packs/neolithic_v01/icons/compass.svg",
+      "sha256": "267ff077c55940ed6ddba2b852ce0df75c01860173b96c1a9c8653df4a30f334",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.contrast",
+      "file": "assets/packs/neolithic_v01/icons/contrast.svg",
+      "sha256": "deea6244138d81a211fa0795da8b064a13b6eb6846372a7673e7411c222e45b1",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.export",
+      "file": "assets/packs/neolithic_v01/icons/export.svg",
+      "sha256": "31e22c7aecc7ea8f2c863b482c02106a5d1ed9c40efa9041e4407836789260e2",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.field",
+      "file": "assets/packs/neolithic_v01/icons/field.svg",
+      "sha256": "05ca113aeced1975788d4aa54fd3310e18c22a50c66d8cc381b0edb4a32b99ab",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.focus",
+      "file": "assets/packs/neolithic_v01/icons/focus.svg",
+      "sha256": "9350a99a35acad7ad19cdf52142b4a74300fd43169fa3fa82cc270d46b1be0d2",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.food",
+      "file": "assets/packs/neolithic_v01/icons/food.svg",
+      "sha256": "279d814c46ce3ea1de44e16945cc584785319cba17f9c33406534e60456c5feb",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.forest",
+      "file": "assets/packs/neolithic_v01/icons/forest.svg",
+      "sha256": "335c859ff15e618f6453094f7ddd7ae58d489f6ee2fae260b3fe59b059ef8a75",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.grain",
+      "file": "assets/packs/neolithic_v01/icons/grain.svg",
+      "sha256": "88722f11a19fee2f6de2850a2d36812ef6d09fe4b038f1e606df1707213639fe",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.granary",
+      "file": "assets/packs/neolithic_v01/icons/granary.svg",
+      "sha256": "c19283c6981df56d213c0933a1ed242645e30d28ae43ee053aa8cbd494bad9ad",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.history",
+      "file": "assets/packs/neolithic_v01/icons/history.svg",
+      "sha256": "f6111d5b79671a07f4d3f279410c7139fa821f6f18a1074a7edd0216403e10c7",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.info",
+      "file": "assets/packs/neolithic_v01/icons/info.svg",
+      "sha256": "0a32486880b0351d521582e27bfbecf5a3383cb5e06743fb0dab037a2ef845af",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.institution",
+      "file": "assets/packs/neolithic_v01/icons/institution.svg",
+      "sha256": "0f42754fc0ed8aaa49a7cf5e7507f2a5e0a32573b3fbc6e48805cd121a380f3d",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.knowledge",
+      "file": "assets/packs/neolithic_v01/icons/knowledge.svg",
+      "sha256": "b1bead5a4e41e76840a0b62d71153a1a24c71d15fdc8797ceb18629e9408e523",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.lab",
+      "file": "assets/packs/neolithic_v01/icons/lab.svg",
+      "sha256": "749848f49a9d49dc1833253277d4a242c963fa0cc19211058dbe3ea93c4677b6",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.labor",
+      "file": "assets/packs/neolithic_v01/icons/labor.svg",
+      "sha256": "1fc397707e6a2b310b6d931a4a08014f08edff5833a53aa798d0d676d9343d6e",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.layers",
+      "file": "assets/packs/neolithic_v01/icons/layers.svg",
+      "sha256": "d9bb74898742c4c366baed786a373362500ade0a12960254467cb73c2b20d9fa",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.migration",
+      "file": "assets/packs/neolithic_v01/icons/migration.svg",
+      "sha256": "15cc02c52aaa2d6cf3cc743b3f3c0802d72e6ce16a6fc49789dff3acac4ebbb1",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.minus",
+      "file": "assets/packs/neolithic_v01/icons/minus.svg",
+      "sha256": "a065cd84ab309a55ee7efecadd4c35b7633c3780066537856d6fe87f4132b383",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.pause",
+      "file": "assets/packs/neolithic_v01/icons/pause.svg",
+      "sha256": "d7a00c711d0c942dae99ef2a1ca5b1e665323d5f0976ca54b6768514c5277344",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.people",
+      "file": "assets/packs/neolithic_v01/icons/people.svg",
+      "sha256": "cbfa849cadf7cf5fd2a4bf78cbe24355dd5f0f382e24b67e5bb67ac97608d7d6",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.play",
+      "file": "assets/packs/neolithic_v01/icons/play.svg",
+      "sha256": "ee443081d17cd570f05caf15e7bc1ced303a1cab2a5dbb48b782afb3fb6ff016",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.plus",
+      "file": "assets/packs/neolithic_v01/icons/plus.svg",
+      "sha256": "25c2338b7ed7d0b4ed2ba1b145b6ab9e5ac4b07e20d0efc3c205fc30bf5563c5",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.society-0",
+      "file": "assets/packs/neolithic_v01/icons/society-0.svg",
+      "sha256": "771f82a30d3ef8caec8a21f29bcd6cff60519afd1b2184e007557190a461c4f7",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.society-1",
+      "file": "assets/packs/neolithic_v01/icons/society-1.svg",
+      "sha256": "b6a870903a3dba29f863c9beacc06faf8cb0d8002df811899178603495e0ba06",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.society-2",
+      "file": "assets/packs/neolithic_v01/icons/society-2.svg",
+      "sha256": "40008c59b8b6319c3abf7163a23b6d33ff499d011d26a6706ea21c26ed9c3377",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.society-3",
+      "file": "assets/packs/neolithic_v01/icons/society-3.svg",
+      "sha256": "a5999ef664a4d028f41bf97ff33cd7a3ab75df47eb57fdf4bdf929f773618568",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.society-4",
+      "file": "assets/packs/neolithic_v01/icons/society-4.svg",
+      "sha256": "e4b41e6e6c3f0c2058e23d510fe60834376737a2a8fb695738be2610c61a6cfd",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.sound",
+      "file": "assets/packs/neolithic_v01/icons/sound.svg",
+      "sha256": "5c0f64a517f498e429e36fca4089d6ebd6e8c2c4e18cf60928f257096a91db06",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.spring",
+      "file": "assets/packs/neolithic_v01/icons/spring.svg",
+      "sha256": "e0a111431bbe3eb03ede79ebe098d006000c067cc7b38ac8afc087e593491200",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.step",
+      "file": "assets/packs/neolithic_v01/icons/step.svg",
+      "sha256": "89fdfc0fa9f0a2e840c454465e5d87adfdd3209555a7c625552ed4d00e54df67",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.stone",
+      "file": "assets/packs/neolithic_v01/icons/stone.svg",
+      "sha256": "247dcd721768a34ee57a67ef4c8583341dda1bbb1e9dad7d8085fa6e9ebc367b",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.summer",
+      "file": "assets/packs/neolithic_v01/icons/summer.svg",
+      "sha256": "f581a53354a385c48d8e7eb0b5212465802908710489a6b2ac4ea3edcd5db188",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.svg-atlas",
+      "file": "assets/packs/neolithic_v01/icons/svg-atlas.json",
+      "sha256": "25f65fbf5f3d82bb3a9d5a5bc81772ef98f02656a210554da05a5dc58405715b",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "scene resource"
+    },
+    {
+      "id": "neolithic.v01.tools",
+      "file": "assets/packs/neolithic_v01/icons/tools.svg",
+      "sha256": "d8d9e85ae11f19ffe8c936b97e6556e4d8da1219f643a7bb1e233a396c993ef3",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.winter",
+      "file": "assets/packs/neolithic_v01/icons/winter.svg",
+      "sha256": "b49a73ed0726d36a05c5f6ec41a47129723f187ff5e1584e97501840010b2e87",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.wood",
+      "file": "assets/packs/neolithic_v01/icons/wood.svg",
+      "sha256": "90860a75991f31b4391f7f642fa2db3d026c0e97ba446f0c800f20ac9e67ece4",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.works",
+      "file": "assets/packs/neolithic_v01/icons/works.svg",
+      "sha256": "1179bbe56d9c6e440b4ac7019113ef511b4b6802933fab9c7edcaf7f4f63fe77",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "24x24 SVG fallbacks and project DPITexture"
+    },
+    {
+      "id": "neolithic.v01.terrain",
+      "file": "assets/packs/neolithic_v01/terrain.json",
+      "sha256": "24ca9f258405193b3627b82f5d0898dbb7f8d801303c635c9be472e7ed0bfff4",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "scene resource"
+    },
+    {
+      "id": "neolithic.v01.water",
+      "file": "assets/packs/neolithic_v01/water.gdshader",
+      "sha256": "4849272e6df0902fa995296e701bd7ba1589b1454962373027f6353b563d6934",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "scene resource"
+    },
+    {
+      "id": "neolithic.v01.map_static",
+      "file": "data/map_static.json",
+      "sha256": "ec06fa77ee9c34509737cbaa76474a2c7a0c1876925464c8745e62a6b55c3653",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "scene resource"
+    }
+  ]
+}
