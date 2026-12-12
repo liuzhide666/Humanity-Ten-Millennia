@@ -1,7 +1,7 @@
 //! A single native owner serializes external actions at quarterly boundaries.
 use crate::{
     Checked,
-    runtime::{CancelToken, QuarterRecord, World, WorldStatus},
+    runtime::{QuarterRecord, World, WorldStatus},
 };
 use civ_protocol::{
     command::{CommandEvent, PlayerCommand, Receipt, canonical_id},
@@ -9,7 +9,9 @@ use civ_protocol::{
     numeric::sha256,
     render::RenderSnapshotV2,
 };
+use rayon::{ThreadPool, ThreadPoolBuilder};
 use serde::Serialize;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{
     Arc, Mutex,
     mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError},
@@ -18,6 +20,49 @@ use std::thread::{self, JoinHandle};
 
 const MAILBOX_CAPACITY: usize = 256;
 const MAX_PAGE: usize = 256;
+
+/// Actor limits bound pending requests separately from the reliable in-memory journal.
+/// Reaching a limit rejects admission, never evicts history.
+#[derive(Clone, Copy, Debug)]
+pub struct RuntimeLimits {
+    pub threads: usize,
+    pub mailbox: usize,
+    pub max_quarters: u64,
+    pub max_command_ids: usize,
+    pub telemetry_window: u64,
+}
+impl Default for RuntimeLimits {
+    fn default() -> Self {
+        Self {
+            threads: 1,
+            mailbox: MAILBOX_CAPACITY,
+            max_quarters: 2000,
+            max_command_ids: 8192,
+            telemetry_window: 64,
+        }
+    }
+}
+impl RuntimeLimits {
+    fn check(self, world: &World, expanded: bool) -> Checked<()> {
+        if !matches!(self.threads, 1 | 4)
+            || !(1..=MAILBOX_CAPACITY).contains(&self.mailbox)
+            || !(1..=4096).contains(&self.telemetry_window)
+            || !(1..=2000).contains(&self.max_quarters)
+            || !(1..=8192).contains(&self.max_command_ids)
+            || world.tick() > self.max_quarters
+            || world.status() == WorldStatus::Stopped
+            || (expanded && !world.can_observe())
+            || world.schedule_count() > self.max_command_ids
+        {
+            return Err("unsupported runtime limits or incompatible checkpoint".into());
+        }
+        // Limit the retained settlement-quarter budget even on synthetic workloads.
+        if (world.state().settlements.len() as u64).saturating_mul(self.max_quarters) > 409600 {
+            return Err("journal budget exceeded".into());
+        }
+        Ok(())
+    }
+}
 
 #[derive(Clone, Debug, Serialize)]
 pub struct RenderSnapshot {
@@ -85,6 +130,9 @@ pub struct ScientificAudit {
 #[derive(Clone, Debug)]
 pub enum Action {
     Advance(u64),
+    /// Logical quarters per external clock pulse. Never skip a quarter.
+    SetRate(u8),
+    Pulse,
     Pause,
     Resume,
     CancelRun,
@@ -119,6 +167,7 @@ pub struct Status {
     pub world: WorldStatus,
     pub remaining: u64,
     pub telemetry_blocked: bool,
+    pub rate: u8,
     pub last_error: Option<String>,
 }
 
@@ -138,32 +187,59 @@ type Request = (Action, SyncSender<Checked<Reply>>);
 pub struct Worker {
     sender: Option<SyncSender<Request>>,
     render: Arc<Mutex<PublishedFrame>>,
-    task: JoinHandle<World>,
+    task: Option<JoinHandle<World>>,
 }
 
 impl Worker {
     pub fn spawn(world: World, telemetry_window: u64) -> Checked<Self> {
-        Self::start(world, telemetry_window, false)
+        Self::with_limits(
+            world,
+            RuntimeLimits {
+                telemetry_window,
+                ..Default::default()
+            },
+            false,
+        )
     }
 
     pub fn spawn_observed(world: World, telemetry_window: u64) -> Checked<Self> {
-        Self::start(world, telemetry_window, true)
+        Self::with_limits(
+            world,
+            RuntimeLimits {
+                telemetry_window,
+                ..Default::default()
+            },
+            true,
+        )
     }
 
-    fn start(mut world: World, telemetry_window: u64, expanded: bool) -> Checked<Self> {
-        if !(1..=4096).contains(&telemetry_window) {
-            return Err("telemetry window outside supported range".into());
-        }
+    pub fn with_limits(mut world: World, limits: RuntimeLimits, expanded: bool) -> Checked<Self> {
+        limits.check(&world, expanded)?;
+        let pool = if limits.threads == 1 {
+            None
+        } else {
+            Some(
+                ThreadPoolBuilder::new()
+                    .num_threads(limits.threads)
+                    .thread_name(|i| format!("htm-local-{i}"))
+                    .build()
+                    .map_err(|e| e.to_string())?,
+            )
+        };
         if expanded {
             world.enable_observation();
         }
         let render = Arc::new(Mutex::new(PublishedFrame::collect(&world, expanded)));
-        let (sender, receiver) = mpsc::sync_channel(MAILBOX_CAPACITY);
+        let (sender, receiver) = mpsc::sync_channel(limits.mailbox);
         let frames = Arc::clone(&render);
-        let acked = world.tick();
+        // New consumers must explicitly read and acknowledge restored quarters.
+        let acked = 0;
         let owner = Actor {
             world,
-            window: telemetry_window,
+            window: limits.telemetry_window,
+            limits,
+            pool,
+            rate: 1,
             acked,
             delivered: acked,
             remaining: 0,
@@ -177,7 +253,7 @@ impl Worker {
         Ok(Self {
             sender: Some(sender),
             render,
-            task,
+            task: Some(task),
         })
     }
 
@@ -205,12 +281,27 @@ impl Worker {
     pub fn shutdown(mut self) -> Checked<World> {
         self.sender.take();
         self.task
+            .take()
+            .ok_or("worker already stopped")?
             .join()
             .map_err(|_| "native world worker panicked".into())
     }
 }
 
+impl Drop for Worker {
+    fn drop(&mut self) {
+        // Replies have independent one-element channels. Dropping the caller
+        // cannot make a sender wait indefinitely. No render lock held on join.
+        self.sender.take();
+        if let Some(task) = self.task.take() {
+            let _ = task.join();
+        }
+    }
+}
 struct Actor {
+    limits: RuntimeLimits,
+    pool: Option<ThreadPool>,
+    rate: u8,
     world: World,
     window: u64,
     acked: u64,
@@ -230,7 +321,6 @@ impl Actor {
     }
 
     fn run(mut self, receiver: &Receiver<Request>, render: &Mutex<PublishedFrame>) -> World {
-        let cancel = CancelToken::default();
         loop {
             let available = if self.can_step() {
                 receiver.try_recv()
@@ -241,9 +331,9 @@ impl Actor {
                 Ok((action, response)) => {
                     let _ = response.send(self.handle(action));
                 }
-                Err(TryRecvError::Empty) => match self.world.advance(1, &cancel) {
-                    Ok(report) => {
-                        self.remaining -= report.committed;
+                Err(TryRecvError::Empty) => match self.step_safely() {
+                    Ok(()) => {
+                        self.remaining -= 1;
                         let next = PublishedFrame::collect(&self.world, self.expanded);
                         *render.lock().expect("render slot lock") = next;
                     }
@@ -260,19 +350,50 @@ impl Actor {
         }
     }
 
+    fn step_safely(&mut self) -> Checked<()> {
+        // Computing on immutable S0 inputs stages the policy and all output
+        // before the infallible S6 swap. A failed calculation consumes no grant.
+        let world = &mut self.world;
+        catch_unwind(AssertUnwindSafe(|| match &self.pool {
+            Some(pool) => pool.install(|| world.commit_quarter(true)),
+            None => world.commit_quarter(false),
+        }))
+        .map_err(|_| "quarter computation panicked before publication".to_string())?
+    }
+    fn grant(&mut self, quarters: u64) -> Checked<()> {
+        let free = self.limits.max_quarters - self.world.tick() - self.remaining;
+        if quarters == 0 || quarters > free {
+            return Err("outside the retained quarter budget".into());
+        }
+        self.remaining += quarters;
+        self.error = None;
+        Ok(())
+    }
     fn handle(&mut self, action: Action) -> Checked<Reply> {
         match action {
-            Action::Advance(quarters) => {
-                self.remaining = self
-                    .remaining
-                    .checked_add(quarters)
-                    .ok_or("advance queue overflow")?;
-                self.error = None;
+            Action::Advance(quarters) => self.grant(quarters)?,
+            Action::SetRate(rate) => {
+                if !matches!(rate, 1 | 2 | 4 | 8 | 16 | 32 | 64) {
+                    return Err("unsupported rate".into());
+                }
+                self.rate = rate;
+            }
+            Action::Pulse => {
+                if self.world.status() == WorldStatus::Running {
+                    self.grant(self.rate.into())?
+                }
             }
             Action::Pause => self.world.pause(),
             Action::Resume => self.world.resume(),
             Action::CancelRun => self.remaining = 0,
-            Action::Submit(cmd) => return Ok(Reply::Receipt(self.world.submit(cmd))),
+            Action::Submit(cmd) => {
+                if self.world.schedule_count() >= self.limits.max_command_ids
+                    && self.world.receipt(cmd.command_id).is_none()
+                {
+                    return Err("command journal full; no command admitted".into());
+                }
+                return Ok(Reply::Receipt(self.world.submit(cmd)));
+            }
             Action::CancelCommand(id) => return Ok(Reply::Receipt(self.world.cancel_command(id))),
             Action::Status => {
                 return Ok(Reply::Status(Status {
@@ -280,6 +401,7 @@ impl Actor {
                     world: self.world.status(),
                     remaining: self.remaining,
                     telemetry_blocked: self.blocked(),
+                    rate: self.rate,
                     last_error: self.error.clone(),
                 }));
             }
@@ -330,5 +452,50 @@ impl Actor {
             }
         }
         Ok(Reply::Accepted)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn saturated_mailbox_rejects_retryably_and_drains_every_accepted_ticket() {
+        let w = World::create(4, 7).unwrap();
+        let render = Arc::new(Mutex::new(PublishedFrame::collect(&w, false)));
+        let (sender, receiver) = mpsc::sync_channel(1);
+        let (gate, wait) = mpsc::channel();
+        let frames = render.clone();
+        let task = thread::spawn(move || {
+            wait.recv().unwrap();
+            Actor {
+                world: w,
+                window: 1,
+                acked: 0,
+                delivered: 0,
+                remaining: 0,
+                error: None,
+                expanded: false,
+                pool: None,
+                rate: 1,
+                limits: Default::default(),
+            }
+            .run(&receiver, &frames)
+        });
+        let worker = Worker {
+            sender: Some(sender),
+            task: Some(task),
+            render,
+        };
+        let accepted = worker.request(Action::Pause).unwrap();
+        assert_eq!(
+            worker.request(Action::Status).unwrap_err(),
+            MailboxError::QueueFull
+        );
+        gate.send(()).unwrap();
+        assert!(matches!(accepted.recv().unwrap(), Ok(Reply::Accepted)));
+        assert!(
+            matches!(worker.request(Action::Status).unwrap().recv().unwrap(), Ok(Reply::Status(s)) if s.world==WorldStatus::Paused)
+        );
+        assert_eq!(worker.shutdown().unwrap().tick(), 0);
     }
 }
