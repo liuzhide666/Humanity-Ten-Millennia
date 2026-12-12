@@ -16,7 +16,7 @@ def main():
     expected = {"civ-protocol": set(), "civ-math": set(), "civ-core": {"civ-protocol", "civ-math"},
                 "civ-storage": {"civ-protocol"}, "civ-lab": {"civ-core", "civ-protocol"},
                 "civ-headless": {"civ-core", "civ-protocol", "civ-storage", "civ-lab"},
-                "civ-gdext": {"civ-core", "civ-protocol"}}
+                "civ-gdext": {"civ-core", "civ-protocol", "civ-storage"}}
     assert crates.keys() == expected.keys(), sorted(crates)
     for name, package in sorted(crates.items()):
         dependencies = {d["name"] for d in package["dependencies"] if d["kind"] != "dev"}
@@ -24,6 +24,10 @@ def main():
         assert local == expected[name], (name, local)
         if name in {"civ-protocol", "civ-core"}:
             assert not {"godot", "rusqlite", "zstd", "civ-probe"} & dependencies, (name, dependencies)
+        if name != "civ-gdext":
+            assert not {"godot", "godot-core", "godot-ffi"} & dependencies, (name, dependencies)
+        else:
+            assert not {"rusqlite", "zstd", "zstd-sys"} & dependencies, (name, dependencies)
         print(name, "->", ", ".join(sorted(local)) or "no project dependencies")
     return 0
 

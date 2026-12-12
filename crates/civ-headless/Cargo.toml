@@ -1,5 +1,6 @@
 [package]
 name = "civ-headless"
+default-run = "civ-headless"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

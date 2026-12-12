@@ -42,6 +42,9 @@ fn receipt(
 }
 
 impl Schedule {
+    pub fn record_count(&self) -> usize {
+        self.records.len()
+    }
     pub fn submit(
         &mut self,
         world: u64,

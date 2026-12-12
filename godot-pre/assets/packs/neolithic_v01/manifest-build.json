@@ -4,7 +4,7 @@
     {
       "id": "neolithic.v01.HTMValleySans",
       "file": "assets/packs/neolithic_v01/fonts/HTMValleySans.otf",
-      "sha256": "fdcc0dad141307caa844e183a9773c539f2f531e3ce1048e179c81ccfef0be03",
+      "sha256": "4d2c65d26af101698036dfd05983753f7fdc565a976c81f183a8f76d0d9182e6",
       "author": "Noto CJK authors",
       "source": "https://github.com/notofonts/noto-cjk",
       "license": "OFL-1.1",
@@ -14,7 +14,7 @@
     {
       "id": "neolithic.v01.HTMValleySerif",
       "file": "assets/packs/neolithic_v01/fonts/HTMValleySerif.otf",
-      "sha256": "10432c39b4bda3d0f577578df7e51c758bb527128e96bb7063a3f07b09a0dbc2",
+      "sha256": "322dec2df1a1d2faa996a360546c89e7b142a45d4d2945e984ae1d1311e46727",
       "author": "Noto CJK authors",
       "source": "https://github.com/notofonts/noto-cjk",
       "license": "OFL-1.1",

@@ -11,6 +11,8 @@ const DIMENSIONS := ["C  集中","P  参与","A  行政","R  再分配","U  地�
 
 var look := Appearance.new()
 var model: Node
+var drawer=preload("res://view/vault_panel.gd").new()
+var store_button: Button
 var map_view: Control
 var fixed_map: Dictionary
 var world_frame: Dictionary = {}
@@ -58,6 +60,8 @@ func _ready() -> void:
 		return
 	theme = look.make_theme()
 	_build()
+	add_child(drawer)
+	drawer.setup(self)
 	model = Session.new()
 	model.snapshot_ready.connect(_frame)
 	model.journal_ready.connect(_journal)
@@ -73,6 +77,12 @@ func _ready() -> void:
 		var probe := preload("res://qa/package_probe.gd").new()
 		add_child(probe)
 		probe.run.call_deferred(self)
+
+	for mode: String in ["write","read","corrupt"]:
+		if OS.get_environment("HTM_DESK_PROBE")=="isolated" and "--htm-vault-"+mode in OS.get_cmdline_user_args():
+			var vault_probe := preload("res://qa/vault_probe.gd").new()
+			add_child(vault_probe)
+			vault_probe.run.call_deferred(self,mode)
 
 func _build() -> void:
 	backdrop = ColorRect.new()
@@ -217,6 +227,8 @@ func _build() -> void:
 	header_status = _label(controls,"正在打开世界",13,4)
 	header_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	store_button=_button(controls,"存档","",drawer.display_slots,70)
+	store_button.tooltip_text="本地存档 · F5"
 	var history := _button(controls,"历史","history",_history,75)
 	history.tooltip_text = "原始季度流、人口折线与政策事件"
 	var lab := _button(controls,"实验","lab",Callable(),75)
@@ -284,6 +296,26 @@ func _make_society(root: VBoxContainer) -> void:
 	_row(root,"knowledge","知识存量","knowledge")
 	var note := _label(root,"分类来自模型判定顺序。颜色区分类别，条形显示各维度。",11,4)
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+func _adopt(candidate:Object,details:Dictionary)->bool:
+	var fresh=Session.new()
+	if not fresh.attach(candidate,int(details.command_id)) or fresh.version!=int(details.tick):
+		fresh.free()
+		return false
+	var old=model
+	old.set_process(false)
+	model=fresh
+	model.snapshot_ready.connect(_frame)
+	model.journal_ready.connect(_journal)
+	model.receipt_ready.connect(_receipt)
+	model.failure.connect(_failure)
+	add_child(model)
+	old.queue_free()
+	pending_policy=false
+	receipt_text.text="正在恢复历史" if model.command_id>0 else "暂无政策回执"
+	_frame(model.snapshot)
+	_journal()
+	return true
 
 func _frame(frame: Dictionary) -> void:
 	world_frame = frame
@@ -433,7 +465,7 @@ func _receipt(event: Dictionary) -> void:
 	_controls(not world_frame.is_empty())
 
 func _controls(ready: bool) -> void:
-	var busy: bool = model.requested_through > model.version if model != null else false
+	var busy: bool = (model.requested_through > model.version or model.version>model.quarters.size()) if model != null else false
 	var done := int(world_frame.get("version",0)) >= 2000
 	for button: Button in [button_step,button_year,button_horizon]:
 		button.disabled = not ready or busy or done
@@ -500,7 +532,12 @@ func _switch_audio() -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if drawer.visible:
+			if event.keycode==KEY_ESCAPE:
+				drawer.dismiss()
+			return
 		match event.keycode:
+			KEY_F5: drawer.display_slots()
 			KEY_1,KEY_2,KEY_3,KEY_4,KEY_5: map_view.set_mode(event.keycode-KEY_1)
 			KEY_SPACE: _pause()
 			KEY_F11: _switch_fullscreen()

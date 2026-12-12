@@ -76,6 +76,7 @@ version = "0.1.0"
 dependencies = [
  "civ-core",
  "civ-protocol",
+ "civ-storage",
  "godot",
  "serde",
  "serde_json",
@@ -120,8 +121,11 @@ dependencies = [
 name = "civ-storage"
 version = "0.1.0"
 dependencies = [
+ "civ-core",
  "civ-protocol",
+ "libc",
  "rusqlite",
+ "serde_json",
  "zstd",
 ]
 

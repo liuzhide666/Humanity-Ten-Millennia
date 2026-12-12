@@ -31,6 +31,11 @@ func open(seed: String) -> bool:
 	bridge = ClassDB.instantiate("HtmWorld")
 	if bridge == null or not bridge.call("open_view", "1", seed):
 		return false
+	return attach(bridge,0)
+
+func attach(candidate: Object, last_id: int) -> bool:
+	bridge=candidate
+	command_id=last_id
 	var session_stamp := int(Time.get_unix_time_from_system() * 1000000.0)
 	journal_folder = "user://observation-journals/%d-%d" % [session_stamp, OS.get_process_id()]
 	if DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(journal_folder)) != OK:

@@ -723,8 +723,9 @@ pub(crate) fn step_observed(
     start: &CoreState,
     config: &Config,
     forced: Option<f64>,
+    parallel: bool,
 ) -> Checked<StepOutput> {
-    step_inner(start, config, forced, false, true, true)
+    step_inner(start, config, forced, parallel, true, true)
 }
 
 fn step_inner(

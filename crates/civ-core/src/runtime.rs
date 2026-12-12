@@ -121,6 +121,14 @@ impl World {
         }
     }
 
+    pub(crate) fn can_observe(&self) -> bool {
+        self.history.iter().all(|q| q.observations.is_some())
+    }
+
+    pub(crate) fn discard_unobserved_v1_prefix(&mut self) {
+        self.history.clear();
+    }
+
     pub(crate) fn enable_observation(&mut self) {
         self.observe = true;
     }
@@ -148,6 +156,9 @@ impl World {
     }
     pub fn command_events(&self) -> &[CommandEvent] {
         self.schedule.events()
+    }
+    pub(crate) fn schedule_count(&self) -> usize {
+        self.schedule.record_count()
     }
     pub fn receipt(&self, id: u64) -> Option<Receipt> {
         self.schedule.receipt(id)
@@ -220,7 +231,7 @@ impl World {
             if let Some(stop) = reason {
                 return Ok(AdvanceReport { committed, stop });
             }
-            self.commit_quarter()?;
+            self.commit_quarter(false)?;
         }
         Ok(AdvanceReport {
             committed: quarters,
@@ -228,7 +239,7 @@ impl World {
         })
     }
 
-    fn commit_quarter(&mut self) -> Checked<()> {
+    pub(crate) fn commit_quarter(&mut self, parallel: bool) -> Checked<()> {
         let q = self.tick();
         let decision = self
             .schedule
@@ -236,9 +247,9 @@ impl World {
         let mut config = self.config.clone();
         config.factor_granary_reserve = decision.enabled;
         let output = if self.observe {
-            world::step_observed(&self.state, &config, self.climate)?
+            world::step_observed(&self.state, &config, self.climate, parallel)?
         } else {
-            world::step(&self.state, &config, self.climate, false, false)?
+            world::step(&self.state, &config, self.climate, parallel, false)?
         };
         let settlement_telemetry = output
             .state
@@ -261,5 +272,46 @@ impl World {
         self.config = config;
         self.schedule.commit(decision);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod interruption {
+    use super::*;
+    use crate::worker::{Action, Reply, Worker};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn invalid_s1_input_stops_grant_without_changing_either_world() {
+        let mut failed = World::create(1, 22).unwrap();
+        let expected = failed.snapshot().unwrap().hashes;
+        failed.climate = Some(-1.0); // Private fixture. Never exposed by the admission API.
+        let w = Worker::spawn(failed, 2).unwrap();
+        let good = Worker::spawn(World::create(2, 22).unwrap(), 2).unwrap();
+        let send = |w: &Worker, a| {
+            w.request(a)
+                .unwrap()
+                .recv_timeout(Duration::from_secs(4))
+                .unwrap()
+                .unwrap()
+        };
+        send(&w, Action::Advance(2));
+        send(&good, Action::Advance(2));
+        let until = Instant::now() + Duration::from_secs(4);
+        loop {
+            std::thread::sleep(Duration::from_millis(1));
+            if let Reply::Status(s) = send(&w, Action::Status)
+                && s.last_error.as_deref() == Some("invalid forced climate")
+                && good.render_snapshot().version == 2
+            {
+                assert_eq!((s.tick, s.remaining), (0, 0));
+                break;
+            }
+            assert!(Instant::now() < until)
+        }
+        let stopped = w.shutdown().unwrap();
+        assert_eq!(stopped.snapshot().unwrap().hashes, expected);
+        assert!(stopped.history().is_empty());
+        assert_eq!(good.shutdown().unwrap().history().len(), 2);
     }
 }

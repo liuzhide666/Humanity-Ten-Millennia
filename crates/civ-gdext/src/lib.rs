@@ -9,6 +9,7 @@ use std::sync::{
 };
 use std::thread::JoinHandle;
 
+mod desktop_store;
 mod world_bridge;
 
 struct Job {

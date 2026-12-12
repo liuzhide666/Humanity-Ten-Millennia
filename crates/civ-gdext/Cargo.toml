@@ -10,6 +10,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 civ-core.workspace = true
+civ-storage.workspace = true
 civ-protocol.workspace = true
 godot = { version = "=0.5.6", default-features = false, features = ["api-4-7"] }
 serde.workspace = true
