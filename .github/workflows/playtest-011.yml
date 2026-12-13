@@ -1,0 +1,36 @@
+name: Verify 0.1.1 portable candidates
+on:
+  push:
+    branches: ['test-binaries/valley-011']
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: windows-2025, os: Windows}
+          - {runner: ubuntu-24.04, os: Linux}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    steps:
+      - name: Fetch exact candidate
+        shell: bash
+        run: |
+          set -eu
+          git clone --single-branch --branch test-binaries/valley-011 --no-tags "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" .
+          git checkout --detach "$GITHUB_SHA"
+      - name: Verify and smoke test the original ZIP
+        shell: bash
+        run: |
+          set -eu
+          python packages/assemble.py ${{ matrix.os }}
+          python packages/smoke.py ${{ matrix.os }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: HTM-011-${{ matrix.os }}
+          path: |
+            HTM_0.1.1_*_x64.zip
+            smoke.log
+          retention-days: 14

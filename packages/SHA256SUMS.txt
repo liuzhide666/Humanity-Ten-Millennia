@@ -1,0 +1,2 @@
+cfcde0e2e38840f0e5cd4457bab14fbf8fba89f8665a488dae655640765eeb7d HTM_0.1.1_Windows_x64.zip
+b87ada9b449323b58021619285debf8b598a608235eee99fd1fc11bff75f74a0 HTM_0.1.1_Linux_x64.zip
