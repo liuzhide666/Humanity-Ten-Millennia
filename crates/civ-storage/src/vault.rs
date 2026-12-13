@@ -102,6 +102,100 @@ fn dbcheck(db: &Db) -> Result<()> {
     }
     Ok(())
 }
+fn immediate(db: &Db) -> Result<rusqlite::Transaction<'_>> {
+    Ok(rusqlite::Transaction::new_unchecked(
+        db,
+        TransactionBehavior::Immediate,
+    )?)
+}
+fn seal(p: &Path) -> Result<()> {
+    let f = File::open(p)?;
+    let mut mode = f.metadata()?.permissions();
+    mode.set_readonly(true);
+    fs::set_permissions(p, mode)?;
+    Ok(())
+}
+#[cfg(unix)]
+fn flush_dir(p: &Path) -> Result<()> {
+    File::open(p)?.sync_all()?;
+    Ok(())
+}
+#[cfg(not(unix))]
+fn flush_dir(_: &Path) -> Result<()> {
+    Ok(())
+}
+
+// Copy all live generations, including damaged bytes. Never hard-link the recovery copy.
+fn before_upgrade(db: &Db, root: &Path) -> Result<()> {
+    dbcheck(db)?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    let backup = root.join(format!("before-index3-{stamp}"));
+    fs::create_dir(&backup)?;
+    let dst = backup.join("vault.sqlite");
+    db.backup("main", &dst, None)?;
+    {
+        let check = Db::open(&dst)?;
+        dbcheck(&check)?;
+        check.execute_batch("PRAGMA journal_mode=DELETE;")?;
+    }
+    File::options().write(true).open(&dst)?.sync_all()?;
+    seal(&dst)?;
+    let mut stmt=db.prepare("SELECT id,g FROM generations x WHERE NOT EXISTS(SELECT 1 FROM retired r WHERE r.id=x.id AND r.g=x.g)")?;
+    for pair in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u64>(1)?)))? {
+        let (s, g) = pair?;
+        let id = s.parse::<u64>()?;
+        if id.to_string() != s {
+            return Err("noncanonical world".into());
+        }
+        let folder = format!("world-{id}");
+        let file = format!("{g:020}.ctmsnap");
+        let src = root.join(&folder).join(&file);
+        plain(&src)?;
+        if !src.try_exists()? {
+            continue;
+        }
+        let bytes = limited(&src, frame::FILE_CAP)?;
+        let target = backup.join(folder);
+        directory(&target)?;
+        let path = target.join(file);
+        let mut writer = File::create_new(&path)?;
+        writer.write_all(&bytes)?;
+        writer.sync_all()?;
+        drop(writer);
+        if limited(&path, frame::FILE_CAP)? != bytes {
+            return Err("backup mismatch".into());
+        }
+        seal(&path)?;
+        flush_dir(&target)?;
+    }
+    let done = backup.join("COPY_COMPLETE");
+    File::create_new(&done)?.sync_all()?;
+    seal(&done)?;
+    flush_dir(&backup)?;
+    flush_dir(root)
+}
+
+fn pin(tx: &Db, id: &str, g: u64, label: &str) -> Result<()> {
+    if label.trim().is_empty() || label.chars().count() > 128 || label.chars().any(char::is_control)
+    {
+        return Err("invalid pin label".into());
+    }
+    let args = params![id, g, label];
+    tx.execute(
+        "INSERT INTO pinned_refs VALUES(?,?,?) ON CONFLICT(id,g,label) DO NOTHING",
+        args,
+    )?;
+    if !tx
+        .prepare("SELECT 1 FROM pinned_refs WHERE id=? AND g=? AND label=?")?
+        .exists(args)?
+    {
+        return Err("pin did not persist".into());
+    }
+    Ok(())
+}
+
 impl Vault {
     pub fn open(root: &Path, verify: Verify) -> Result<Self> {
         directory(root)?;
@@ -125,7 +219,8 @@ impl Vault {
         guard.try_lock()?;
         let fresh = !path.try_exists()?;
         let db = Db::open(path)?;
-        if !fresh && db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? != 2 {
+        let revision = db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?;
+        if !fresh && !matches!(revision, 2 | 3) {
             return Err("unrecognized database; restore to new directory".into());
         }
         db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA wal_autocheckpoint=1000;")?;
@@ -150,12 +245,20 @@ impl Vault {
                 return Err(format!("SQLite {key} not active").into());
             }
         }
-        if fresh {
-            db.execute_batch("BEGIN IMMEDIATE")?;
-            db.execute_batch(include_str!("schema.sql"))?;
-            db.execute_batch("COMMIT")?;
+        if revision == 2 {
+            before_upgrade(&db, &root)?;
+        }
+        if fresh || revision == 2 {
+            let upgrade = immediate(&db)?;
+            if fresh {
+                upgrade.execute_batch(include_str!("schema.sql"))?;
+            }
+            upgrade.execute_batch(include_str!("retention.sql"))?;
+            dbcheck(&upgrade)?;
+            upgrade.commit()?;
         }
         dbcheck(&db)?;
+        if db.query_row("SELECT count(*) FROM sqlite_schema WHERE type='trigger' AND name IN ('immutable_generation','protect_retirement','reject_late_pin','never_retire_active','forward_only','fixed_reference','no_implicit_unpin')",[],|r|r.get::<_,i64>(0))?!=7 {return Err("missing index guards".into());}
         Ok(Self {
             db,
             root,
@@ -229,16 +332,40 @@ impl Vault {
         v: &V,
         kind: Kind,
         expected: Option<u64>,
+        hook: impl FnMut(Phase) -> std::io::Result<()>,
+    ) -> Result<u64> {
+        self.write(v, kind, expected, "manual", hook)
+    }
+    pub fn save_labeled(&mut self, v: &V, expected: Option<u64>, label: &str) -> Result<u64> {
+        self.write(v, Kind::Manual, expected, label, |_| Ok(()))
+    }
+    fn write(
+        &mut self,
+        v: &V,
+        kind: Kind,
+        expected: Option<u64>,
+        label: &str,
         mut hook: impl FnMut(Phase) -> std::io::Result<()>,
     ) -> Result<u64> {
         (self.verify)(v)?;
         let s = text(v, "world_id")?;
         let id = s.parse::<u64>()?;
         let tick = v["tick"].as_u64().ok_or("tick")?;
+        let guard = immediate(&self.db)?;
         let active = self.active(id)?;
+        if active != expected {
+            return Err("generation conflict".into());
+        }
         if let Some(current) = active {
             let prev = self.read(id, current)?;
             if prev == *v {
+                if kind == Kind::Manual {
+                    pin(&guard, s, current, label)?;
+                }
+                hook(Phase::BeforeCommit)?;
+                guard.commit()?;
+                hook(Phase::Committed)
+                    .map_err(|e| format!("already committed; inspect pins: {e}"))?;
                 return Ok(current);
             }
             let old = prev["history"]["events"].as_array().ok_or("old events")?;
@@ -254,9 +381,7 @@ impl Vault {
                 return Err("divergence requires an explicit branch".into());
             }
         }
-        if active != expected {
-            return Err("generation conflict".into());
-        }
+        guard.commit()?; // Fresh payload: check expected again after publishing the file.
         let mut g = active.unwrap_or(0) + 1;
         let dir = self.root.join(format!("world-{id}"));
         directory(&dir)?;
@@ -328,6 +453,9 @@ impl Vault {
                 text(&v["history"], "status")?
             ],
         )?;
+        if kind == Kind::Manual {
+            pin(&tx, s, g, label)?;
+        }
         index(&tx, s, v, true)?;
         hook(Phase::IndexWritten)?;
         tx.execute("INSERT INTO worlds VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET active=excluded.active,tick=excluded.tick",params![s,g,tick])?;
@@ -338,41 +466,82 @@ impl Vault {
         }
         Ok(g)
     }
-    /// Only generated auto-saves can retire. Manual snapshots and checkpoints stay pinned.
-    /// Every branch is self-contained. Retirement commits before file deletion.
+    /// Protect the active generation *in addition* to three other verified ordinary autos.
     pub fn collect_autosaves(&mut self, id: u64) -> Result<usize> {
-        let key = id.to_string();
+        self.collect_checked(id, || Ok(()))
+    }
+    pub fn collect_checked(
+        &mut self,
+        id: u64,
+        after_retire: impl FnOnce() -> std::io::Result<()>,
+    ) -> Result<usize> {
+        let s = id.to_string();
+        let tx = immediate(&self.db)?;
         let active = self.active(id)?.ok_or("world missing")?;
-        self.read(id, active)?;
         let mut good = 0;
-        let mut removable = vec![];
+        let mut invalid_active = false;
         for (g, error) in self.candidates(id)? {
-            if error.is_some() {
+            if let Some(reason) = error {
+                tx.execute(
+                    "INSERT INTO retention_audit(id,g,event,detail) VALUES(?,?,'invalid',?)",
+                    params![s, g, reason],
+                )?;
+                invalid_active |= g == active;
                 continue;
             }
-            good += 1;
-            if good>3 && self.db.prepare("SELECT 1 FROM generations WHERE id=? AND g=? AND kind='auto' AND tick%400<>0")?.exists(params![key,g])?{
-                removable.push(g);
+            if g!=active && tx.prepare("SELECT 1 FROM generations WHERE id=?1 AND g=?2 AND kind='auto' AND tick%400<>0 AND NOT EXISTS(SELECT 1 FROM pinned_refs WHERE id=?1 AND g=?2)")?.exists(params![s,g])? {
+                good+=1;
+                if good>3 && !invalid_active{
+                    tx.execute("INSERT INTO retired VALUES(?,?)",params![s,g])?;
+                    tx.execute("INSERT INTO retention_audit(id,g,event,detail) VALUES(?,?,'retired','ordinary overflow')",params![s,g])?;
+                }
             }
-        }
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        for g in removable {
-            tx.execute("INSERT INTO retired VALUES(?,?)", params![key, g])?;
         }
         tx.commit()?;
+        if invalid_active {
+            return Err("active invalid; inspect and recover to a new world".into());
+        }
+        after_retire()?;
+        // Do not unlink an unverified legacy tombstone, an active, pinned or special generation.
+        let tx = immediate(&self.db)?;
         let mut count = 0;
-        let mut q = self
-            .db
-            .prepare("SELECT g,h_file FROM retired JOIN generations USING(id,g) WHERE id=?")?;
-        for rec in q.query_map([key], |r| Ok((r.get::<_, u64>(0)?, r.get::<_, String>(1)?)))? {
-            let (g, h) = rec?;
+        let mut failed = false;
+        let pending=tx.prepare("SELECT g,h_file FROM retired JOIN generations USING(id,g)
+          WHERE id=?1 AND kind='auto' AND tick%400<>0 AND g<>(SELECT active FROM worlds WHERE id=?1)
+          AND NOT EXISTS(SELECT 1 FROM pinned_refs p WHERE p.id=?1 AND p.g=retired.g)
+          AND EXISTS(SELECT 1 FROM retention_audit a WHERE a.id=?1 AND a.g=retired.g AND a.event='retired')
+          AND NOT EXISTS(SELECT 1 FROM retention_audit a WHERE a.id=?1 AND a.g=retired.g AND a.event='clean')")?
+          .query_map([&s],|r|Ok((r.get::<_,u64>(0)?,r.get::<_,String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        for (g, h) in pending {
             let p = self.path(id, g);
-            if g != active && p.try_exists()? && sha256(limited(&p, frame::FILE_CAP)?) == h {
-                fs::remove_file(p)?;
+            let cleanup = (|| -> Result<&str> {
+                plain(&p)?;
+                if !p.try_exists()? {
+                    return Ok("already absent");
+                }
+                if sha256(limited(&p, frame::FILE_CAP)?) != h {
+                    return Err("H_file mismatch".into());
+                }
+                fs::remove_file(&p)?;
+                flush_dir(p.parent().ok_or("folder")?)?;
                 count += 1;
-            }
+                Ok("removed")
+            })();
+            let (event, detail) = match cleanup {
+                Ok(msg) => ("clean", msg.to_string()),
+                Err(e) => {
+                    failed = true;
+                    ("retry", e.to_string())
+                }
+            };
+            tx.execute(
+                "INSERT INTO retention_audit(id,g,event,detail) VALUES(?,?,?,?)",
+                params![s, g, event, detail],
+            )?;
+        }
+        tx.commit()?;
+        if failed {
+            return Err("retirement committed; cleanup deferred, check retention_audit".into());
         }
         Ok(count)
     }

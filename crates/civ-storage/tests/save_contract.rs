@@ -83,7 +83,8 @@ fn scheduled_commands_survive_fork_expiry_cancellation_and_retry() {
     let body = a.capture().unwrap();
     assert_eq!(body["commands"][0]["command"]["command_id"], "2");
     let g = vault.save(&body, Kind::Manual, None).unwrap();
-    assert_eq!(vault.save(&body, Kind::Manual, None).unwrap(), g);
+    assert!(vault.save(&body, Kind::Manual, None).is_err());
+    assert_eq!(vault.save(&body, Kind::Manual, Some(g)).unwrap(), g);
     let mut b = RecordedWorld::restore(&vault.read(1, g).unwrap()).unwrap();
     let mut c = b.fork(8).unwrap();
     c.cancel(1).unwrap();
@@ -291,9 +292,9 @@ fn autosave_rotation_preserves_recent_and_manual_generations() {
             .unwrap(),
         );
     }
-    assert_eq!(v.collect_autosaves(1).unwrap(), 2);
+    assert_eq!(v.collect_autosaves(1).unwrap(), 1);
     assert_eq!(v.collect_autosaves(1).unwrap(), 0);
-    for g in [1, 4, 5, 6] {
+    for g in [1, 3, 4, 5, 6] {
         continued(&v, 1, g, 7);
     }
     assert!(!v.path(1, 2).exists());

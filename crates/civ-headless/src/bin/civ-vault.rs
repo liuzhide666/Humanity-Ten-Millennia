@@ -34,6 +34,10 @@ fn main() -> R<()> {
         println!("{}", json!(v.candidates(id)?));
         return Ok(());
     }
+    if op == "collect" {
+        println!("{}", v.collect_autosaves(id)?);
+        return Ok(());
+    }
     let mut current = v.active(id)?;
     let mut kind = Kind::Manual;
     let mut w = match op.as_str() {
@@ -124,7 +128,13 @@ fn main() -> R<()> {
     let g = if matches!(op.as_str(), "show" | "run") {
         current.ok_or("unknown world")?
     } else {
-        v.save(&data, kind, current)?
+        if op == "save"
+            && let Some(label) = a.next()
+        {
+            v.save_labeled(&data, current, &label)?
+        } else {
+            v.save(&data, kind, current)?
+        }
     };
     println!(
         "{}",
