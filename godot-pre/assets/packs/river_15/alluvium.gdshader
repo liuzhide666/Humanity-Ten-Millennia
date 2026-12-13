@@ -1,5 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled;
+uniform sampler2D rocks : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D silt : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D meadow : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D forest : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D bank : source_color, filter_linear_mipmap, repeat_enable;
@@ -24,6 +26,11 @@ void fragment() {
     vec3 color = COLOR.rgb * clamp(0.58 + 2.3*detail,0.46,1.44);
     color=mix(color,vec3(0.49,0.45,0.37)*(0.50+detail),steep*0.64);
     color=mix(color,vec3(0.55,0.49,0.30),riparian*0.57);
+	vec3 stone = texture(rocks,p * 0.041).rgb;
+	vec3 earth = texture(silt,p * 0.095).rgb;
+	color = mix(color*vec3(0.83,0.94,1.05),grass*vec3(0.75,1.1,0.95),0.23);
+	color = mix(color,earth*vec3(0.91,0.84,0.72),riparian*0.44);
+	color = mix(color,stone*vec3(0.9,0.93,0.95),max(steep,smoothstep(3.0,10.0,land.y))*0.78);
     ALBEDO = color * season.rgb;
     ROUGHNESS=0.96;
 }

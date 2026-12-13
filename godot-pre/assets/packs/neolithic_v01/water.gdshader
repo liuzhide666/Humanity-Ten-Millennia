@@ -12,7 +12,7 @@ void fragment() {
 	float riffle = sin(UV.x * 78.0 + UV.y * 209.0 + wander * 0.7 - TIME * 1.0 * motion);
 	float light = smoothstep(0.66, 0.97, 0.60 * riffle + 0.40 * wander) * (1.0 - edge * 0.7);
 	float sand = smoothstep(0.403,0.499,abs(UV.x-0.5)+0.009*riffle);
-	vec3 reflected = mix(water_tint.rgb*vec3(0.63,0.78,0.88), bank_tint.rgb, edge * 0.76);
-	reflected=mix(reflected,vec3(0.62,0.63,0.46),sand*0.46);
+	vec3 reflected = mix(water_tint.rgb*vec3(0.45,0.72,0.78), bank_tint.rgb, edge * 0.76);
+	reflected=mix(reflected,vec3(0.62,0.63,0.46),sand*0.64);
 	ALBEDO = reflected + vec3(0.10, 0.15, 0.15) * light * richness;
 }

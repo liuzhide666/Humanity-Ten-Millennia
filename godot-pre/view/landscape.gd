@@ -39,20 +39,22 @@ func build(map: Dictionary) -> void:
 	env.background_color = Color("#2a3430")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#e4e3cd")
-	env.ambient_light_energy = 0.72
+	env.ambient_light_energy = 0.59
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
 	var sunlight := DirectionalLight3D.new()
 	sunlight.rotation_degrees = Vector3(-46, -34, 0)
-	sunlight.light_color = Color("#fff0ce")
-	sunlight.light_energy = 0.83
+	sunlight.light_color = Color("#fff4df")
+	sunlight.light_energy = 0.70
 	sunlight.shadow_enabled = RenderingServer.get_current_rendering_method() == "forward_plus"
 	add_child(sunlight)
 	terrain_material.shader = preload("res://assets/packs/river_15/alluvium.gdshader")
 	terrain_material.set_shader_parameter("meadow",preload("res://assets/packs/river_15/aerial_grass_rock.jpg"))
 	terrain_material.set_shader_parameter("forest",preload("res://assets/packs/river_15/forrest_ground_01.jpg"))
 	terrain_material.set_shader_parameter("bank",preload("res://assets/packs/river_15/brown_mud_leaves_01.jpg"))
+	terrain_material.set_shader_parameter("rocks",preload("res://assets/packs/panorama/aerial_ground_rock.jpg"))
+	terrain_material.set_shader_parameter("silt",preload("res://assets/packs/panorama/mud_cracked_dry_riverbed_002.jpg"))
 	_mesh_node(self, _terrain_mesh(), terrain_material)
 	water_material.shader = load(Assets + "water.gdshader")
 	water_material.set_shader_parameter("richness", 1.0 if sunlight.shadow_enabled else 0.58)
@@ -211,7 +213,7 @@ func _create_district(id: String) -> void:
 func _make_woodland(parent: Node3D, origin: Vector3, id: int) -> MultiMesh:
 	var crown := CylinderMesh.new()
 	crown.top_radius = 0.07 if id==104 else 0.35
-	crown.bottom_radius = 0.72
+	crown.bottom_radius = 0.59
 	crown.height = 1.81 if id==104 else 1.38
 	crown.radial_segments = 6
 	crown.rings = 1
@@ -231,11 +233,32 @@ func _make_woodland(parent: Node3D, origin: Vector3, id: int) -> MultiMesh:
 		if absf(origin.x + x - river_at(abs_z)) < river_half(abs_z) + 0.90:
 			x += signf(x) * 6.0
 		var y := height(origin.x + x, abs_z) - origin.y
-		var factor := visual.randf_range(0.52, 1.4)
+		var factor := visual.randf_range(0.44, 1.33)
 		var pose := Transform3D(Basis.from_scale(Vector3(factor, factor * 0.97, factor)),
 			Vector3(x, y + factor * 0.77, z))
 		multi.set_instance_transform(index, pose)
 		multi.set_instance_color(index, Color("#dee6bc").lerp(Color("#799573"),visual.randf()))
+	var shade:=MultiMesh.new()
+	shade.transform_format=MultiMesh.TRANSFORM_3D
+	var foot:=CylinderMesh.new()
+	foot.height=0.022
+	foot.radial_segments=8
+	foot.top_radius=0.69
+	foot.bottom_radius=0.69
+	shade.mesh=foot
+	shade.instance_count=multi.instance_count
+	for i in multi.instance_count:
+		var tr:=multi.get_instance_transform(i)
+		tr.origin+=Vector3(-0.22,-tr.basis.x.length()*0.77+0.045,0.18)
+		shade.set_instance_transform(i,tr)
+	var shadows:=MultiMeshInstance3D.new()
+	shadows.multimesh=shade
+	var mat:=StandardMaterial3D.new()
+	mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color=Color(0.085,0.12,0.09,0.42)
+	shadows.material_override=mat
+	parent.add_child(shadows)
+	multi.set_meta("shade",shade)
 	var rendered := MultiMeshInstance3D.new()
 	rendered.multimesh = multi
 	rendered.material_override = canopy_material
@@ -259,12 +282,16 @@ func _house(parent: Node3D, position: Vector2, origin: Vector3, rotation: float,
 	door.size = Vector3(0.23, 0.38, 0.030)
 	var trim := _mesh_node(house, door, _mat(Color(config.proxy_materials.wood)))
 	trim.position = Vector3(0, 0.20, 0.407)
+	var beam:=BoxMesh.new()
+	beam.size=Vector3(0.085,0.095,1.21)
+	var pole:=_mesh_node(house,beam,trim.material_override)
+	pole.position.y=1.045
 	return house
 
 func apply(snapshot: Dictionary, mode: int, chosen: String) -> void:
 	var committed: Variant = snapshot.last_completed_quarter
 	target_season = int(committed) % 4 if committed != null else int(snapshot.season_next)
-	target_color = [Color("#eff3d6"),Color("#f0f2d1"),Color("#f6e7c3"),Color("#c8d4d4")][target_season]
+	target_color = [Color("#dfeddf"),Color("#f0f2d1"),Color("#f6e7c3"),Color("#c8d4d4")][target_season]
 	var total_climate := 0.0
 	for site: Dictionary in snapshot.settlements:
 		var id: String = site.id
@@ -279,6 +306,7 @@ func apply(snapshot: Dictionary, mode: int, chosen: String) -> void:
 			tile.scale = Vector3(scale, 1.0, scale)
 		var forestry: MultiMesh = district.trees
 		forestry.visible_instance_count = roundi(forestry.instance_count * clampf(float(stocks.forest_m3) / float(snapshot.forest_capacity_m3), 0.0, 1.0))
+		forestry.get_meta("shade").visible_instance_count=forestry.visible_instance_count
 		district.granary.visible = int(stocks.granary_capacity_g) > 0
 		var silo_scale := 0.72 + clampf(log(1.0 + int(stocks.granary_capacity_g) / 10000000.0) * 0.22, 0.0, 0.82)
 		district.granary.scale = Vector3.ONE * silo_scale

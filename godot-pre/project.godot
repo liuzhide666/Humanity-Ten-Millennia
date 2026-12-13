@@ -1,10 +1,10 @@
 config_version=5
 
 [application]
-config/name="文明纪元 · 河谷六聚落"
+config/name="文明纪元 · 河谷全景 0.1.1"
 run/main_scene="res://preview.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
-config/description="六聚落原生表现切片"
+config/description="人类万年史 · 河谷纪年离线测试版"
 
 [display]
 window/size/viewport_width=1440

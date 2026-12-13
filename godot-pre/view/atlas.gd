@@ -26,8 +26,8 @@ var button_reserve: Button
 var button_year: Button
 var button_horizon: Button
 var button_pause: Button
-var population: Label
-var grain: Label
+var population: Button
+var grain: Button
 var date: Label
 var seasoning: TextureRect
 var title_site: Label
@@ -86,6 +86,7 @@ func _ready() -> void:
 	add_child(cue_player)
 	cue_player.volume_db=-13
 	_build()
+	_welcome()
 	add_child(drawer)
 	drawer.setup(self)
 	model = Session.new()
@@ -100,12 +101,14 @@ func _ready() -> void:
 	else:
 		_journal()
 	if "--htm-qa-export" in OS.get_cmdline_user_args():
+		landing.hide()
 		var probe := preload("res://qa/package_probe.gd").new()
 		add_child(probe)
 		probe.run.call_deferred(self)
 
 	for mode: String in ["write","read","corrupt"]:
 		if OS.get_environment("HTM_DESK_PROBE")=="isolated" and "--htm-vault-"+mode in OS.get_cmdline_user_args():
+			landing.hide()
 			var vault_probe := preload("res://qa/vault_probe.gd").new()
 			add_child(vault_probe)
 			vault_probe.run.call_deferred(self,mode)
@@ -116,71 +119,31 @@ func _build() -> void:
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(backdrop)
-	var safe := MarginContainer.new()
-	safe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for side: String in ["left","right","top","bottom"]:
-		safe.add_theme_constant_override("margin_"+side,14)
-	add_child(safe)
-	var shell := VBoxContainer.new()
-	shell.add_theme_constant_override("separation",9)
-	safe.add_child(shell)
-	var header := _panel(shell, look.color(0), 10)
-	var horizontal := HBoxContainer.new()
-	horizontal.add_theme_constant_override("separation",20)
-	header.add_child(horizontal)
-	var brand := VBoxContainer.new()
-	brand.custom_minimum_size.x = 180
-	brand.add_theme_constant_override("separation",1)
-	horizontal.add_child(brand)
-	_label(brand,"文明纪元",29,3,"title")
-	_label(brand,"HUMANITY: TEN MILLENNIA",10,4,"numeric")
-	var tally := HBoxContainer.new()
-	tally.add_theme_constant_override("separation",8)
-	tally.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	horizontal.add_child(tally)
-	var head_left := _stat_card(tally,"people","总人口","—")
-	population = head_left
-	var head_grain := _stat_card(tally,"grain","谷物存量","—")
-	grain = head_grain
-	var calendar := _panel(tally,look.color(1),8)
-	var date_row := HBoxContainer.new()
-	calendar.add_child(date_row)
-	seasoning = _icon(date_row,"spring",26)
-	var date_stack := VBoxContainer.new()
-	date_row.add_child(date_stack)
-	_label(date_stack,"模拟时钟",11,4)
-	date = _label(date_stack,"第 1 年 · 春",18,3,"title")
-	var utility := HBoxContainer.new()
-	utility.add_theme_constant_override("separation",6)
-	horizontal.add_child(utility)
-	for choice: Array in [["contrast","高对比主题",_switch_contrast],["audio_off","环境声与操作音效 · M",_switch_audio],
-			["spring","动画",_switch_motion],["focus","全屏",_switch_fullscreen]]:
-		var tool := _button(utility,"",choice[0],choice[2],37)
-		tool.tooltip_text = choice[1]
-		if choice[0]=="audio_off": sound_key=tool
-
-	var timeline := ProgressBar.new()
-	timeline.name="Horizon"
-	timeline.max_value=2000
-	timeline.show_percentage=false
-	timeline.custom_minimum_size.y=4
-	timeline.add_theme_stylebox_override("background",look.panel(look.color(1),look.color(1),0))
-	timeline.add_theme_stylebox_override("fill",look.panel(look.color(6),look.color(6),0))
-	shell.add_child(timeline)
-	var content := HBoxContainer.new()
-	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_theme_constant_override("separation",8)
-	shell.add_child(content)
-	var map_frame := _panel(content,look.color(0),0)
-	map_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	map_view = MapView.new()
 	map_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	map_view.custom_minimum_size = Vector2(450,390)
-	map_frame.add_child(map_view)
+	add_child(map_view)
 	map_view.setup(fixed_map,look)
 	map_view.site_selected.connect(_select)
 	map_view.camera_changed.connect(func(): cursor_count += 1)
-	var side := _panel(content, look.color(1),12)
+	map_view.blank.connect(close_sheet)
+	var resources=dock(0,0,18,16)
+	hot(resources,"compass","河谷全景 · Home",map_view.reset_camera)
+	population=hot(resources,"people","全域人口 · 查看六聚落",accounts.bind(0))
+	grain=hot(resources,"grain","全域谷物 · 查看粮仓",accounts.bind(1))
+	hot(resources,"granary","全域公共储备 · 四季",accounts.bind(1))
+	var controls=dock(1,0,-476,16)
+	seasoning=_icon(controls,"spring",24)
+	date=_label(controls,"第 1 年 · 春",17,3,"title")
+	date.custom_minimum_size.x=124
+	button_pause=hot(controls,"run","播放或暂停 · 空格",_pause)
+	button_step=hot(controls,"step","推进一季",_advance.bind(1))
+	button_year=_button(controls,"一年","",_advance.bind(4),54)
+	button_year.tooltip_text="推进四季"
+	var side := sheet(1,0,-374,87,356,690)
+	side.anchor_bottom=1
+	side.offset_bottom=-88
+	detail_sheet=side
 	side.custom_minimum_size.x = 354
 	var side_track := VBoxContainer.new()
 	side_track.add_theme_constant_override("separation",7)
@@ -200,6 +163,7 @@ func _build() -> void:
 		site_picker.add_item(str(location.label))
 	site_picker.item_selected.connect(func(i: int): _select(fixed_map.sites[i].id))
 	site_row.add_child(site_picker)
+	hot(site_row,"minus","收起 · Esc",close_sheet)
 	civic = _label(side_track,"—",13,6)
 	_separator(side_track)
 	var tabs := HBoxContainer.new()
@@ -229,21 +193,42 @@ func _build() -> void:
 	_make_society(tab_views[3])
 	_tab(0)
 	_separator(side_track)
+	book=sheet(0,0,82,94,388,495)
+	var list:=VBoxContainer.new()
+	book.add_child(list)
+	var heading:=HBoxContainer.new()
+	list.add_child(heading)
+	section_name=_label(heading,"流域总账",22,6,"title")
+	section_name.size_flags_horizontal=SIZE_EXPAND_FILL
+	hot(heading,"minus","收起 · Esc",close_sheet)
+	total_line=_label(list,"",14,3)
+	total_line.custom_minimum_size.y=54
+	for place in fixed_map.sites:
+		var entry=_button(list,"","",_select.bind(place.id),340)
+		entry.tooltip_text="查看聚落 · "+place.label
+		lines[place.id]=entry
+	_separator(list)
+	_label(list,"全域政策  ·  影响全部六个聚落  ·  持续四季",14,6)
 	var policy_row := HBoxContainer.new()
-	side_track.add_child(policy_row)
+	list.add_child(policy_row)
 	policy = _label(policy_row,"全域公共储备",13,4)
 	policy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button_reserve = _button(policy_row,"调整储备","granary",_toggle_reserve,124)
-	receipt_text = _label(side_track,"可提交持续四季度的全域政策",11,4)
+	receipt_text = _label(list,"可提交持续四季度的全域政策",11,4)
 	receipt_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
-	recent_panel = _panel(shell,look.color(1),9)
+	recent_panel=sheet(0,1,20,-292,950,204)
+	recent_panel.anchor_right=1
+	recent_panel.offset_right=-20
 	var archive := VBoxContainer.new()
 	recent_panel.add_child(archive)
 	var archive_header := HBoxContainer.new()
 	archive.add_child(archive_header)
 	journal_summary = _label(archive_header,"季度历史",14,3,"title")
 	journal_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for i in 3:
+		_button(archive_header,["人口","谷物","迁移"][i],"",chart_mode.bind(i),62)
+	hot(archive_header,"minus","关闭 · H",_history)
 	_button(archive_header,"导出原始日志","export",_export,145)
 	journal_chart = Chart.new()
 	journal_chart.appearance = look
@@ -251,24 +236,151 @@ func _build() -> void:
 	archive.add_child(journal_chart)
 	recent_panel.hide()
 
-	var lower := _panel(shell,look.color(0),8)
-	var controls := HBoxContainer.new()
-	controls.add_theme_constant_override("separation",7)
-	lower.add_child(controls)
-	button_step = _button(controls,"推进一季","step",_advance.bind(1),105)
-	button_year = _button(controls,"推进一年","run",_advance.bind(4),105)
-	button_pause = _button(controls,"暂停","halt",_pause,77)
-	button_horizon = _button(controls,"推进至五百年","",_advance.bind(2000),135)
-	header_status = _label(controls,"正在打开世界",13,4)
-	header_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	store_button=_button(controls,"存档","save",drawer.display_slots,84)
-	store_button.tooltip_text="本地存档 · F5"
-	var history := _button(controls,"历史","chronicle",_history,75)
-	history.tooltip_text = "原始季度流、人口折线与政策事件"
-	var lab := _button(controls,"实验","lab",Callable(),75)
-	lab.disabled = true
-	lab.tooltip_text = "社会实验室由 N06 接入"
+	speed = OptionButton.new()
+	for rate in [1,4,12]:
+		speed.add_item("%d×" % rate)
+	speed.tooltip_text="连续播放目标速度 · 每秒 1 / 4 / 12 季"
+	speed.custom_minimum_size.x=72
+	controls.add_child(speed)
+	var foot=dock(1,1,-284,-70)
+	hot(foot,"layers","六聚落名册",accounts.bind(0))
+	hot(foot,"chronicle","历史 · H",_history)
+	store_button=hot(foot,"save","存档与读取 · F5",drawer.display_slots)
+	hot(foot,"info","游玩指南",guide)
+	hot(foot,"contrast","设置与快进 · Esc",settings)
+	var rail:=VBoxContainer.new()
+	rail.position=Vector2(18,132)
+	add_child(rail)
+	for i in 4:
+		hot(rail,["granary","people","tools","institution"][i],["聚落概要","人口结构","生产资源","制度组织"][i],inspect_tab.bind(i))
+	options=sheet(1,1,-328,-402,310,314)
+	var menu:=VBoxContainer.new()
+	options.add_child(menu)
+	_label(menu,"河谷纪年   /   设置",20,6,"title")
+	var utility:=HBoxContainer.new()
+	menu.add_child(utility)
+	hot(utility,"contrast","高对比",_switch_contrast)
+	sound_key=hot(utility,"audio_off","声音 · M",_switch_audio)
+	hot(utility,"spring","地图动画",_switch_motion)
+	hot(utility,"focus","全屏 · F11",_switch_fullscreen)
+	_label(menu,"音量",14,4)
+	var volume:=HSlider.new()
+	volume.value=100
+	volume.value_changed.connect(func(v): AudioServer.set_bus_volume_db(0,linear_to_db(maxf(0.0001,v/100))))
+	menu.add_child(volume)
+	var timeline:=ProgressBar.new()
+	timeline.name="Horizon"
+	timeline.max_value=2000
+	timeline.show_percentage=false
+	timeline.custom_minimum_size.y=6
+	menu.add_child(timeline)
+	button_horizon=_button(menu,"快进至第 2000 季","run",_fast,160)
+	_button(menu,"返回河谷","",close_sheet,160)
+	_button(menu,"退出游戏","",ask_exit,160)
+	header_status=_label(self,"",14,3)
+	header_status.position=Vector2(0,20)
+	header_status.add_theme_stylebox_override("normal",look.panel(Color("#14211fe6"),look.color(5),5,8))
+	header_status.hide()
+	header_status.mouse_filter=MOUSE_FILTER_IGNORE
+	notice=_button(self,"","alert",accounts.bind(1),130)
+	notice.position=Vector2(18,82)
+	notice.hide()
+	notice.tooltip_text="库存超出仓容 · 查看全部六聚落"
+	journal_chart.mouse_filter=MOUSE_FILTER_STOP
+	stats.coverage.tooltip_text="季度末库存 ÷ 上季消费量，仅作估算"
+	stats.coverage.mouse_filter=MOUSE_FILTER_STOP
+
+var detail_sheet:PanelContainer
+var book:PanelContainer
+var options:PanelContainer
+var lines:={}
+var section_name:Label
+var total_line:Label
+var account:=0
+var series:=0
+var until:=0
+var notice:Button
+
+func hot(parent:Control,key:String,hint:String,action:Callable)->Button:
+	var b=_button(parent,"",key,action,42)
+	b.tooltip_text=hint
+	b.custom_minimum_size.y=42
+	b.add_theme_constant_override("icon_max_width",22)
+	b.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER if key not in ["people","grain","run"] else HORIZONTAL_ALIGNMENT_LEFT
+	return b
+
+func sheet(ax:int,ay:int,x:int,y:int,w:int,h:int)->PanelContainer:
+	var panel=_panel(self,look.color(1),12)
+	panel.set_anchors_preset(PRESET_TOP_LEFT)
+	panel.anchor_left=ax
+	panel.anchor_right=ax
+	panel.anchor_top=ay
+	panel.anchor_bottom=ay
+	panel.offset_left=x
+	panel.offset_top=y
+	panel.offset_right=x+w
+	panel.offset_bottom=y+h
+	var weave:=TextureRect.new()
+	weave.texture=preload("res://assets/packs/panorama/rough_linen.jpg") if w>1 else preload("res://assets/packs/panorama/dark_wooden_planks.jpg")
+	weave.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	weave.stretch_mode=TextureRect.STRETCH_TILE
+	weave.mouse_filter=MOUSE_FILTER_IGNORE
+	weave.modulate=Color(1,0.88,0.67,0.13)
+	panel.add_child(weave)
+	panel.hide()
+	return panel
+
+func dock(ax:int,ay:int,x:int,y:int)->HBoxContainer:
+	var panel=sheet(ax,ay,x,y,1,1)
+	panel.add_theme_stylebox_override("panel",look.panel(Color("#101e20f5"),Color("#ba9865"),9,6))
+	panel.show()
+	var row:=HBoxContainer.new()
+	panel.add_child(row)
+	return row
+
+func close_sheet():
+	if notice!=null: notice.visible=not notice.text.is_empty() and notice.text!="超仓 0 处"
+	for box in [book,options,recent_panel,detail_sheet]:
+		box.hide()
+
+func settings():
+	var open:=not options.visible
+	close_sheet()
+	options.visible=open
+
+func inspect_tab(n:int):
+	_select(selected)
+	_tab(n)
+
+func chart_mode(n:int):
+	series=n
+	_journal()
+
+func accounts(n:int):
+	close_sheet()
+	account=n
+	book.show()
+	notice.hide()
+	refresh_book()
+
+func refresh_book():
+	if model.version>0 and model.quarters.size()==model.version:
+		var row:Dictionary=model.quarters.back().ledgers
+		population.tooltip_text="上季出生 %s 人 · 死亡 %s 人"%[row.births,row.deaths]
+		grain.tooltip_text="库存 %s 克\n上季产出 %s 克 · 消费 %s 克 · 损耗 %s 克"%[row.grain_after_g,row.produced_g,row.consumed_g,row.spoiled_g]
+	if not book.visible: return
+	section_name.text=["六聚落  ·  人口","河谷粮仓  ·  存量"][account]
+	total_line.text="初始状态  ·  暂无季度收支"
+	if model.version>0 and model.quarters.size()==model.version:
+		var t:Dictionary=model.quarters.back().ledgers
+		total_line.text="第 %d 季结算\n"%model.version+("出生 %s 人    死亡 %s 人    迁移 %s 人"%[t.births,t.deaths,t.migrations] if account==0 else "产出 %.1f    消费 %.1f    损耗 %.1f 吨"%[float(t.produced_g)/1e6,float(t.consumed_g)/1e6,float(t.spoiled_g)/1e6])
+	for site in world_frame.settlements:
+		var label:String=map_view.sites[site.id].label
+		lines[site.id].text=label+"     "+("%s 人"%site.population if account==0 else "%.2f 吨    /    仓容 %.2f 吨"%[float(site.stocks.grain_g)/1e6,float(site.stocks.granary_capacity_g)/1e6])
+
+func notify_player(msg:String):
+	header_status.text=msg
+	until=Time.get_ticks_msec()+3600
 
 func _make_overview(root: VBoxContainer) -> void:
 	_section(root,"存量 · 已提交状态")
@@ -335,6 +447,7 @@ func _make_society(root: VBoxContainer) -> void:
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 func _adopt(candidate:Object,details:Dictionary)->bool:
+	stop_clock()
 	var fresh=Session.new()
 	if not fresh.attach(candidate,int(details.command_id)) or fresh.version!=int(details.tick):
 		fresh.free()
@@ -348,6 +461,8 @@ func _adopt(candidate:Object,details:Dictionary)->bool:
 	model.failure.connect(_failure)
 	add_child(model)
 	old.queue_free()
+	landing.hide()
+	close_sheet()
 	pending_policy=false
 	receipt_text.text="正在恢复历史" if model.command_id>0 else "暂无政策回执"
 	_frame(model.snapshot)
@@ -364,9 +479,17 @@ func _frame(frame: Dictionary) -> void:
 	population.text = "%s 人" % frame.population
 	grain.text = "%.1f 吨" % (float(frame.grain_g)/1000000.0)
 	var season := int(frame.season_next)
-	date.text = "第 %d 年 · %s" % [floori(q/4.0)+1,SEASONS[season]]
+	date.text = "第 500 年 · 冬末" if q>=2000 else "第 %d 年 · %s" % [floori(q/4.0)+1,SEASONS[season]]
+	var overflow:PackedStringArray=[]
+	for a in frame.settlements:
+		if int(a.stocks.grain_g)>int(a.stocks.granary_capacity_g):
+			overflow.append(map_view.sites[a.id].label)
+	notice.visible=not overflow.is_empty() and not book.visible
+	notice.text="超仓 "+str(overflow.size())+" 处"
+	notice.tooltip_text="、".join(overflow)+" · 查看全域库存"
 	seasoning.texture = look.icon(SEASON_ICONS[season])
-	header_status.text = "初始快照 · 无季度流水" if q==0 else "已提交 %d / 2000 季" % q
+	refresh_book()
+	button_horizon.text="快进至终局  ·  余 %d 季"%(2000-q)
 	_controls(true)
 	_inspect()
 
@@ -381,11 +504,12 @@ func _journal() -> void:
 	map_view.apply_migration(flows)
 	_value("migration","暂无记录" if current.is_empty() else str(int(current.back().ledgers.migrations)))
 	journal_summary.text = "季度历史 · %d 季 · %d 条政策回执" % [current.size(),model.events.size()]
+	refresh_book()
 	if recent_panel.visible:
 		var critical := {}
 		for event: Dictionary in model.events:
 			critical[int(event.receipt.quarter)] = true
-		journal_chart.profile(current.map(func(row: Dictionary) -> float: return float(row.ledgers.pop_after)),false,critical,"人")
+		journal_chart.profile(current.map(func(row: Dictionary) -> float: return float(row.ledgers[["pop_after","grain_after_g","migrations"][series]]) / (1e6 if series==1 else 1.0)),false,critical,["人","吨","人"][series])
 	_controls(not world_frame.is_empty())
 
 func _inspect() -> void:
@@ -411,7 +535,7 @@ func _inspect() -> void:
 	usage_bars.land.visible=float(stocks.arable_ha)>0
 	usage_bars.land.value=100.0*float(stocks.cultivated_ha)/float(stocks.arable_ha) if float(stocks.arable_ha)>0 else 0.0
 	stats.grain.tooltip_text="%s 克" % stocks.grain_g
-	grain.tooltip_text="%s 克" % world_frame.grain_g
+	if model.version==0: grain.tooltip_text="初始库存 %s 克" % world_frame.grain_g
 	var last: Variant = detail.last
 	_value("p","%s 人" % detail.population)
 	_value("grain","%.2f 吨" % (amount/1000000.0))
@@ -470,6 +594,8 @@ func _select(id: String) -> void:
 	if not map_view.sites.has(id):
 		return
 	if selected!=id: cue("choose")
+	close_sheet()
+	detail_sheet.show()
 	selected = id
 	map_view.choose(id)
 	for n: int in range(fixed_map.sites.size()):
@@ -486,14 +612,22 @@ func _tab(index: int) -> void:
 		_inspect()
 
 func _advance(amount: int) -> void:
+	stop_clock()
 	if model.advance(amount):
 		_controls(true)
 
 func _pause() -> void:
-	model.set_paused(not model.paused)
+	if continuous:
+		stop_clock()
+	elif model.requested_through>model.version:
+		model.set_paused(not model.paused)
+	elif model.version<2000:
+		continuous=true
+		elapsed=1.0
 	_controls(not world_frame.is_empty())
 
 func _toggle_reserve() -> void:
+	stop_clock()
 	if model.reserve(not world_frame.public_reserve,4):
 		pending_policy = true
 		receipt_text.text = "等待原生队列确认"
@@ -508,6 +642,7 @@ func _receipt(event: Dictionary) -> void:
 	elif event.reason_code != "NONE":
 		message += " · " + str(event.reason_code)
 	receipt_text.text = "#%s %s · Q%d" % [event.command_id,message,int(event.quarter)+1]
+	notify_player("全域储备   "+receipt_text.text)
 	pending_policy = state == "QUEUED"
 	_controls(not world_frame.is_empty())
 
@@ -516,22 +651,28 @@ func _controls(ready: bool) -> void:
 	var done := int(world_frame.get("version",0)) >= 2000
 	for button: Button in [button_step,button_year,button_horizon]:
 		button.disabled = not ready or busy or done
-	button_pause.disabled = not ready
-	button_pause.icon=look.icon("run" if model!=null and model.paused else "halt")
-	button_pause.text = "继续" if model != null and model.paused else "暂停"
+	button_pause.disabled = not ready or done
+	var playing:bool=continuous or (busy and model!=null and not model.paused)
+	button_pause.icon=look.icon("halt" if playing else "run")
+	button_pause.text = "暂停" if playing else "播放"
 	button_reserve.disabled = not ready or busy or pending_policy or done
 
 func _history() -> void:
-	recent_panel.visible = not recent_panel.visible
+	stop_clock()
+	var open:=not recent_panel.visible
+	close_sheet()
+	recent_panel.visible=open
 	_journal()
 
 func _export() -> void:
 	var path: String = model.export_journal()
-	header_status.text = "原始记录已导出" if not path.is_empty() else "未能写入原始记录"
+	notify_player("原始记录已导出" if not path.is_empty() else "未能写入原始记录")
 	header_status.tooltip_text = path
 
 func _failure(detail: String) -> void:
-	header_status.text = detail
+	save_wait=false
+	continuous=false
+	notify_player(detail)
 	header_status.tooltip_text = detail
 
 func _switch_fullscreen() -> void:
@@ -552,7 +693,7 @@ func _switch_contrast() -> void:
 func _switch_motion() -> void:
 	motion = not motion
 	map_view.motion = motion
-	header_status.text = "地图动画已开启" if motion else "地图动画已停用"
+	notify_player("地图动画已开启" if motion else "地图动画已停用")
 
 func _switch_audio() -> void:
 	if audio == null:
@@ -584,6 +725,9 @@ func _switch_audio() -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if landing.visible and not drawer.visible:
+			if event.keycode==KEY_ENTER: start_world()
+			return
 		if drawer.visible:
 			if event.keycode==KEY_ESCAPE:
 				drawer.dismiss()
@@ -592,7 +736,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			KEY_F5: drawer.display_slots()
 			KEY_M: _switch_audio()
 			KEY_ESCAPE:
-				if recent_panel.visible: _history()
+				if recent_panel.visible or options.visible or book.visible or detail_sheet.visible: close_sheet()
+				else: settings()
 			KEY_BRACKETLEFT, KEY_BRACKETRIGHT:
 				_select(fixed_map.sites[posmod(site_picker.selected+(1 if event.keycode==KEY_BRACKETRIGHT else -1),6)].id)
 			KEY_1,KEY_2,KEY_3,KEY_4,KEY_5: map_view.set_mode(event.keycode-KEY_1)
@@ -656,6 +801,7 @@ func _label(parent: Control, value: String, size: int, token: int, font_key: Str
 func _button(parent: Control, title: String, image: String, callback: Callable, width: float) -> Button:
 	var item := Button.new()
 	item.text = title
+	item.focus_mode=Control.FOCUS_CLICK
 	if not image.is_empty():
 		item.icon = look.icon(image)
 		item.add_theme_constant_override("icon_max_width",18)
@@ -683,3 +829,182 @@ func _separator(parent: Control) -> void:
 	line.custom_minimum_size.y = 1
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(line)
+
+var landing: Control
+var seed_box: LineEdit
+var hint: Label
+var speed: OptionButton
+var continuous := false
+var rushing := false
+var elapsed := 0.0
+var exit_dialog: ConfirmationDialog
+var guide_dialog: AcceptDialog
+var save_wait := false
+
+func idle() -> bool:
+	return model!=null and model.version>=0 and model.requested_through<=model.version and model.quarters.size()==model.version
+
+func stop_clock() -> void:
+	continuous=false
+	rushing=false
+	elapsed=0.0
+	if model!=null:
+		_controls(not world_frame.is_empty())
+
+func _fast() -> void:
+	close_sheet()
+	rushing=true
+	continuous=true
+	_controls(true)
+
+func _process(delta:float) -> void:
+	if model==null or model.bridge==null: return
+	if recent_panel.visible and not model.quarters.is_empty():
+		var mx:float=journal_chart.get_local_mouse_position().x
+		var k:=roundi(clampf((mx-30)/maxf(journal_chart.size.x-41,1),0,1)*(model.quarters.size()-1))
+		var line:Dictionary=model.quarters[k].ledgers
+		journal_chart.tooltip_text="查看历史 · 第 %d 季    %s 人    %.2f 吨    迁移 %s 人"%[k+1,line.pop_after,float(line.grain_after_g)/1e6,line.migrations]
+	header_status.visible=Time.get_ticks_msec()<until and not landing.visible
+	header_status.position.x=(size.x-header_status.size.x)/2
+	if save_wait and idle():
+		save_wait=false
+		drawer.display_slots()
+	if not continuous: return
+	if drawer.visible or landing.visible or model.version>=2000 or model.journal_fault:
+		stop_clock()
+		return
+	elapsed+=delta
+	var period:float=1.0/[1.0,4.0,12.0][speed.selected]
+	if idle() and (rushing or elapsed>=period):
+		elapsed=0.0
+		if not model.advance(32 if rushing else 1):
+			stop_clock()
+			return
+		_controls(true)
+
+func valid_seed(s:String) -> bool:
+	if s.is_empty() or s.length()>20 or (s.length()>1 and s[0]=="0"): return false
+	for c in s:
+		if c<"0" or c>"9": return false
+	return s.length()<20 or s<="18446744073709551615"
+
+func start_world() -> void:
+	if not landing.visible or drawer.visible: return
+	var key:=seed_box.text.strip_edges()
+	if not valid_seed(key):
+		hint.text="请输入 0 至 18446744073709551615 的整数，不加前导零。"
+		return
+	if model==null or model.bridge==null or model.version<0:
+		hint.text="原生引擎未就绪，请检查扩展与运行库。"
+		return
+	if key!="2026120601":
+		var candidate:Object=ClassDB.instantiate("HtmWorld")
+		if candidate==null or not candidate.call("open_view","1",key) or not _adopt(candidate,{"tick":0,"command_id":0}):
+			hint.text="无法建立世界，请检查种子。"
+			return
+	landing.hide()
+	seed_box.release_focus()
+	notify_player("种子 "+key+"  ·  空格播放")
+	header_status.tooltip_text=header_status.text
+	stop_clock()
+
+func guide() -> void:
+	stop_clock()
+	guide_dialog.popup_centered(Vector2i(680,430))
+
+func ask_exit() -> void:
+	if drawer.busy:
+		drawer.status.text="正在核验档案，完成后方可退出。"
+		return
+	stop_clock()
+	exit_dialog.popup_centered(Vector2i(490,205))
+
+func _notification(what:int) -> void:
+	if what==NOTIFICATION_WM_CLOSE_REQUEST and exit_dialog!=null:
+		ask_exit()
+
+func _welcome() -> void:
+	get_tree().auto_accept_quit=false
+	landing=Control.new()
+	add_child(landing)
+	landing.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var art:=TextureRect.new()
+	art.texture=preload("res://assets/dawn.png")
+	art.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	landing.add_child(art)
+	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var fade:=TextureRect.new()
+	var grad:=GradientTexture2D.new()
+	grad.gradient=Gradient.new()
+	grad.gradient.offsets=PackedFloat32Array([0.0,0.27,0.59,1.0])
+	grad.gradient.colors=PackedColorArray([Color("#081718ee"),Color("#0c191bce"),Color("#0a191833"),Color("#00000000")])
+	fade.texture=grad
+	fade.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	landing.add_child(fade)
+	fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center:=CenterContainer.new()
+	landing.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	center.offset_left=92
+	center.offset_right=490
+	var col:=VBoxContainer.new()
+	col.custom_minimum_size.x=394
+	col.add_theme_constant_override("separation",14)
+	center.add_child(col)
+	_label(col,"H U M A N I T Y     /     T E N   M I L L E N N I A",13,6,"numeric")
+	_label(col,"文明纪元",74,3,"title")
+	_label(col,"人 类 万 年 史     ·     文 明 种 子",21,6,"title")
+	_separator(col)
+	_label(col,"一条河流，六个聚落，五百年。",19,3,"title")
+	_label(col,"让时间流动，观察粮食、人口与制度的变化。\n试着改变四季的公共储备，看看谁能度过寒冬。",15,4)
+	var row:=HBoxContainer.new()
+	col.add_child(row)
+	_label(row,"世界种子   ",15,4)
+	seed_box=LineEdit.new()
+	seed_box.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	seed_box.text="2026120601"
+	seed_box.add_theme_font_override("font",look.font("numeric"))
+	seed_box.add_theme_stylebox_override("normal",look.panel(Color("#0e1d1ddc"),look.color(5),3,9))
+	seed_box.text_submitted.connect(func(_s): start_world())
+	row.add_child(seed_box)
+	_button(row,"随机","",func(): seed_box.text=str(Crypto.new().generate_random_bytes(4).decode_u32(0)),68)
+	var begin:=_button(col,"开启河谷纪年","",start_world,380)
+	begin.custom_minimum_size.y=55
+	begin.add_theme_font_size_override("font_size",20)
+	begin.add_theme_font_override("font",look.font("title"))
+	for state in ["normal","hover","pressed"]:
+		begin.add_theme_stylebox_override(state,look.panel(Color("#dbb776") if state=="normal" else Color("#f1d194"),Color("#edcf98"),4,10))
+		begin.add_theme_color_override("font_color" if state=="normal" else "font_"+state+"_color",Color("#17241f"))
+	begin.add_theme_color_override("font_focus_color",Color("#17241f"))
+	var opts:=HBoxContainer.new()
+	col.add_child(opts)
+	_button(opts,"读取存档","archive",drawer.display_slots,153)
+	_button(opts,"游玩指南","",guide,129)
+	_button(opts,"退出","",func():get_tree().quit(),98)
+	hint=_label(col,"河谷全景   0.1.1    /    手动存档    ·    六聚落实验地图",13,4)
+	hint.custom_minimum_size=Vector2(380,44)
+	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	exit_dialog=ConfirmationDialog.new()
+	add_child(exit_dialog)
+	exit_dialog.title="退出河谷纪年"
+	exit_dialog.dialog_text="本次试玩仅有手动存档。未保存的变化会丢失。"
+	exit_dialog.ok_button_text="直接退出"
+	exit_dialog.cancel_button_text="返回"
+	exit_dialog.confirmed.connect(func():get_tree().quit())
+	guide_dialog=AcceptDialog.new()
+	add_child(guide_dialog)
+	guide_dialog.title="游玩指南  /  文明种子 0.1"
+	guide_dialog.ok_button_text="明白了"
+	guide_dialog.dialog_text="""第一年  ·  点击「推进一年」，看四季里粮食与人口怎样变化。
+选择不同聚落，查看人口年龄、劳动分工、耕地与五维制度。
+
+时间  ·  空格播放或暂停。1×、4×、12× 为目标季数每秒。
+地图  ·  拖动平移，滚轮缩放，Home 复位，1–5 切换图层。
+记录  ·  H 查看历史，F5 打开三格存档，M 声音，F11 全屏。
+
+试一次对照  ·  先在空位保存，再切换全域公共储备并推进一年。
+记录人口与谷物，读回原档，不变更政策再推进一年，对比结果。
+这是一组同种子观察，不代表普遍因果结论。
+
+每次退出前请手动保存。地图建筑为表现代理，地形为示意。"""

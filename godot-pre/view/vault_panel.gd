@@ -55,13 +55,19 @@ func dismiss() -> void:
 	if not busy:
 		hide()
 		confirm_slot=0
-		game.store_button.grab_focus()
+		if game.landing.visible: game.seed_box.release_focus()
+		else: game.store_button.release_focus()
 
 func display_slots() -> void:
+	game.stop_clock()
 	if busy or game.model==null or game.model.bridge==null:
 		return
 	if game.model.requested_through>game.model.version or game.model.version!=game.model.quarters.size():
-		game._failure("请在本次推进和记录完成后打开存档")
+		if game.model.paused or game.model.journal_fault:
+			game._failure("请在本次推进和记录完成后打开存档")
+		else:
+			game.save_wait=true
+			game.notify_player("正在等待本季记账…")
 		return
 	show()
 	data.clear()
@@ -75,7 +81,7 @@ func _paint() -> void:
 		var broken:bool=record is Dictionary and record.has("error")
 		var available:bool=not busy and data.size()==3 and not broken
 		var owned:bool=record is Dictionary and active==i+1 and generation==record.get("generation","")
-		save_buttons[i].disabled=not available or (record!=null and not owned)
+		save_buttons[i].disabled=game.landing.visible or not available or (record!=null and not owned)
 		load_buttons[i].disabled=not available or record==null
 		load_buttons[i].text="确认读取" if confirm_slot==i+1 else "读取"
 		slots[i].tooltip_text=""
@@ -122,7 +128,7 @@ func _process(_delta:float)->void:
 	match result.kind:
 		"LIST":
 			data=result.slots
-			status.text="当前世界 · 已提交 %d 季" % game.model.version
+			status.text="选择已有世界，再次点击确认读取。" if game.landing.visible else "当前世界 · 已提交 %d 季" % game.model.version
 			close_button.grab_focus()
 		"SAVED","LOADED":
 			if result.kind=="LOADED" and not game._adopt(io,result):
@@ -131,7 +137,7 @@ func _process(_delta:float)->void:
 				active=int(result.slot)
 				generation=str(result.generation)
 				game.cue("done")
-				game.header_status.text="已%s · 档位 %d · 第 %d 季" % ["保存" if result.kind=="SAVED" else "读取",active,int(result.tick)]
+				game.notify_player("已%s · 档位 %d · 第 %d 季" % ["保存" if result.kind=="SAVED" else "读取",active,int(result.tick)])
 				dismiss()
 	if result.kind=="ERROR":
 		game.cue("error")

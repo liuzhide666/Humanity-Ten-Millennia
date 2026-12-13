@@ -2,6 +2,7 @@ extends Control
 
 signal site_selected(id: String)
 signal camera_changed
+signal blank
 
 const Landscape := preload("res://view/landscape.gd")
 const Geometry := preload("res://view/algorithms.gd")
@@ -73,50 +74,30 @@ func setup(static_data: Dictionary, appearance) -> void:
 	add_child(label_layer)
 	for site: Dictionary in map.sites:
 		sites[site.id] = site
-	var plaque := Panel.new()
-	plaque.position=Vector2(12,12)
-	plaque.size=Vector2(148,69)
-	plaque.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	plaque.add_theme_stylebox_override("panel",look.panel(Color("#14211fde"),Color("#ae9667"),5))
-	add_child(plaque)
-	var y := 16
-	var header := Label.new()
-	header.text = "河谷与台地"
-	header.add_theme_font_override("font", look.font("title"))
-	header.add_theme_font_size_override("font_size", 26)
-	header.add_theme_color_override("font_shadow_color",Color("#122120"))
-	header.add_theme_constant_override("shadow_offset_y",2)
-	header.position = Vector2(22, y)
-	add_child(header)
-	details = Label.new()
-	details.text = "示意地图  /  六聚落"
-	details.position = Vector2(23, y + 35)
-	details.add_theme_font_size_override("font_size", 12)
-	add_child(details)
-	var toolbar := VBoxContainer.new()
-	toolbar.position = Vector2(19, 94)
-	toolbar.add_theme_constant_override("separation", 5)
+	var toolbar := HBoxContainer.new()
 	add_child(toolbar)
+	toolbar.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	toolbar.offset_left=18
+	toolbar.offset_top=-65
+	toolbar.add_theme_constant_override("separation",6)
 	for i: int in range(MODES.size()):
 		var button := Button.new()
-		button.text = MODES[i]
+		button.tooltip_text = MODES[i]+"  ·  "+str(i+1)
 		button.icon = look.icon(MODE_ICONS[i])
 		button.add_theme_constant_override("icon_max_width", 20)
-		button.custom_minimum_size = Vector2(119, 42)
-		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.custom_minimum_size = Vector2(44, 44)
+		button.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		button.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
 		button.toggle_mode = true
 		button.button_pressed = i == 0
 		button.pressed.connect(set_mode.bind(i))
 		mode_buttons.append(button)
 		toolbar.add_child(button)
 	var zoom_strip := HBoxContainer.new()
-	zoom_strip.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	zoom_strip.position = size - Vector2(174, 53)
-	zoom_strip.offset_left = -177
-	zoom_strip.offset_top = -53
-	zoom_strip.offset_right = -17
-	zoom_strip.offset_bottom = -10
 	add_child(zoom_strip)
+	zoom_strip.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	zoom_strip.offset_left=-440
+	zoom_strip.offset_top=-64
 	for item: Array in [["minus","缩小",8.0],["plus","放大",-8.0],["focus","回到全图",0.0]]:
 		var button := Button.new()
 		button.icon = look.icon(item[0])
@@ -130,11 +111,11 @@ func setup(static_data: Dictionary, appearance) -> void:
 		zoom_strip.add_child(button)
 	legend = Label.new()
 	legend.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	legend.offset_left = 22
+	legend.offset_left = 273
 	legend.offset_top = -37
 	legend.add_theme_font_size_override("font_size", 14)
 	legend.add_theme_stylebox_override("normal",look.panel(Color("#14211fe0"),Color("#947e52"),4,7))
-	legend.offset_top=-53
+	legend.offset_top=-62
 	legend.add_theme_color_override("font_shadow_color", Color("#1e1b18"))
 	legend.add_theme_constant_override("shadow_offset_y", 2)
 	add_child(legend)
@@ -144,7 +125,7 @@ func set_mode(index: int) -> void:
 	mode = clampi(index, 0, 4)
 	for i: int in range(mode_buttons.size()):
 		mode_buttons[i].set_pressed_no_signal(i == mode)
-	legend.text = ["耕地面积 / 可耕面积","聚落人口 · 高亮随人口变化","谷物存量 · 高亮随仓容利用率变化",
+	legend.text = MODES[mode]+"   /   "+["六聚落 · 示意地图","聚落人口 · 高亮随人口变化","谷物存量 · 高亮随仓容利用率变化",
 		"工具存量 · 生产与资源账户","制度原型 · 色彩只区分类别"][mode]
 	_refresh_geometry()
 
@@ -234,8 +215,9 @@ func _update_labels() -> void:
 		var line := _metric(item)
 		var width := maxf(look.font("title").get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x,
 			look.font("numeric").get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x) + 28.0
-		entries.append({"id":id,"anchor":screen,"size":Vector2(width,49),"priority":5000 if id == chosen else int(item.population)})
-	var bounds := Rect2(Vector2(147,72), size-Vector2(157,136))
+		if mode==0: width=look.font("title").get_string_size(title,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+28
+		entries.append({"id":id,"anchor":screen,"size":Vector2(width,32 if mode==0 else 49),"priority":5000 if id == chosen else int(item.population)})
+	var bounds := Rect2(Vector2(68,86), size-Vector2(84,173))
 	var layout := Geometry.place_labels(entries, bounds, placements)
 	boxes.clear()
 	for item: Dictionary in snapshot.settlements:
@@ -263,23 +245,31 @@ func _paint_overlay() -> void:
 		var active := id == chosen
 		var border: Color = look.color(Appearance.IX_SELECTED if active else Appearance.IX_RULE)
 		var fill: Color = Color("#473619") if active else look.color(Appearance.IX_BACKGROUND)
-		fill.a = 0.94 if active else 0.88
+		fill.a = 0.91 if active else 0.66
 		var anchor: Vector2 = anchor_points[id]
 		var contact := Vector2(clampf(anchor.x, box.position.x, box.end.x), clampf(anchor.y, box.position.y, box.end.y))
 		label_layer.draw_line(anchor, contact, border, 1.3, true)
 		label_layer.draw_circle(anchor, 3.0, border, true, -1.0, true)
 		label_layer.draw_style_box(look.panel(fill,border,4), box)
-		label_layer.draw_rect(Rect2(box.position + Vector2(0,7),Vector2(3,35)),Color(sites[id].accent))
+		label_layer.draw_rect(Rect2(box.position + Vector2(0,7),Vector2(3,box.size.y-14)),Color(sites[id].accent))
 		label_layer.draw_string(look.font("title"), box.position+Vector2(12,20), sites[id].label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, look.color(Appearance.IX_TEXT))
-		label_layer.draw_string(look.font("numeric"), box.position+Vector2(12,38), boxes[id].metric, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, look.color(Appearance.IX_MUTED))
+		if mode!=0: label_layer.draw_string(look.font("numeric"), box.position+Vector2(12,38), boxes[id].metric, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, look.color(Appearance.IX_MUTED))
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			var before:=desired_zoom
 			change_zoom(-6.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 6.0)
+			desired_pan+=(event.position-size*0.5)/size.y*(before-desired_zoom)*Vector2(1,1.196)
 			accept_event()
 		elif event.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_MIDDLE]:
 			held = event.pressed
+			if event.double_click:
+				var hit:=pick(event.position)
+				if hit!="":
+					var center:Vector3=world.anchors[hit]
+					desired_pan=Vector2(center.x,center.z)
+					desired_zoom=36
 			if held:
 				drag_size = 0.0
 			elif drag_size < 4.0:
@@ -291,6 +281,7 @@ func _gui_input(event: InputEvent) -> void:
 					if anchor_points[id].distance_to(event.position) < 24.0:
 						site_selected.emit(id)
 						return
+				blank.emit()
 	elif event is InputEventMouseMotion and held:
 		drag_size += event.relative.length()
 		if drag_size >= 4.0:
@@ -298,3 +289,20 @@ func _gui_input(event: InputEvent) -> void:
 			desired_pan = (desired_pan - event.relative*ratio).clamp(Vector2(-30,-22),Vector2(30,22))
 			camera_changed.emit()
 			accept_event()
+
+func pick(point:Vector2)->String:
+	for id in boxes:
+		if boxes[id].rect.has_point(point): return id
+	for id in anchor_points:
+		if anchor_points[id].distance_to(point)<24: return id
+	return ""
+
+func _get_tooltip(at_position:Vector2)->String:
+	var id:=pick(at_position)
+	if id!="":
+		for a in snapshot.settlements:
+			if a.id==id:
+				var cap:=float(a.stocks.granary_capacity_g)
+				var g:=float(a.stocks.grain_g)
+				return "%s     %s 人\n谷物 %.2f 吨   ·   仓容 %s\n单击查看   /   双击聚焦"%[sites[id].label,a.population,g/1e6,"%.0f%%"%(100*g/cap) if cap>0 else "—"]
+	return ""
