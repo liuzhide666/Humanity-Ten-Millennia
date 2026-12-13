@@ -1,3 +1,4 @@
+mod isolation;
 use civ_core::rng::{self, RandomStream};
 use civ_core::simulation::{run_branch, snapshot};
 use civ_core::world::{Ledgers, RngIdentity, Row};
@@ -366,6 +367,7 @@ fn dispatch(args: &[String], start: Instant) -> Result<()> {
         _ => (Registry::embedded()?, args),
     };
     match args.split_first() {
+        Some((mode, [path])) if mode == "--isolation" => isolation::run(path),
         Some((mode, rest)) if mode == "--bench" => bench(rest, start, registry),
         Some((mode, rest)) if mode == "--trace" => trace(rest, registry),
         Some((mode, [path])) if mode == "--rng" => random_trials(path),
