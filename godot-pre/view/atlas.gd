@@ -52,6 +52,30 @@ var motion := true
 var audio: AudioStreamPlayer
 var process_ms: Array[float] = []
 var cursor_count := 0
+var usage_bars := {}
+var sound_key: Button
+var cue_player := AudioStreamPlayer.new()
+const CUES := {
+	"tap":preload("res://assets/packs/river_15/click_002.ogg"),
+	"choose":preload("res://assets/packs/river_15/switch_002.ogg"),
+	"done":preload("res://assets/packs/river_15/confirmation_002.ogg"),
+	"error":preload("res://assets/packs/river_15/error_001.ogg")
+}
+
+func cue(key: String) -> void:
+	if audio != null and audio.playing:
+		cue_player.stream=CUES[key]
+		cue_player.play()
+
+func _gauge(parent: Control, key: String) -> void:
+	var meter:=ProgressBar.new()
+	meter.custom_minimum_size.y=6
+	meter.show_percentage=false
+	meter.add_theme_stylebox_override("background",look.panel(look.color(0),look.color(0),2))
+	meter.add_theme_stylebox_override("fill",look.panel(Color("#9fc8af") if key=="land" else Color("#e1bd77"),Color("#00000000"),2))
+	meter.tooltip_text="仓容使用比例，超过容量时显示满格" if key=="storage" else "已耕面积占可耕地比例"
+	parent.add_child(meter)
+	usage_bars[key]=meter
 
 func _ready() -> void:
 	fixed_map = JSON.parse_string(FileAccess.get_file_as_string("res://data/map_static.json"))
@@ -59,6 +83,8 @@ func _ready() -> void:
 		push_error("地图表现数据协议不匹配")
 		return
 	theme = look.make_theme()
+	add_child(cue_player)
+	cue_player.volume_db=-13
 	_build()
 	add_child(drawer)
 	drawer.setup(self)
@@ -127,11 +153,20 @@ func _build() -> void:
 	var utility := HBoxContainer.new()
 	utility.add_theme_constant_override("separation",6)
 	horizontal.add_child(utility)
-	for choice: Array in [["contrast","高对比主题",_switch_contrast],["sound","环境声",_switch_audio],
+	for choice: Array in [["contrast","高对比主题",_switch_contrast],["audio_off","环境声与操作音效 · M",_switch_audio],
 			["spring","动画",_switch_motion],["focus","全屏",_switch_fullscreen]]:
 		var tool := _button(utility,"",choice[0],choice[2],37)
 		tool.tooltip_text = choice[1]
+		if choice[0]=="audio_off": sound_key=tool
 
+	var timeline := ProgressBar.new()
+	timeline.name="Horizon"
+	timeline.max_value=2000
+	timeline.show_percentage=false
+	timeline.custom_minimum_size.y=4
+	timeline.add_theme_stylebox_override("background",look.panel(look.color(1),look.color(1),0))
+	timeline.add_theme_stylebox_override("fill",look.panel(look.color(6),look.color(6),0))
+	shell.add_child(timeline)
 	var content := HBoxContainer.new()
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_theme_constant_override("separation",8)
@@ -221,15 +256,15 @@ func _build() -> void:
 	controls.add_theme_constant_override("separation",7)
 	lower.add_child(controls)
 	button_step = _button(controls,"推进一季","step",_advance.bind(1),105)
-	button_year = _button(controls,"推进一年","play",_advance.bind(4),105)
-	button_pause = _button(controls,"暂停","pause",_pause,77)
+	button_year = _button(controls,"推进一年","run",_advance.bind(4),105)
+	button_pause = _button(controls,"暂停","halt",_pause,77)
 	button_horizon = _button(controls,"推进至五百年","",_advance.bind(2000),135)
 	header_status = _label(controls,"正在打开世界",13,4)
 	header_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	store_button=_button(controls,"存档","",drawer.display_slots,70)
+	store_button=_button(controls,"存档","save",drawer.display_slots,84)
 	store_button.tooltip_text="本地存档 · F5"
-	var history := _button(controls,"历史","history",_history,75)
+	var history := _button(controls,"历史","chronicle",_history,75)
 	history.tooltip_text = "原始季度流、人口折线与政策事件"
 	var lab := _button(controls,"实验","lab",Callable(),75)
 	lab.disabled = true
@@ -240,7 +275,9 @@ func _make_overview(root: VBoxContainer) -> void:
 	_row(root,"people","人口","p")
 	_row(root,"grain","谷物","grain")
 	_row(root,"granary","仓容 / 利用率","storage")
+	_gauge(root,"storage")
 	_row(root,"field","耕地 / 可耕地","land")
+	_gauge(root,"land")
 	_row(root,"forest","森林","forest")
 	_section(root,"营养与季度账户")
 	_row(root,"food","人均日热量","energy")
@@ -321,6 +358,9 @@ func _frame(frame: Dictionary) -> void:
 	world_frame = frame
 	map_view.apply_frame(frame)
 	var q := int(frame.version)
+	var timeline:ProgressBar=find_child("Horizon",true,false)
+	timeline.value=q
+	timeline.tooltip_text="第 %d 季 / 2000 季" % q
 	population.text = "%s 人" % frame.population
 	grain.text = "%.1f 吨" % (float(frame.grain_g)/1000000.0)
 	var season := int(frame.season_next)
@@ -366,6 +406,12 @@ func _inspect() -> void:
 	var stocks: Dictionary = detail.stocks
 	var capacity := float(stocks.granary_capacity_g)
 	var amount := float(stocks.grain_g)
+	usage_bars.storage.visible=capacity>0
+	usage_bars.storage.value=100.0*amount/capacity if capacity>0 else 0.0
+	usage_bars.land.visible=float(stocks.arable_ha)>0
+	usage_bars.land.value=100.0*float(stocks.cultivated_ha)/float(stocks.arable_ha) if float(stocks.arable_ha)>0 else 0.0
+	stats.grain.tooltip_text="%s 克" % stocks.grain_g
+	grain.tooltip_text="%s 克" % world_frame.grain_g
 	var last: Variant = detail.last
 	_value("p","%s 人" % detail.population)
 	_value("grain","%.2f 吨" % (amount/1000000.0))
@@ -423,6 +469,7 @@ func _inspect() -> void:
 func _select(id: String) -> void:
 	if not map_view.sites.has(id):
 		return
+	if selected!=id: cue("choose")
 	selected = id
 	map_view.choose(id)
 	for n: int in range(fixed_map.sites.size()):
@@ -470,6 +517,7 @@ func _controls(ready: bool) -> void:
 	for button: Button in [button_step,button_year,button_horizon]:
 		button.disabled = not ready or busy or done
 	button_pause.disabled = not ready
+	button_pause.icon=look.icon("run" if model!=null and model.paused else "halt")
 	button_pause.text = "继续" if model != null and model.paused else "暂停"
 	button_reserve.disabled = not ready or busy or pending_policy or done
 
@@ -510,7 +558,7 @@ func _switch_audio() -> void:
 	if audio == null:
 		audio = AudioStreamPlayer.new()
 		audio.bus = "Master"
-		audio.volume_db = -22.0
+		audio.volume_db = -26.0
 		add_child(audio)
 		var tone := AudioStreamWAV.new()
 		tone.format = AudioStreamWAV.FORMAT_16_BITS
@@ -520,15 +568,19 @@ func _switch_audio() -> void:
 		pcm.resize(44100*2)
 		for i: int in range(44100):
 			var t := float(i)/22050.0
-			var water_sound := (sin(t*TAU*63.5)*0.11+sin(t*TAU*84.0)*0.08)*(0.62+0.22*sin(t*TAU*1.0))
+			var water_sound := sin(t*TAU*98.0)*0.06 + sin(t*TAU*146.5)*0.03 + sin(t*TAU*196.0)*0.025
 			pcm.encode_s16(i*2,int(water_sound*25000.0))
 		tone.data = pcm
 		tone.loop_end = 44100
 		audio.stream = tone
 	if audio.playing:
 		audio.stop()
+		cue_player.stop()
+		sound_key.icon=look.icon("audio_off")
 	else:
 		audio.play()
+		sound_key.icon=look.icon("audio_on")
+		cue("choose")
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
@@ -538,6 +590,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			return
 		match event.keycode:
 			KEY_F5: drawer.display_slots()
+			KEY_M: _switch_audio()
+			KEY_ESCAPE:
+				if recent_panel.visible: _history()
+			KEY_BRACKETLEFT, KEY_BRACKETRIGHT:
+				_select(fixed_map.sites[posmod(site_picker.selected+(1 if event.keycode==KEY_BRACKETRIGHT else -1),6)].id)
 			KEY_1,KEY_2,KEY_3,KEY_4,KEY_5: map_view.set_mode(event.keycode-KEY_1)
 			KEY_SPACE: _pause()
 			KEY_F11: _switch_fullscreen()
@@ -560,16 +617,16 @@ func _stat_card(parent: Control, image: String, text: String, initial: String) -
 
 func _row(parent: Control, image: String, text: String, key: String) -> void:
 	var row := HBoxContainer.new()
-	row.custom_minimum_size.y = 22
+	row.custom_minimum_size.y = 23
 	row.add_theme_constant_override("separation",8)
 	parent.add_child(row)
 	_icon(row,image,16)
 	var left := _label(row,text,13,4)
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stats[key] = _label(row,"—",13,3,"numeric")
+	stats[key] = _label(row,"—",14,3,"numeric")
 
 func _value(key: String, value: String) -> void:
-	if stats.has(key):
+	if stats.has(key) and stats[key].text!=value:
 		stats[key].text = value
 
 func _section(parent: Control, value: String) -> void:
@@ -604,6 +661,7 @@ func _button(parent: Control, title: String, image: String, callback: Callable, 
 		item.add_theme_constant_override("icon_max_width",18)
 	item.custom_minimum_size = Vector2(width,35)
 	if callback.is_valid():
+		item.pressed.connect(cue.bind("tap"))
 		item.pressed.connect(callback)
 	parent.add_child(item)
 	return item

@@ -16,3 +16,9 @@
 - `civ-math` includes a Rust adaptation of the Sun fdlibm log1p computation. The retained notice and attribution are in [licenses/Sun-fdlibm.txt](licenses/Sun-fdlibm.txt).
 
 - `civ-math` includes Arm `exp` range-reduction data from Optimized Routines v25.01 under the MIT option. [License](licenses/Arm-optimized-routines.txt).
+
+Valley R15 experimental client only. The river_15 pack includes three CC0
+Poly Haven textures by Rob Tuytel, four Kenney CC0 UI sounds, and selected
+MIT Tabler icons. See godot-pre/assets/packs/river_15/credits.json for the
+original URLs, hashes, changes and individual authors. Retain Tabler.txt,
+Kenney.txt and credits.json with each experimental distribution.

@@ -24,6 +24,8 @@ var placements: Dictionary = {}
 var anchor_points: Dictionary = {}
 var sites: Dictionary = {}
 var labels_clock := 0.0
+var relief_clock := 0.0
+var relief_pending := false
 var labels_dirty := true
 var pan := Vector2.ZERO
 var desired_pan := Vector2.ZERO
@@ -52,6 +54,11 @@ func setup(static_data: Dictionary, appearance) -> void:
 	view.own_world_3d = true
 	view.render_target_update_mode = SubViewport.UPDATE_ONCE
 	view.msaa_3d = Viewport.MSAA_DISABLED
+	# Only reduce the 3D surface on CPU rasterizers. Text and all picking
+	# coordinates remain at window resolution.
+	var adapter := RenderingServer.get_video_adapter_name().to_lower()
+	if "llvmpipe" in adapter or "lavapipe" in adapter:
+		view.scaling_3d_scale = 0.72
 	surface.add_child(view)
 	view.size_changed.connect(func() -> void:
 		labels_dirty = true
@@ -66,15 +73,23 @@ func setup(static_data: Dictionary, appearance) -> void:
 	add_child(label_layer)
 	for site: Dictionary in map.sites:
 		sites[site.id] = site
-	var y := 20
+	var plaque := Panel.new()
+	plaque.position=Vector2(12,12)
+	plaque.size=Vector2(148,69)
+	plaque.mouse_filter=Control.MOUSE_FILTER_IGNORE
+	plaque.add_theme_stylebox_override("panel",look.panel(Color("#14211fde"),Color("#ae9667"),5))
+	add_child(plaque)
+	var y := 16
 	var header := Label.new()
 	header.text = "河谷与台地"
 	header.add_theme_font_override("font", look.font("title"))
 	header.add_theme_font_size_override("font_size", 26)
+	header.add_theme_color_override("font_shadow_color",Color("#122120"))
+	header.add_theme_constant_override("shadow_offset_y",2)
 	header.position = Vector2(22, y)
 	add_child(header)
 	details = Label.new()
-	details.text = "表现地图 · 六个注册聚落"
+	details.text = "示意地图  /  六聚落"
 	details.position = Vector2(23, y + 35)
 	details.add_theme_font_size_override("font_size", 12)
 	add_child(details)
@@ -118,6 +133,8 @@ func setup(static_data: Dictionary, appearance) -> void:
 	legend.offset_left = 22
 	legend.offset_top = -37
 	legend.add_theme_font_size_override("font_size", 14)
+	legend.add_theme_stylebox_override("normal",look.panel(Color("#14211fe0"),Color("#947e52"),4,7))
+	legend.offset_top=-53
 	legend.add_theme_color_override("font_shadow_color", Color("#1e1b18"))
 	legend.add_theme_constant_override("shadow_offset_y", 2)
 	add_child(legend)
@@ -139,7 +156,12 @@ func choose(id: String) -> void:
 
 func apply_frame(frame: Dictionary) -> void:
 	snapshot = frame
-	_refresh_geometry()
+	# Coalesce only 3D scenery. Labels, clocks and ledger remain current.
+	if relief_clock>=0.25 or int(frame.version)==0:
+		_refresh_geometry()
+	else:
+		relief_pending=true
+		_update_labels()
 
 func apply_migration(values: Array) -> void:
 	last_migrations = values
@@ -157,12 +179,16 @@ func reset_camera() -> void:
 func _refresh_geometry() -> void:
 	if not snapshot.is_empty():
 		world.apply(snapshot,mode,chosen)
+		relief_clock=0.0
+		relief_pending=false
 		scene_dirty = true
 		_update_labels()
 
 func _process(delta: float) -> void:
 	if world == null or not is_visible_in_tree():
 		return
+	relief_clock+=delta
+	if relief_pending and relief_clock>=0.25: _refresh_geometry()
 	var amount := Geometry.blend_fraction(delta, 0.095) if motion else 1.0
 	var camera_moved := pan.distance_to(desired_pan) > 0.015 or absf(zoom - desired_zoom) > 0.015
 	if camera_moved:
@@ -171,9 +197,9 @@ func _process(delta: float) -> void:
 		world.steer(pan,zoom)
 		labels_dirty = true
 	# The HUD still draws each frame. Only the 3D surface is cached.
-	# At rest, water motion samples at 15 Hz, with no scientific clock inputs.
+	# At rest, water motion samples at 8 Hz, with no scientific clock inputs.
 	atmosphere_time += delta
-	if scene_dirty or camera_moved or was_moving != motion or (motion and atmosphere_time >= 1.0/15.0):
+	if scene_dirty or camera_moved or was_moving != motion or (motion and atmosphere_time >= 1.0/8.0):
 		world.motion = motion
 		world.transition(atmosphere_time)
 		atmosphere_time = 0.0
@@ -236,14 +262,14 @@ func _paint_overlay() -> void:
 		var box: Rect2 = boxes[id].rect
 		var active := id == chosen
 		var border: Color = look.color(Appearance.IX_SELECTED if active else Appearance.IX_RULE)
-		var fill: Color = look.color(Appearance.IX_BACKGROUND)
+		var fill: Color = Color("#473619") if active else look.color(Appearance.IX_BACKGROUND)
 		fill.a = 0.94 if active else 0.88
 		var anchor: Vector2 = anchor_points[id]
 		var contact := Vector2(clampf(anchor.x, box.position.x, box.end.x), clampf(anchor.y, box.position.y, box.end.y))
 		label_layer.draw_line(anchor, contact, border, 1.3, true)
 		label_layer.draw_circle(anchor, 3.0, border, true, -1.0, true)
 		label_layer.draw_style_box(look.panel(fill,border,4), box)
-		label_layer.draw_rect(Rect2(box.position + Vector2(0,7),Vector2(3,35)),border)
+		label_layer.draw_rect(Rect2(box.position + Vector2(0,7),Vector2(3,35)),Color(sites[id].accent))
 		label_layer.draw_string(look.font("title"), box.position+Vector2(12,20), sites[id].label, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, look.color(Appearance.IX_TEXT))
 		label_layer.draw_string(look.font("numeric"), box.position+Vector2(12,38), boxes[id].metric, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, look.color(Appearance.IX_MUTED))
 

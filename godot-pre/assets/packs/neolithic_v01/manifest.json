@@ -372,6 +372,16 @@
       "render": "24x24 SVG fallbacks and project DPITexture"
     },
     {
+      "id": "neolithic.v01.svg-atlas",
+      "file": "assets/packs/neolithic_v01/icons/svg-atlas.json",
+      "sha256": "25f65fbf5f3d82bb3a9d5a5bc81772ef98f02656a210554da05a5dc58405715b",
+      "author": "HTM execution",
+      "source": "Original project asset",
+      "license": "HTM project original",
+      "modifications": "as recorded",
+      "render": "scene resource"
+    },
+    {
       "id": "neolithic.v01.tools",
       "file": "assets/packs/neolithic_v01/icons/tools.svg",
       "sha256": "d8d9e85ae11f19ffe8c936b97e6556e4d8da1219f643a7bb1e233a396c993ef3",
@@ -424,7 +434,7 @@
     {
       "id": "neolithic.v01.water",
       "file": "assets/packs/neolithic_v01/water.gdshader",
-      "sha256": "4849272e6df0902fa995296e701bd7ba1589b1454962373027f6353b563d6934",
+      "sha256": "c3ca7ebc84e4e95557641c429b3dada7596a185e03ded0b83145c5d48b5dc058",
       "author": "HTM execution",
       "source": "Original project asset",
       "license": "HTM project original",

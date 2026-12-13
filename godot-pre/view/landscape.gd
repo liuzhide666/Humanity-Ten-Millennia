@@ -10,7 +10,8 @@ var districts: Dictionary = {}
 var anchors: Dictionary = {}
 var noise := FastNoiseLite.new()
 var config: Dictionary
-var terrain_material := StandardMaterial3D.new()
+var terrain_material := ShaderMaterial.new()
+var ground_tint := Color.WHITE
 var water_material := ShaderMaterial.new()
 var canopy_material := StandardMaterial3D.new()
 var field_material := StandardMaterial3D.new()
@@ -48,9 +49,10 @@ func build(map: Dictionary) -> void:
 	sunlight.light_energy = 0.83
 	sunlight.shadow_enabled = RenderingServer.get_current_rendering_method() == "forward_plus"
 	add_child(sunlight)
-	terrain_material.vertex_color_use_as_albedo = true
-	terrain_material.roughness = 1.0
-	terrain_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	terrain_material.shader = preload("res://assets/packs/river_15/alluvium.gdshader")
+	terrain_material.set_shader_parameter("meadow",preload("res://assets/packs/river_15/aerial_grass_rock.jpg"))
+	terrain_material.set_shader_parameter("forest",preload("res://assets/packs/river_15/forrest_ground_01.jpg"))
+	terrain_material.set_shader_parameter("bank",preload("res://assets/packs/river_15/brown_mud_leaves_01.jpg"))
 	_mesh_node(self, _terrain_mesh(), terrain_material)
 	water_material.shader = load(Assets + "water.gdshader")
 	water_material.set_shader_parameter("richness", 1.0 if sunlight.shadow_enabled else 0.58)
@@ -114,6 +116,14 @@ func _terrain_mesh() -> ArrayMesh:
 			tint = tint.lerp(Color(palette.ridge), smoothstep(3.4, 10.8, y) * (0.85 - normal.y * 0.3))
 			var near_bank := 1.0 - smoothstep(river_half(z), river_half(z) + 4.0, absf(x - river_at(z)))
 			tint = tint.lerp(Color(palette.riparian), near_bank * 0.76)
+			# Soft ecological boundaries around the six illustrative anchors.
+			var point := Vector3(x,y,z)
+			var loess := 1.0-smoothstep(6.0,26.0,point.distance_to(anchors["102"]))
+			var marsh := 1.0-smoothstep(5.0,22.0,point.distance_to(anchors["103"]))
+			var alpine := 1.0-smoothstep(4.0,27.0,point.distance_to(anchors["106"]))
+			tint=tint.lerp(Color("#c19560"),loess*0.61)
+			tint=tint.lerp(Color("#527c68"),marsh*0.66)
+			tint=tint.lerp(Color("#879460"),alpine*0.64)
 			colors.append(tint)
 	for iy: int in range(H - 1):
 		for ix: int in range(W - 1):
@@ -200,9 +210,9 @@ func _create_district(id: String) -> void:
 
 func _make_woodland(parent: Node3D, origin: Vector3, id: int) -> MultiMesh:
 	var crown := CylinderMesh.new()
-	crown.top_radius = 0.05
+	crown.top_radius = 0.07 if id==104 else 0.35
 	crown.bottom_radius = 0.72
-	crown.height = 1.44
+	crown.height = 1.81 if id==104 else 1.38
 	crown.radial_segments = 6
 	crown.rings = 1
 	var multi := MultiMesh.new()
@@ -225,7 +235,7 @@ func _make_woodland(parent: Node3D, origin: Vector3, id: int) -> MultiMesh:
 		var pose := Transform3D(Basis.from_scale(Vector3(factor, factor * 0.97, factor)),
 			Vector3(x, y + factor * 0.77, z))
 		multi.set_instance_transform(index, pose)
-		multi.set_instance_color(index, Color.WHITE.darkened(visual.randf() * 0.34))
+		multi.set_instance_color(index, Color("#dee6bc").lerp(Color("#799573"),visual.randf()))
 	var rendered := MultiMeshInstance3D.new()
 	rendered.multimesh = multi
 	rendered.material_override = canopy_material
@@ -242,9 +252,9 @@ func _house(parent: Node3D, position: Vector2, origin: Vector3, rotation: float,
 	var corner := _mesh_node(house, walls, _mat(Color(config.proxy_materials.earth_wall)))
 	corner.position.y = 0.27
 	var cover := PrismMesh.new()
-	cover.size = Vector3(1.12, 0.49, 0.98)
+	cover.size = Vector3(1.24, 0.62, 1.12)
 	var roof := _mesh_node(house, cover, _mat(roof_color))
-	roof.position.y = 0.68
+	roof.position.y = 0.76
 	var door := BoxMesh.new()
 	door.size = Vector3(0.23, 0.38, 0.030)
 	var trim := _mesh_node(house, door, _mat(Color(config.proxy_materials.wood)))
@@ -254,7 +264,7 @@ func _house(parent: Node3D, position: Vector2, origin: Vector3, rotation: float,
 func apply(snapshot: Dictionary, mode: int, chosen: String) -> void:
 	var committed: Variant = snapshot.last_completed_quarter
 	target_season = int(committed) % 4 if committed != null else int(snapshot.season_next)
-	target_color = [Color("#eff3d6"),Color("#f0f2d1"),Color("#f2d7a2"),Color("#c8d4d4")][target_season]
+	target_color = [Color("#eff3d6"),Color("#f0f2d1"),Color("#f6e7c3"),Color("#c8d4d4")][target_season]
 	var total_climate := 0.0
 	for site: Dictionary in snapshot.settlements:
 		var id: String = site.id
@@ -302,7 +312,8 @@ func apply(snapshot: Dictionary, mode: int, chosen: String) -> void:
 func transition(delta: float) -> void:
 	var amount := Geometry.blend_fraction(delta, 0.42) if motion else 1.0
 	var palette: Dictionary = config.palette
-	terrain_material.albedo_color = terrain_material.albedo_color.lerp(target_color, amount)
+	ground_tint = ground_tint.lerp(target_color, amount)
+	terrain_material.set_shader_parameter("season",ground_tint)
 	canopy_material.albedo_color = canopy_material.albedo_color.lerp(Color(palette.canopy[target_season]), amount)
 	field_material.albedo_color = field_material.albedo_color.lerp(Color(palette.fields[target_season]), amount)
 	var old: Variant = water_material.get_shader_parameter("water_tint")

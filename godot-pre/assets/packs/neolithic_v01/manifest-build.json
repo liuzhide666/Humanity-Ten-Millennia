@@ -4,7 +4,7 @@
     {
       "id": "neolithic.v01.HTMValleySans",
       "file": "assets/packs/neolithic_v01/fonts/HTMValleySans.otf",
-      "sha256": "4d2c65d26af101698036dfd05983753f7fdc565a976c81f183a8f76d0d9182e6",
+      "sha256": "eb9687abfef0f72545f7e1b4788b9bd5f07d436ba52bbe0e4e60ee85be344143",
       "author": "Noto CJK authors",
       "source": "https://github.com/notofonts/noto-cjk",
       "license": "OFL-1.1",
@@ -14,7 +14,7 @@
     {
       "id": "neolithic.v01.HTMValleySerif",
       "file": "assets/packs/neolithic_v01/fonts/HTMValleySerif.otf",
-      "sha256": "322dec2df1a1d2faa996a360546c89e7b142a45d4d2945e984ae1d1311e46727",
+      "sha256": "0344f64e6044f5108d6bbb67046e6ff633877f071647f4dd01a31e84aa6036e6",
       "author": "Noto CJK authors",
       "source": "https://github.com/notofonts/noto-cjk",
       "license": "OFL-1.1",
@@ -454,7 +454,7 @@
     {
       "id": "neolithic.v01.water",
       "file": "assets/packs/neolithic_v01/water.gdshader",
-      "sha256": "4849272e6df0902fa995296e701bd7ba1589b1454962373027f6353b563d6934",
+      "sha256": "c3ca7ebc84e4e95557641c429b3dada7596a185e03ded0b83145c5d48b5dc058",
       "author": "HTM execution",
       "source": "Original project asset",
       "license": "HTM project original",

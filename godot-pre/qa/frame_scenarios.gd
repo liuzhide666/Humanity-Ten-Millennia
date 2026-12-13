@@ -29,7 +29,7 @@ func run() -> void:
 		quit(2)
 		return
 	demo._switch_motion()
-	for section in ["stationary","camera","quarter","fast","mode","panels"]:
+	for section in ["stationary","camera","quarter","fast","mode","panels","save"]:
 		while demo.model.requested_through != demo.model.quarters.size():
 			if Time.get_ticks_msec() > deadline:
 				quit(3)
@@ -39,6 +39,7 @@ func run() -> void:
 		frame_ms.clear()
 		last = 0
 		var draws := []
+		var process_us := []
 		var input_us := []
 		RenderingServer.frame_post_draw.connect(record_draw)
 		for i: int in range(33):
@@ -55,14 +56,21 @@ func run() -> void:
 						demo.model.advance(1000)
 				"mode":
 					demo.map_view.mode_buttons[i%5].pressed.emit()
+				"save":
+					if i%8 == 0 and not demo.drawer.busy:
+						if demo.drawer.visible:
+							demo.drawer.dismiss()
+						else:
+							demo.drawer.display_slots()
 				"panels":
 					demo._select(str(101+(i%6)))
 					demo._history()
 			input_us.append(Time.get_ticks_usec()-start)
 			await RenderingServer.frame_post_draw
+			process_us.append(Performance.get_monitor(Performance.TIME_PROCESS)*1e6)
 			draws.append(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
 		RenderingServer.frame_post_draw.disconnect(record_draw)
-		samples[section] = {"intervals":frame_ms.duplicate(),"draws":draws,"handler_us":input_us,
+		samples[section] = {"intervals":frame_ms.duplicate(),"draws":draws,"process_us":process_us,"handler_us":input_us,
 			"start":begin,"end":demo.model.version,"received":demo.model.quarters.size()}
 	if demo.model.requested_through<2000:
 		demo.model.advance(2000-demo.model.version)
