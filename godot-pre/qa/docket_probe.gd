@@ -79,8 +79,13 @@ func run():
 	press(d,"确认分域授权")
 	press(lab,"推进 4 季")
 	check(lab.state.paused and lab.resume_button.visible,"gate request confirmed, no extra tick")
+	var held_quarter:int=lab.state.quarter
+	var held_science:String=lab.state.science_hash
 	press(d,"人工接管")
 	check(not lab.state.paused and lab.state.polities[0].mandates.is_empty(),"revocation and recovery")
+	check(lab.state.quarter==held_quarter and lab.state.science_hash==held_science and lab.state.receipts[-1].status=="TakeoverApplied","docket uses the same current-quarter takeover")
+	press(lab,"推进 1 季")
+	check(lab.state.quarter==held_quarter+1,"a separate time decision resumes play")
 	var digest=lab.state.hash
 	lab.run_trial(lab.request.duplicate(true))
 	check(lab.state.hash==digest and game.model.version==before,"fresh repeat and main world unchanged")

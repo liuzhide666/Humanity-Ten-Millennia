@@ -2,6 +2,7 @@ extends RefCounted
 ## Immutable player-request notes, not SAVE V2. No snapshot, path or native state is imported.
 ## Restore means reproducing the run from scratch and matching the result hash in the caller.
 const ROOT:="user://isolated-council-v5"
+const Cases:=preload("res://view/river_cases.gd")
 const LIMIT:=196608
 const PROTOCOL:="HTM-PROTO-REPLAY-V5-ISOLATED"
 
@@ -19,13 +20,19 @@ static func scalar(value:Variant,lo:int,hi:int)->bool:
 	return typeof(value) in [TYPE_FLOAT,TYPE_INT] and value>=lo and value<=hi and int(value)==value
 
 static func normalize(raw:Variant)->Dictionary:
-	if not raw is Dictionary or raw.get("scenario") not in ["agriculture","autonomy"]:return {}
-	if not scalar(raw.get("player"),1,6) or not scalar(raw.get("turns"),0,200) or not scalar(raw.get("seed"),0,4294967295):return {}
-	if not raw.get("commands") is Array or raw.commands.size()>200:return {}
+	if not raw is Dictionary or not raw.get("scenario") is String:return {}
+	var study:=Cases.case_for(raw.scenario)
+	if study.is_empty():return {}
+	if not scalar(raw.get("player"),1,6) or not scalar(raw.get("turns"),study.start,study.end) or not scalar(raw.get("seed"),0,4294967295):return {}
+	if study.has("seed") and (raw.seed!=study.seed or raw.player!=study.player):return {}
+	if not raw.get("commands") is Array or raw.commands.size()>512:return {}
 	var commands:=[]
 	for item in raw.commands:
 		if not item is Dictionary or not item.get("action") is String or item.action.length()>40 or not item.action.is_valid_ascii_identifier(): return {}
-		if not scalar(item.get("q"),1,int(raw.turns)) or not scalar(item.get("submitted_q"),0,int(item.q)-1):return {}
+		if not scalar(item.get("q"),1,int(raw.turns)):return {}
+		if item.action=="takeover_now":
+			if not scalar(item.get("submitted_q"),int(item.q),int(item.q)) or item.get("value")!=1:return {}
+		elif not scalar(item.get("submitted_q"),study.start,int(item.q)-1):return {}
 		if not scalar(item.get("command_id"),1,9007199254740991) or not scalar(item.get("value"),-10000,10000):return {}
 		var v:={"action":item.action,"command_id":int(item.command_id),"q":int(item.q),"submitted_q":int(item.submitted_q),"value":int(item.value)}
 		for k in ["destination","threshold_bps","situation_id"]:
@@ -92,7 +99,7 @@ static func populate(list:OptionButton,focus_key:String)->void:
 		for data in entries:
 			var i:=list.item_count
 			var req:Dictionary=data.trial
-			list.add_item("%s · S%d · %d 季 · %s"%["农业" if req.scenario=="agriculture" else "自治",req.player,req.turns,data.expected.left(6)])
+			list.add_item("%s · S%d · %d 季 · %s"%[Cases.case_for(req.scenario).label,req.player,req.turns,data.expected.left(6)])
 			list.set_item_metadata(i,data.key)
 			list.set_item_tooltip(i,"从原始命令重演。种子 %d；结果 %s"%[req.seed,data.expected])
 			if data.key==focus_key:list.select(i)

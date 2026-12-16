@@ -1,4 +1,5 @@
 extends VBoxContainer
+signal manual_takeover
 ## Complete M1 planning controls. A decision is sent to the single Rust authority; this view
 ## never predicts a completion, settlement, trade or diplomatic agreement.
 signal submit(action: String,value: int,extras: Dictionary)
@@ -205,8 +206,7 @@ func _captions(home:Dictionary,r:HBoxContainer)->void:
 			break
 
 func _takeover()->void:
-	if latest.paused: send("resume",1)
-	else: send("automation",0)
+	manual_takeover.emit()
 
 func _mandate()->void:
 	var extras:Dictionary={"threshold_bps":roundi(threshold.value*100)}

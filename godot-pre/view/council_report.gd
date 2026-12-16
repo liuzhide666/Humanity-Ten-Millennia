@@ -7,6 +7,7 @@ const ANSWERS := {
 	"TradeCorridorContestation":["核查通路","提出仓储投资","提高通行优先"]
 }
 const TERMS := {
+	"reserve_mandate":"储备授权","takeover_now":"人工接管","TakeoverApplied":"接管已确认（未推进季）","MissingControlIdentity":"缺少接管操作编号",
 	"StudyMethods":"研究工艺","TARGET_ALREADY_HELD":"已达目标，不重复花费","ELIGIBLE":"合法可选","OUTRANKED":"其他候选效用更高",
 	"UNKNOWN_FLOW_NO_OP":"账目不足，本季不行动","UNKNOWN_GRAIN_FLOWS":"未知：缺少完整的粮食观测",
 	"UNKNOWN_MEMBERS":"未知：聚落观测不完整","OBSERVED_SPREAD_WITH_CONGESTION":"核对市价差与拥挤",
@@ -146,6 +147,15 @@ static func report(state: Dictionary, focus_id: int, section: int) -> String:
 				rows.append("执政邦 S%d · 本季实际劳作 / 目标份额（非所选邻邦）" % state.player)
 				for i in 6: rows.append("%s   %.2f 人当量  /  %.1f%%" % [LABOR[i],l.workers[i],100.0*l.labor_target[i]])
 		6:
+			if state.outcome.has("case") and focus_id==int(state.player):
+				var study:Dictionary=state.outcome.case
+				var origin:Dictionary=state.history[int(study.onset_q)-1].ledger
+				rows.append("实测复盘 · 第 %d 季高地草原的连续缺粮，来自原始科学轨迹。未生成额外旱情。"%int(study.onset_q))
+				rows.append("季末库存 %s / 本季实耗 %s / 下一季理论口粮 %s。实耗不是未来需求。"%[tons(origin.closing_g),tons(origin.consumption_g),tons(origin.theoretical_next_demand_g)])
+				rows.append("首轮峰值 %.1f%% · %s · %s"%[study.peak_bps/100.0,
+					"未到高潮" if study.climax_q==null else "第 %d 季进入高潮"%study.climax_q,
+					"尚无终局回执" if study.first_resolved_q==null else "第 %d 季结束：%s"%[study.first_resolved_q,term(study.reason)]])
+				rows.append("比较另一种应对时重开同一案例。三类应对只改变情境进度，不改地里收成或真实粮食。首轮解除也不代表日后安全。")
 			rows.append("连续观测才累积，未知不代表安全。只可回应执政邦；三种议案在触发持续时分别修正 0、−6、+4 个百分点，不实际调粮、迁人或更改制度。")
 			for item in p.situations:
 				rows.append("%s   %s   %.1f%%   /   连续 %d 季、冷却余 %d 季   /   %s" % [term(item.kind),term(item.phase),item.progress_bps/100.0,item.consecutive_trigger_quarters,maxi(0,int(item.cooldown_until_quarter-state.quarter)),term(item.last_status_note)])

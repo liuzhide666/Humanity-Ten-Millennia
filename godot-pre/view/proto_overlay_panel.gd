@@ -7,6 +7,7 @@ const Docket := preload("res://view/civic_docket.gd")
 var docket := Docket.new()
 const Board := preload("res://view/council_map.gd")
 const Brief := preload("res://view/council_report.gd")
+const Cases := preload("res://view/river_cases.gd")
 const SITES := ["河湾","黄土台地","沼泽边缘","山麓","冲积扇","高地草原"]
 const GOLD := Color("f2ce89")
 const TEAL := Color("8ed7cc")
@@ -77,8 +78,8 @@ func _ready() -> void:
 	header.add_child(banner)
 	button(header, "返回  ·  Esc", dismissed.emit)
 	var setup := row(page)
-	scenario.add_item("河谷农业发展")
-	scenario.add_item("地方自治试验")
+	for item in Cases.CASES: scenario.add_item(item.label)
+	scenario.item_selected.connect(func(_i): update_case_settings())
 	for i in range(1, 7):
 		player.add_item("执政 · "+SITES[i-1])
 		destination.add_item("S%d  %s" % [i,SITES[i-1]])
@@ -156,8 +157,8 @@ func _ready() -> void:
 	for level in ["手动","辅助","委托"]:
 		automation.add_item(level)
 	mandate.add_child(automation)
-	button(mandate, "切换授权", func(): act("automation", automation.selected),"辅助只给建议。委托仅允许执政邦自动提储备命令，触及护栏后暂停。")
-	button(mandate, "人工接管", takeover, "撤销委托。若处于安全暂停，接管并继续一季。")
+	button(mandate, "切换授权", func(): act("reserve_mandate", automation.selected),"仅调整本邦储备授权，不改通路、治理或生产。触及护栏时停止代理并暂停推进。")
+	button(mandate, "人工接管", takeover, "立即撤销全部委托。时间不推进；检查回执后再选择推进。")
 	floor_input.max_value = 100
 	floor_input.step = 0.01
 	floor_input.suffix = "%"
@@ -174,13 +175,14 @@ func _ready() -> void:
 	var time := row(controls)
 	for n in [1, 4, 12]:
 		button(time, "推进 %d 季" % n, advance.bind(n))
-	resume_button = button(time, "解除暂停并推进", act.bind("resume", 1))
+	resume_button = button(time, "人工接管", takeover, "撤销全部委托，不消耗季度。")
 	var guide := Label.new()
-	guide.text = "每项决策推进 1 季，仅作用于执政邦。"
+	guide.text = "议案推进 1 季，仅作用于执政邦。人工接管不推进。"
 	time.add_child(guide)
 	main.add_child(docket)
 	main.move_child(docket,controls.get_index())
 	docket.section_changed.connect(_section)
+	docket.manual_takeover.connect(takeover)
 	docket.submit.connect(func(a,v,extra): act(a,v,1,extra))
 	var reports := row(main)
 	for section in ["命令回执","逐季历史","粮食预测","资源总账","邻邦研判","制度与劳作","历史情境","权限与依据","施政议事"]:
@@ -215,26 +217,39 @@ func enter() -> void:
 	if state.is_empty():
 		restart()
 
+func update_case_settings() -> void:
+	var chosen:Dictionary=Cases.CASES[scenario.selected]
+	player.disabled=chosen.has("player")
+	seed.editable=not chosen.has("seed")
+	if player.disabled:player.select(int(chosen.player)-1)
+	if not seed.editable:seed.value=int(chosen.seed)
+
 func restart() -> void:
 	seed.apply()
-	run_trial({"scenario": ["agriculture", "autonomy"][scenario.selected],
-		"player": player.selected + 1, "seed": int(seed.value), "turns": 0, "commands": []})
+	update_case_settings()
+	var chosen:Dictionary=Cases.CASES[scenario.selected]
+	run_trial({"scenario":chosen.id,"player":player.selected+1,
+		"seed":int(seed.value),"turns":chosen.start,"commands":[]})
 
 func advance(count: int) -> void:
 	act("", 0, count)
 
 func takeover() -> void:
-	if state.get("paused",false):
-		act("resume",1)
-	else:
-		act("automation",0)
+	if state.is_empty() or state.quarter<=0:return
+	var trial:=request.duplicate(true)
+	var q:=int(state.quarter)
+	trial.turns=q
+	trial.commands.append({"command_id":q*1000000+int(state.player)*10000+next_id,
+		"submitted_q":q,"q":q,"action":"takeover_now","value":1})
+	log_mode.select(0)
+	run_trial(trial)
 
 func update_approach() -> void:
 	if situation.disabled or state.is_empty():return
 	for item in state.polities[int(state.player)-1].situations:
 		if item.id==situation.get_selected_id():
 			for i in 3: approach.set_item_text(i,Brief.ANSWERS[item.kind][i])
-			approach.select(0)
+			approach.select(clampi(int(item.selected_approach)-1,0,2))
 			break
 
 func react() -> void:
@@ -242,13 +257,13 @@ func react() -> void:
 		act("respond",approach.selected+1)
 
 func act(action: String, value: int, count := 1, extra:Dictionary = {}) -> void:
-	if state.is_empty() or state.quarter >= 200:
+	if state.is_empty() or state.quarter >= int(state.outcome.end_q):
 		return
-	if state.paused and action != "resume":
+	if state.paused:
 		status.text = "护栏已暂停，请先人工接管。"
 		return
 	var trial := request.duplicate(true)
-	trial.turns = mini(200, int(state.quarter) + count)
+	trial.turns = mini(int(state.outcome.end_q), int(state.quarter) + count)
 	if action != "":
 		var command := {"command_id":trial.turns*1000000+int(state.player)*10000+next_id, "submitted_q":int(state.quarter), "q":trial.turns, "action":action, "value":value}
 		if action=="respond" and situation.selected >= 0:
@@ -258,8 +273,6 @@ func act(action: String, value: int, count := 1, extra:Dictionary = {}) -> void:
 				command[key]=extra[key]
 		trial.commands.append(command)
 		log_mode.select(0)
-	else:
-		log_mode.select(1)
 	run_trial(trial)
 
 func record_run()->void:
@@ -304,13 +317,18 @@ func run_trial(trial: Dictionary,expected: String="") -> void:
 		status.text = "未更新 · " + (str(reply.error) if reply is Dictionary and reply.has("error") else "请检查独立模拟程序 " + exe + " 与 V5 协议")
 		controls.visible = not state.is_empty()
 		return
+	var setup:=Cases.case_for(trial.scenario)
+	var fresh:bool=state.is_empty() or (int(setup.start)==int(trial.turns) and trial.commands.is_empty()) or not expected.is_empty()
+	var selected_issue:=situation.get_selected_id() if not fresh and not situation.disabled else -1
+	var was_paused:bool=state.get("paused",false)
 	if not expected.is_empty():
 		if reply.get("hash")!=expected:
 			status.text="复演摘要不符，未替换原局。"
 			return
-		scenario.select(1 if trial.scenario=="autonomy" else 0)
+		scenario.select(Cases.index(trial.scenario))
 		player.select(int(trial.player)-1)
 		seed.value=trial.seed
+		update_case_settings()
 	request = trial
 	state = reply
 	next_id = 1
@@ -318,16 +336,27 @@ func run_trial(trial: Dictionary,expected: String="") -> void:
 		next_id = maxi(next_id, int(cmd.get("command_id",cmd.get("id",0)))%10000+1)
 	var id := int(state.player)
 	var home: Dictionary = state.polities[id-1]
-	title.text = "%s   /   %s执政   ·   第 %d / 200 季" % ["河谷农业发展" if state.scenario == "agriculture" else "地方自治试验", SITES[id-1],state.quarter]
-	var chapter: Dictionary=state.outcome.chapter
-	var awarded := "达成于第 %d 季" % state.outcome.first_completed_q if state.outcome.status=="Completed" else ("期限届满，未达成" if state.quarter>=200 else "进行中")
-	notice.text = "本邦议程   %.0f%%   ·   %s    /    %s" % [home.progress/100.0,home.agenda,awarded]
-	if state.outcome.status=="Completed":
-		notice.text += "  /  " + ("进阶达成 · 第 %d 季"%chapter.completed_q if chapter.completed_q!=null else "进阶 %d / 4 · 详见施政议事"%chapter.streak_q)
-	progress.value = home.progress/100.0
+	var horizon:=int(state.outcome.end_q)
+	title.text = "%s   /   %s执政   ·   第 %d / %d 季" % [setup.label,SITES[id-1],state.quarter,horizon]
+	if state.outcome.has("case"):
+		var study:Dictionary=state.outcome.case
+		var issue:Dictionary=home.situations[0]
+		var ended:Variant=study.first_resolved_q
+		notice.text=("第 %d 季险情 · 已于第 %d 季结束 / 见历史情境"%[int(study.onset_q),int(ended)]) if ended!=null else (
+			"第 %d 季险情 · %s %.1f%% / 查历史情境，再选择应对"%[int(study.onset_q),Brief.term(issue.phase),issue.progress_bps/100.0])
+		progress.tooltip_text="选定粮仓险情的研究压力，不是存粮变化。"
+		progress.value=issue.progress_bps/100.0 if ended==null else 0.0
+	else:
+		var chapter:Dictionary=state.outcome.chapter
+		var awarded:="达成于第 %d 季" % state.outcome.first_completed_q if state.outcome.status=="Completed" else ("期限届满，未达成" if state.quarter>=horizon else "进行中")
+		notice.text = "本邦议程   %.0f%%   ·   %s    /    %s" % [home.progress/100.0,home.agenda,awarded]
+		if state.outcome.status=="Completed":
+			notice.text += "  /  " + ("进阶达成 · 第 %d 季"%chapter.completed_q if chapter.completed_q!=null else "进阶 %d / 4 · 详见施政议事"%chapter.streak_q)
+		progress.value = home.progress/100.0
+		progress.tooltip_text="仅为影子议程分。每个合格季度增加 5 个百分点，未满足时退 1 个百分点。"
 	status.text = "治理点 %d/%d，每季恢复 1 点   ·   粮储%s   ·   覆盖护栏 %.1f%%   /   种子 %d   /   回放 %s" % [home.effort, state.parameters.effort.cap,Brief.term(home.automation),home.guardrail_bps/100.0,request.seed,str(state.hash).left(14)]
 	status.tooltip_text = "原型回放 " + str(state.hash) + "\n科学快照 " + str(state.get("science_hash","未知"))
-	controls.visible = state.quarter < 200
+	controls.visible = state.quarter < horizon
 	resume_button.visible = state.paused
 	situation.clear()
 	for item in home.situations:
@@ -338,6 +367,8 @@ func run_trial(trial: Dictionary,expected: String="") -> void:
 		situation.add_item("本邦暂无可回应情境")
 	situation.disabled = respond_button.disabled
 	approach.disabled = respond_button.disabled
+	var issue_index:=situation.get_item_index(selected_issue) if selected_issue>=0 else -1
+	if issue_index>=0: situation.select(issue_index)
 	update_approach()
 	if home.automation in ["Manual","Assisted","Delegated"]:
 		automation.select(["Manual","Assisted","Delegated"].find(home.automation))
@@ -346,7 +377,7 @@ func run_trial(trial: Dictionary,expected: String="") -> void:
 	if state.paused:
 		status.text = "引擎已确认安全暂停 · 请查阅记录后人工接管。不会自动续季。"
 		alerts.append({"severity_rank":3,"title":"已暂停推进"})
-		guardrail.emit()
+		if not was_paused and expected.is_empty(): guardrail.emit()
 	for p in state.polities:
 		var label := "S%d  %s%s" % [p.id,SITES[int(p.id)-1]," ★" if p.id==id else ""]
 		entries.append({"id":int(p.id),"name":label,"population":int(p.population),"grain_label":"%.1f 吨" % (p.grain_g/1e6)})
@@ -354,13 +385,15 @@ func run_trial(trial: Dictionary,expected: String="") -> void:
 			if item.phase in ["Escalating","Climax"]:
 				alerts.append({"severity_rank":2 if p.id==id else 1,"title":label+" · "+Brief.term(item.kind)+" "+Brief.term(item.phase)})
 	outliner.update_outliner(alerts,entries)
-	if state.quarter==0 or not expected.is_empty():
+	if state.quarter==setup.start or not expected.is_empty():
 		destination.select(id%6)
 		reserve.value = home.reserve_bps/100.0
 		floor_input.value = home.guardrail_bps/100.0
 	docket.set_result(state)
-	docket.actions.visible=state.quarter<200 and docket.selected!=0
-	focus_polity(str(id))
+	docket.actions.visible=state.quarter<horizon and docket.selected!=0
+	if fresh:
+		log_mode.select(6 if state.outcome.has("case") else 0)
+	focus_polity(str(id if fresh else focus_id))
 
 func focus_polity(key: String) -> void:
 	if state.is_empty() or int(key) not in range(1,7):

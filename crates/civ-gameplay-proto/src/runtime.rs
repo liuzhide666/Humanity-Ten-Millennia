@@ -3,6 +3,9 @@
 use crate::briefing;
 use crate::council::{Council, Measure};
 use crate::grants::{Advice, Grants};
+#[path = "granary_case.rs"]
+mod granary_case;
+use granary_case::GranaryCase;
 #[path = "orderbook.rs"]
 mod orderbook;
 use crate::{
@@ -88,6 +91,7 @@ struct Game {
     sit: SituationEngine,
     player: PolityId,
     autonomy: bool,
+    case: Option<GranaryCase>,
     tier: AutomationTier,
     paused: bool,
     guardrail: i64,
@@ -182,6 +186,7 @@ impl Game {
             sit,
             player,
             autonomy,
+            case: (input.scenario == granary_case::NAME).then(GranaryCase::default),
             tier: AutomationTier::Manual,
             paused: false,
             guardrail: 10000,
@@ -279,8 +284,9 @@ impl Game {
                 }),
                 approach_id: u32::try_from(v).unwrap_or_default(),
             },
-            "automation" => DecisionPayload::ConfigureAutomation {
-                scope: if v == 0 {
+            "automation" | "reserve_mandate" => DecisionPayload::ConfigureAutomation {
+                // Archived "automation: 0" retains its whole-polity meaning.
+                scope: if v == 0 && order.action == "automation" {
                     DecisionTarget::Polity(self.player)
                 } else {
                     DecisionTarget::Settlement(from)
@@ -409,6 +415,22 @@ impl Game {
         p.effort -= charge;
         Ok(())
     }
+    // A local, authenticated session control, not a simulation/ledger order.
+    fn revoke_delegation(&mut self) {
+        self.paused = false;
+        self.last_alert.clear();
+        self.tier = AutomationTier::Manual;
+        self.auto = AutomationManager::default();
+        self.grants = Grants::default();
+        self.bus.set_delegation(ActorId(10), vec![]);
+        self.bus.bind_session(ActorSession {
+            actor_id: ActorId(10),
+            kind: ActorKind::Automation,
+            bound_polity: self.player,
+            automation_enabled: false,
+        });
+    }
+
     fn step(
         &mut self,
         v: &FrozenWorldView,
@@ -617,6 +639,14 @@ impl Game {
                 civic_events.push("ChapterCompleted".into());
             }
         }
+        if let Some(case) = &mut self.case {
+            let situation = self
+                .sit
+                .situations
+                .get(&(me, SituationKind::ProlongedDroughtGranaryCrisis))
+                .ok_or("missing granary situation evidence")?;
+            case.observe(q, situation, &events, &v.science_snapshot_hash)?;
+        }
         let s = &v.settlements[&site(me)];
         let mut notes = events
             .iter()
@@ -682,7 +712,7 @@ impl Game {
                 .collect::<Vec<_>>();
             rows.push(json!({"id":id,"council":policy.council,"route_priority_bps":policy.route_priority_bps,"mandates":if *id==self.player{self.grants.list()}else{vec![]},"decisions":decisions,"effort":policy.effort,"administration":policy.administration,"profile":p.profile,"legitimacy_bps":p.legitimacy_bps,
                 "guardrail_bps":if *id==self.player{Some(self.guardrail)}else{None},
-                "neighbors":neighbors,"ai_detail":self.recent_ai.get(id),"situations":situations,"members":p.members,"population":s.population,"grain_g":s.grain_stock_g,"control_bps":p.mean_control_bps(),"reserve_bps":p.shadow_reserve_target_bps[&p.capital],"strategy":self.ai.get(id).map_or("玩家".to_string(),|a|format!("{:?}",a.current_stance)),"links":policy.links,"agenda":if self.autonomy{"自治 ≥500bp · 联系意向 ≥1 · 储备 ≤30%"}else{"储备 ≥35% · 存粮 >0 · 自治 ≤1000bp"},"progress":policy.progress,"situation":situation,"automation":if *id==self.player{self.tier}else{AutomationTier::Manual},"proposal":policy.proposal,"forecast_g":fc.h4.projected_grain_g,"forecast":fc,"distances":distances,"institutions_bps":s.institutions_bps,"market_net_g":s.last_market_net_g}));
+                "neighbors":neighbors,"ai_detail":self.recent_ai.get(id),"situations":situations,"members":p.members,"population":s.population,"grain_g":s.grain_stock_g,"control_bps":p.mean_control_bps(),"reserve_bps":p.shadow_reserve_target_bps[&p.capital],"strategy":self.ai.get(id).map_or("玩家".to_string(),|a|format!("{:?}",a.current_stance)),"links":policy.links,"agenda":if self.case.is_some(){"基于第306季实际账项，回应本邦粮仓险情"}else if self.autonomy{"自治 ≥500bp · 联系意向 ≥1 · 储备 ≤30%"}else{"储备 ≥35% · 存粮 >0 · 自治 ≤1000bp"},"progress":policy.progress,"situation":situation,"automation":if *id==self.player{self.tier}else{AutomationTier::Manual},"proposal":policy.proposal,"forecast_g":fc.h4.projected_grain_g,"forecast":fc,"distances":distances,"institutions_bps":s.institutions_bps,"market_net_g":s.last_market_net_g}));
         }
         Ok(rows)
     }
@@ -691,10 +721,23 @@ pub fn run(input: &Input) -> Result<Value, String> {
     if !(1..=6).contains(&input.player)
         || input.turns > 2000
         || input.commands.len() > 8192
-        || !matches!(input.scenario.as_str(), "autonomy" | "agriculture")
+        || !matches!(
+            input.scenario.as_str(),
+            "autonomy" | "agriculture" | granary_case::NAME
+        )
         || input.commands.iter().any(|c| c.q == 0 || c.q > 2000)
     {
         return Err("invalid scenario, player or horizon".into());
+    }
+    if input.scenario == granary_case::NAME
+        && (input.seed != granary_case::SEED
+            || input.player != granary_case::PLAYER
+            || !(granary_case::OPEN..=granary_case::END).contains(&input.turns)
+            || input.commands.iter().any(|c| {
+                c.q > granary_case::END || c.submitted_q.is_none_or(|s| s < granary_case::OPEN)
+            }))
+    {
+        return Err("granary case requires its fixed observed opening, seed and polity".into());
     }
     let mut g = Game::new(input)?;
     let mut source = RecordedWorld::new(1, input.seed)?;
@@ -723,16 +766,27 @@ pub fn run(input: &Input) -> Result<Value, String> {
         let previous = v;
         v = view(&source)?;
         g.step(&v, &book.due(q), &previous, source.world())?;
-        book.admit(q, &mut g.receipts);
+        if book.admit(q, &mut g.receipts) {
+            g.revoke_delegation();
+        }
     }
     book.pending(&mut g.receipts);
     let rows = g.present(&v)?;
     let policy = &g.policies[&g.player];
-    let outcome = json!({"status":if policy.completed.is_some(){"Completed"}else if v.quarter>=200{"HorizonReached"}else{"InProgress"},
+    let mut outcome = json!({"status":if policy.completed.is_some(){"Completed"}else if v.quarter>=200{"HorizonReached"}else{"InProgress"},
         "chapter":policy.chapter,"first_completed_q":policy.completed,"current_progress_bps":policy.progress,"end_q":200,
         "scope":"SHADOW_AGENDA_ONLY"});
     let chart = briefing::display_history(&g.history, 120);
-    let parameters = briefing::parameters();
+    let mut parameters = briefing::parameters();
+    if let Some(case) = &g.case {
+        outcome = json!({"status":if case.first_resolved_q.is_some() {"Completed"}
+            else if v.quarter>=granary_case::END {"HorizonReached"} else {"InProgress"},
+            "case":case,"first_completed_q":case.first_resolved_q,"chapter":null,
+            "end_q":granary_case::END,"scope":"OBSERVED_FROZEN_FLOW_WITH_SHADOW_RESPONSE"});
+        parameters["prepared_case"] = json!({"scenario":granary_case::NAME,"source":"unmodified FrozenWorldView",
+            "seed":granary_case::SEED,"player":granary_case::PLAYER,"start_q":granary_case::OPEN,
+            "end_q":granary_case::END,"opening_science_sha256":granary_case::ENTRY_SHA});
+    }
     let parameters_sha = format!("{:x}", Sha256::digest(parameters.to_string().as_bytes()));
     let mut output = json!({"protocol":"HTM-PROTO-REPLAY-V5-ISOLATED","schedule":book.log,"parameters":parameters,"parameter_sha256":parameters_sha,"chart":chart,"outcome":outcome,"rng":crate::rng::PROTO_RNG_VERSION,"registry":civ_protocol::authority::REGISTRY_SHA256,"assumptions":"shadow objectives, last flow persistence, 200/1500 bp loss, grain-only need; no policy writes","input":input,"quarter":v.quarter,"player":input.player,"scenario":input.scenario,"paused":g.paused,"polities":rows,"history":g.history,"receipts":g.receipts,"science_hash":v.science_snapshot_hash,"trace":g.trace,"audit":g.bus.receipt_log()});
     output["hash"] = json!(format!(

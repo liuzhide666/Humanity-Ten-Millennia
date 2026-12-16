@@ -59,10 +59,11 @@ impl Orders {
         Ok(out)
     }
 
-    pub fn admit(&mut self, now: u64, receipts: &mut Vec<Value>) {
+    pub fn admit(&mut self, now: u64, receipts: &mut Vec<Value>) -> bool {
         let Some(submissions) = self.inbox.remove(&now) else {
-            return;
+            return false;
         };
+        let mut takeover = false;
         for (id, orders) in submissions {
             // A spoofed engine/legacy number must not invalidate a legitimate legacy row.
             let conflict = orders
@@ -72,6 +73,7 @@ impl Orders {
                 > 1;
             for order in orders {
                 let mut record = json!({"id":id,"q":order.q,"action":order.action,"submitted_q":now,"stage":"RuntimeSchedule"});
+                let control = order.action == "takeover_now";
                 let reason = if id == 0 {
                     Some("ZeroCommandId")
                 } else if order.command_id.is_some() && id >= LEGACY_START {
@@ -93,6 +95,20 @@ impl Orders {
                         continue;
                     }
                     Some("DuplicateIdPayloadMismatch")
+                } else if control {
+                    if order.command_id.is_none() || order.submitted_q.is_none() {
+                        Some("MissingControlIdentity")
+                    } else if order.q != now || now == 0 {
+                        Some("WrongQuarter")
+                    } else if order.value != 1
+                        || order.destination.is_some()
+                        || order.threshold_bps.is_some()
+                        || order.situation_id.is_some()
+                    {
+                        Some("ValueOutOfBounds")
+                    } else {
+                        None
+                    }
                 } else if order.q <= now {
                     Some("WrongQuarter")
                 } else {
@@ -102,6 +118,13 @@ impl Orders {
                     record["reason"] = json!(why);
                     record["status"] = json!("Rejected");
                     receipts.push(record.clone());
+                } else if control {
+                    record["stage"] = json!("RuntimeControl");
+                    record["status"] = json!("TakeoverApplied");
+                    record["reason"] = json!("ManualTakeover");
+                    self.identities.insert(id, Some(order));
+                    receipts.push(record.clone());
+                    takeover = true;
                 } else {
                     record["reason"] = json!("AwaitingEffectiveQuarter");
                     record["status"] = json!("Queued");
@@ -111,6 +134,7 @@ impl Orders {
                 self.log.push(record);
             }
         }
+        takeover
     }
     pub fn resume(&mut self, q: u64, paused: bool, receipts: &mut Vec<Value>) -> bool {
         let mut resumed = false;
