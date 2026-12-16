@@ -199,3 +199,15 @@ func export_journal() -> String:
 	if error != OK or DirAccess.rename_absolute(ProjectSettings.globalize_path(temp), ProjectSettings.globalize_path(target)) != OK:
 		return ""
 	return ProjectSettings.globalize_path(target)
+
+
+## Direct global accounting components only. No local attribution from aggregate data.
+func ledger_components(food: bool) -> Array:
+	var causes := []
+	if version > 0 and quarters.size() == version:
+		var ledger: Dictionary = quarters.back().ledgers
+		var fields := [["产出","produced_g",1],["消费","consumed_g",-1],["损耗","spoiled_g",-1]] if food else [["出生","births",1],["死亡","deaths",-1]]
+		for item in fields:
+			causes.append({"label":item[0],"delta":int(ledger[item[1]]) * item[2],"evidence_kind":"克" if food else "人"})
+		causes.sort_custom(func(a,b): return absi(a.delta)>absi(b.delta))
+	return causes

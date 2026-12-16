@@ -17,7 +17,9 @@ void fragment() {
     vec3 grass = texture(meadow, p * 0.028).rgb;
     vec3 leaf = texture(forest, p * 0.118).rgb;
     vec3 mud = texture(bank, p * 0.069).rgb;
-    float riparian = 1.0 - smoothstep(0.0, 1.75,land.y);
+    float channel = 8.5*sin(p.y*0.099+0.38)+0.12*p.y+1.5;
+    float width = 2.4+1.1*smoothstep(3.0,46.0,p.y)+0.4*sin(p.y*0.33+0.4);
+    float riparian = (1.0-smoothstep(1.0,4.8,abs(p.x-channel)-width))*(1.0-smoothstep(0.25,2.1,land.y));
     float steep = smoothstep(0.09,0.46,grade);
     float shadow = smoothstep(0.14,0.48,grass.g + leaf.g*0.15);
     vec3 surface=mix(grass, leaf, 0.24 + shadow*0.22);
@@ -31,6 +33,6 @@ void fragment() {
 	color = mix(color*vec3(0.83,0.94,1.05),grass*vec3(0.75,1.1,0.95),0.23);
 	color = mix(color,earth*vec3(0.91,0.84,0.72),riparian*0.44);
 	color = mix(color,stone*vec3(0.9,0.93,0.95),max(steep,smoothstep(3.0,10.0,land.y))*0.78);
-    ALBEDO = color * season.rgb;
-    ROUGHNESS=0.96;
+    ALBEDO = mix(color,color*vec3(0.55,0.65,0.68),riparian) * season.rgb;
+    ROUGHNESS=0.96-0.44*riparian;
 }

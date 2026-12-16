@@ -38,4 +38,4 @@ func check():
 	g.ask_exit()
 	assert(g.exit_dialog.visible)
 	print("RIVER_PLAY_PASS ", q," ",g.model.version)
-	quit(0)
+	g.drain_and_quit()

@@ -2,6 +2,7 @@ extends Node3D
 
 const Assets := "res://assets/packs/neolithic_v01/"
 const Geometry := preload("res://view/algorithms.gd")
+const ValleyProps := preload("res://view/valley_lod_props.gd")
 const COLORS := [Color("#a4bd8d"), Color("#d8a571"), Color("#d8c275"), Color("#83b6ac"), Color("#bca4c6")]
 const ARCHETYPE := [Color("#b6886e"), Color("#b4a156"), Color("#83a9b4"), Color("#90ac81"), Color("#ad9db6")]
 
@@ -24,6 +25,21 @@ var target_season := 0
 var target_color := Color.WHITE
 var target_water := Color("#507981")
 var last_dwellings := {}
+var valley_props: Node3D
+var occupied: Array[Vector3] = []
+var slots := {}
+var terraces: Array[Vector3] = []
+var wind_time := 0.0
+
+func _reserve(p: Vector2, radius: float) -> bool:
+	if absf(p.x-river_at(p.y)) < river_half(p.y)+2.0+1.5*radius:
+		return false
+	for disk in occupied:
+		if p.distance_squared_to(Vector2(disk.x,disk.y)) < pow(radius+disk.z,2):
+			return false
+	occupied.append(Vector3(p.x,p.y,radius))
+	return true
+
 
 func build(map: Dictionary) -> void:
 	config = JSON.parse_string(FileAccess.get_file_as_string(Assets + "terrain.json"))
@@ -34,6 +50,8 @@ func build(map: Dictionary) -> void:
 		sites[site.id] = site
 		var source := Vector2(float(site.position[0]), float(site.position[1]))
 		anchors[site.id] = Vector3(source.x, height(source.x, source.y), source.y)
+	for anchor: Vector3 in anchors.values():
+		terraces.append(anchor)
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("#2a3430")
@@ -72,8 +90,13 @@ func build(map: Dictionary) -> void:
 	for stripe: int in range(furrow_mesh.instance_count):
 		furrow_mesh.set_instance_transform(stripe, Transform3D(Basis.IDENTITY,
 			Vector3((stripe - 3) * 0.252, 0.077, 0)))
+	valley_props = ValleyProps.new()
+	add_child(valley_props)
+	valley_props.build_props(anchors, height, river_at, river_half, int(map.visual_seed), _reserve)
 	for id: String in sites:
 		_create_district(id)
+	for id: String in sites:
+		districts[id].trees = _make_woodland(districts[id].ring.get_parent(),anchors[id],int(id))
 	add_child(camera)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.far = 200
@@ -92,7 +115,14 @@ func height(x: float, z: float) -> float:
 	var flank := smoothstep(11.0, 48.0, absf(x + 0.1 * z))
 	var peak := pow(clampf((noise.get_noise_2d(x * 0.51 + 380.0, z * 0.48 - 200.0) + 0.50), 0.0, 1.2), 1.4)
 	var hills := flank * (1.8 + 13.8 * peak) * (0.85 + 0.35 * sin(z * 0.051 + 1.4))
-	return lerpf(-0.94, low + hills, bank)
+	var ridge := 1.0 - absf(noise.get_noise_2d(1.7*x+45,z*0.95-27))
+	var y := lerpf(-1.42,low + hills*(0.76+0.43*ridge*ridge),bank)
+	for t in terraces:
+		var d2 := (x-t.x)*(x-t.x)+(z-t.z)*(z-t.z)
+		if d2 < 225:
+			var dry := smoothstep(1.1,3.1,dist-river_half(z))
+			y = lerpf(y,t.y,dry*(1.0-smoothstep(9.0,15.0,sqrt(d2))))
+	return y
 
 func _terrain_mesh() -> ArrayMesh:
 	var xyz := PackedVector3Array()
@@ -100,12 +130,15 @@ func _terrain_mesh() -> ArrayMesh:
 	var colors := PackedColorArray()
 	var triangles := PackedInt32Array()
 	var palette: Dictionary = config.palette
-	const W := 127
-	const H := 97
+	# Shared grid. Dense river corridor, coarse outer ridges beyond the playable valley.
+	const W := 213
+	const H := 169
 	for iy: int in range(H):
 		for ix: int in range(W):
-			var x := float(ix) - (W - 1) * 0.5
-			var z := float(iy) - (H - 1) * 0.5
+			var x := float(ix - 106)
+			x = signf(x)*(minf(absf(x),44)*0.5+clampf(absf(x)-44,0,30)+maxf(absf(x)-74,0)*4.0)
+			var z := float(iy - 84)
+			z = signf(z)*(minf(absf(z),64)*0.75+maxf(absf(z)-64,0)*3.0)
 			var y := height(x, z)
 			xyz.append(Vector3(x, y, z))
 			var normal := Vector3(height(x - 0.3, z) - height(x + 0.3, z), 0.6,
@@ -144,13 +177,13 @@ func _terrain_mesh() -> ArrayMesh:
 func _river_mesh() -> ArrayMesh:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for segment: int in range(120):
-		var z := -49.0 + segment * 0.825
-		var far := z + 0.825
+	for segment: int in range(576):
+		var z := -108.0 + segment * 0.375
+		var far := z + 0.375
 		for sample: Vector2 in [Vector2(-1, z), Vector2(1, z), Vector2(-1, far),
 				Vector2(1, z), Vector2(1, far), Vector2(-1, far)]:
-			var x := river_at(sample.y) + sample.x * (river_half(sample.y) + 0.20)
-			surface.set_uv(Vector2((sample.x+1.0)*0.5, (sample.y+49.0)/99.0))
+			var x := river_at(sample.y) + sample.x * (river_half(sample.y) + 2.38)
+			surface.set_uv(Vector2(0.5+0.5*sample.x*(river_half(sample.y)+2.38)/(river_half(sample.y)+1.45), (sample.y+49.0)/99.0))
 			surface.add_vertex(Vector3(x, -0.79, sample.y))
 	surface.generate_normals()
 	return surface.commit()
@@ -162,7 +195,11 @@ func _create_district(id: String) -> void:
 	add_child(plot)
 	var farms: Array[MeshInstance3D] = []
 	for index: int in range(5):
-		var span := Vector2(-6.0 + float(index % 3) * 2.25, 4.6 + floor(index / 3.0) * 2.45)
+		var span := Vector2(-4.8 + float(index % 3) * 2.64, 3.5 + floor(index / 3.0) * 2.64)
+		if id == "103":
+			span.x += 3.2
+		if not _reserve(Vector2(center.x,center.z)+span,1.31):
+			continue
 		var tile := _mesh_node(plot, field_mesh, field_material)
 		tile.position = Vector3(span.x, height(center.x+span.x, center.z+span.y) - center.y + 0.10, span.y)
 		tile.rotation.y = -0.15
@@ -173,7 +210,18 @@ func _create_district(id: String) -> void:
 		tile.add_child(furrows)
 	var dwellings := Node3D.new()
 	plot.add_child(dwellings)
-	var trees := _make_woodland(plot, center, int(id))
+	var base := Vector2(center.x,center.z)
+	_reserve(base+Vector2(3.4,0),1.58)
+	_reserve(base+Vector2(1.3,-3.95),0.85)
+	_reserve(base+Vector2(4.2,-2.7),1.06)
+	var offsets: Array[Vector2] = []
+	for i in 850:
+		var pos := Vector2.from_angle(i*Geometry.GOLDEN_ANGLE+int(id))*sqrt(i*0.078)
+		if _reserve(base+pos,0.76 if id=="103" else 0.85):
+			offsets.append(pos)
+			if offsets.size()==26:
+				break
+	slots[id] = offsets
 	var ring := TorusMesh.new()
 	ring.inner_radius = 0.92
 	ring.outer_radius = 1.12
@@ -187,7 +235,7 @@ func _create_district(id: String) -> void:
 	silo_shape.top_radius = 0.77
 	silo_shape.bottom_radius = 0.88
 	var silo := _mesh_node(plot, silo_shape, _mat(Color("#ac9068")))
-	silo.position = Vector3(2.5, height(center.x+2.5, center.z-0.7) - center.y + 0.65, -0.7)
+	silo.position = Vector3(3.4,0.65,0)
 	var roof := CylinderMesh.new()
 	roof.radial_segments = 8
 	roof.top_radius = 0.0
@@ -195,7 +243,7 @@ func _create_district(id: String) -> void:
 	roof.height = 0.65
 	var cap := _mesh_node(silo, roof, _mat(Color(config.proxy_materials.thatch)))
 	cap.position.y = 0.9
-	var workshop := _house(plot, Vector2(-1.3, 1.6), center, 0.5, Color("#897d62"))
+	var workshop := _house(plot, Vector2(1.3, -3.95), center, 0.5, Color("#897d62"))
 	var stones := Node3D.new()
 	plot.add_child(stones)
 	var rock := SphereMesh.new()
@@ -207,7 +255,7 @@ func _create_district(id: String) -> void:
 		var stone := _mesh_node(stones, rock, _mat(Color(config.palette.rock)))
 		stone.position = Vector3(3.7 + (j % 3) * 0.53, 0.15 + (j % 2) * 0.095, -2.55 - floor(j / 3.0) * 0.5)
 		stone.scale = Vector3(1.2, 0.8, 0.78)
-	districts[id] = {"dwellings":dwellings, "field":farms, "trees":trees, "ring":marker,
+	districts[id] = {"dwellings":dwellings, "field":farms, "trees":null, "ring":marker,
 		"granary":silo, "workshop":workshop, "quarry":stones}
 
 func _make_woodland(parent: Node3D, origin: Vector3, id: int) -> MultiMesh:
@@ -221,23 +269,28 @@ func _make_woodland(parent: Node3D, origin: Vector3, id: int) -> MultiMesh:
 	multi.transform_format = MultiMesh.TRANSFORM_3D
 	multi.use_colors = true
 	multi.mesh = crown
-	multi.instance_count = 114
+	multi.instance_count = 44 if id==106 else (138 if id==104 else 94)
 	var visual := RandomNumberGenerator.new()
-	visual.seed = 714921 * 13 + id
-	for index: int in range(multi.instance_count):
+	visual.seed = noise.seed * 13 + id
+	var index := 0
+	for attempt in 800:
+		if index >= multi.instance_count:
+			break
 		var distance := 7.0 + 13.4 * sqrt(visual.randf())
 		var angle := visual.randf_range(-PI, PI)
 		var x := cos(angle) * distance + (2.2 if id % 2 == 0 else -2.2)
 		var z := sin(angle) * distance
 		var abs_z := origin.z + z
-		if absf(origin.x + x - river_at(abs_z)) < river_half(abs_z) + 0.90:
-			x += signf(x) * 6.0
+		if not _reserve(Vector2(origin.x+x,abs_z),0.78):
+			continue
 		var y := height(origin.x + x, abs_z) - origin.y
 		var factor := visual.randf_range(0.44, 1.33)
 		var pose := Transform3D(Basis.from_scale(Vector3(factor, factor * 0.97, factor)),
-			Vector3(x, y + factor * 0.77, z))
+			Vector3(x, y + factor * (0.81 if id==104 else 0.61), z))
 		multi.set_instance_transform(index, pose)
 		multi.set_instance_color(index, Color("#dee6bc").lerp(Color("#799573"),visual.randf()))
+		index += 1
+	multi.set_meta("placed",index)
 	var shade:=MultiMesh.new()
 	shade.transform_format=MultiMesh.TRANSFORM_3D
 	var foot:=CylinderMesh.new()
@@ -249,7 +302,7 @@ func _make_woodland(parent: Node3D, origin: Vector3, id: int) -> MultiMesh:
 	shade.instance_count=multi.instance_count
 	for i in multi.instance_count:
 		var tr:=multi.get_instance_transform(i)
-		tr.origin+=Vector3(-0.22,-tr.basis.x.length()*0.77+0.045,0.18)
+		tr.origin+=Vector3(-0.22,-tr.basis.x.length()*(0.81 if id==104 else 0.61)+0.045,0.18)
 		shade.set_instance_transform(i,tr)
 	var shadows:=MultiMeshInstance3D.new()
 	shadows.multimesh=shade
@@ -300,29 +353,31 @@ func apply(snapshot: Dictionary, mode: int, chosen: String) -> void:
 		total_climate += float(site.climate_w)
 		var district: Dictionary = districts[id]
 		var stocks: Dictionary = site.stocks
-		var scale := clampf(sqrt(float(stocks.cultivated_ha) / 70.0), 0.24, 1.26)
+		var scale := clampf(sqrt(float(stocks.cultivated_ha) / 70.0), 0.24, 0.85)
 		for tile: MeshInstance3D in district.field:
 			tile.visible = float(stocks.cultivated_ha) > 0.0
 			tile.scale = Vector3(scale, 1.0, scale)
 		var forestry: MultiMesh = district.trees
-		forestry.visible_instance_count = roundi(forestry.instance_count * clampf(float(stocks.forest_m3) / float(snapshot.forest_capacity_m3), 0.0, 1.0))
+		forestry.visible_instance_count = roundi(int(forestry.get_meta("placed")) * clampf(float(stocks.forest_m3) / float(snapshot.forest_capacity_m3), 0.0, 1.0))
 		forestry.get_meta("shade").visible_instance_count=forestry.visible_instance_count
 		district.granary.visible = int(stocks.granary_capacity_g) > 0
 		var silo_scale := 0.72 + clampf(log(1.0 + int(stocks.granary_capacity_g) / 10000000.0) * 0.22, 0.0, 0.82)
 		district.granary.scale = Vector3.ONE * silo_scale
+		district.granary.position.y = 0.65*silo_scale
 		district.workshop.visible = float(stocks.tools_units) > 0.0
 		district.quarry.visible = float(stocks.stone_deposit_kg) > 0.0
 		var count := Geometry.dwelling_count(int(site.population))
 		if int(last_dwellings.get(id, -1)) != count:
-			var excluded: Array[Vector2] = [Vector2(2.5,-0.7), Vector2(-1.3,1.6), Vector2(4.2,-2.7)]
-			var offsets: Array[Vector2] = Geometry.plots(int(site.population), excluded)
+			var offsets: Array = slots[id].slice(0,count)
 			var plot: Node3D = district.dwellings
 			while plot.get_child_count() > offsets.size():
 				var old := plot.get_child(plot.get_child_count() - 1)
 				plot.remove_child(old)
 				old.queue_free()
 			for i: int in range(plot.get_child_count(), offsets.size()):
-				_house(plot, offsets[i], anchors[id], float(i) * 1.19, Color(config.proxy_materials.thatch))
+				var house := _house(plot, offsets[i], anchors[id], float(i) * 1.19, Color(config.proxy_materials.thatch))
+				if id=="103":
+					house.scale=Vector3.ONE*0.89
 			last_dwellings[id] = count
 		var marker: MeshInstance3D = district.ring
 		marker.scale = Vector3.ONE * (1.5 if chosen == id else 1.02)
@@ -338,6 +393,9 @@ func apply(snapshot: Dictionary, mode: int, chosen: String) -> void:
 		clampf(total_climate / maxf(float(snapshot.settlements.size()), 1.0) - 0.25, 0.0, 1.0))
 
 func transition(delta: float) -> void:
+	if motion:
+		wind_time += delta
+	water_material.set_shader_parameter("flow_time",wind_time)
 	var amount := Geometry.blend_fraction(delta, 0.42) if motion else 1.0
 	var palette: Dictionary = config.palette
 	ground_tint = ground_tint.lerp(target_color, amount)
@@ -353,6 +411,8 @@ func steer(pan: Vector2, span: float) -> void:
 	camera.position = focus + Vector3(0, 67.0, 44.0)
 	camera.look_at(focus)
 	camera.size = span
+	if valley_props != null:
+		valley_props.apply_lod_for_zoom(span)
 
 func _mat(color: Color, unshaded: bool = false) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()

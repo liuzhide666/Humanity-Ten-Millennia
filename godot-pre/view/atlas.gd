@@ -49,23 +49,35 @@ var panels: Dictionary = {}
 var shift_chips: Array[ProgressBar] = []
 var pending_policy := false
 var motion := true
-var audio: AudioStreamPlayer
+var audio := preload("res://view/audio_director.gd").new()
+var lab := preload("res://view/proto_overlay_panel.gd").new()
+var metric_tip := preload("res://view/locked_tooltip.gd").new()
 var process_ms: Array[float] = []
 var cursor_count := 0
 var usage_bars := {}
 var sound_key: Button
-var cue_player := AudioStreamPlayer.new()
-const CUES := {
-	"tap":preload("res://assets/packs/river_15/click_002.ogg"),
-	"choose":preload("res://assets/packs/river_15/switch_002.ogg"),
-	"done":preload("res://assets/packs/river_15/confirmation_002.ogg"),
-	"error":preload("res://assets/packs/river_15/error_001.ogg")
-}
+var cue_player: AudioStreamPlayer
 
 func cue(key: String) -> void:
-	if audio != null and audio.playing:
-		cue_player.stream=CUES[key]
-		cue_player.play()
+	audio.play_ui_sfx({"tap":"click_002","choose":"switch_002","done":"confirmation_002","error":"error_001"}[key])
+
+func _toggle_proto() -> void:
+	if drawer.visible or save_wait:
+		return
+	if lab.visible:
+		lab.hide()
+		return
+	stop_clock()
+	metric_tip.unlock_and_hide()
+	lab.enter()
+
+func _show_metric(food: bool) -> void:
+	if world_frame.is_empty() or lab.visible or landing.visible or drawer.visible:
+		return
+	var target := grain if food else population
+	var causes: Array = model.ledger_components(food)
+	var summary := ("库存 %s 克" % world_frame.grain_g if food else target.text) + " · 点击查看六聚落"
+	metric_tip.show_metric("全域季末台账 · 第 %d 季" % model.version, summary, causes, target.position + target.get_parent().global_position + Vector2(0,target.size.y))
 
 func _gauge(parent: Control, key: String) -> void:
 	var meter:=ProgressBar.new()
@@ -83,10 +95,21 @@ func _ready() -> void:
 		push_error("地图表现数据协议不匹配")
 		return
 	theme = look.make_theme()
-	add_child(cue_player)
-	cue_player.volume_db=-13
+	add_child(audio)
+	cue_player = audio.sfx_player
+	audio.set_season_music(0)
+	audio.play_biome_ambience("amb_river")
 	_build()
+	add_child(metric_tip)
+	for target in [population,grain]:
+		target.tooltip_text = ""
+		target.mouse_entered.connect(_show_metric.bind(target == grain))
+		target.mouse_exited.connect(func():
+			if not metric_tip.is_locked: metric_tip.unlock_and_hide())
 	_welcome()
+	add_child(lab)
+	lab.dismissed.connect(_toggle_proto)
+	lab.guardrail.connect(func(): audio.play_alert_deduped("proto-pause"))
 	add_child(drawer)
 	drawer.setup(self)
 	model = Session.new()
@@ -125,7 +148,9 @@ func _build() -> void:
 	add_child(map_view)
 	map_view.setup(fixed_map,look)
 	map_view.site_selected.connect(_select)
-	map_view.camera_changed.connect(func(): cursor_count += 1)
+	map_view.camera_changed.connect(func():
+		cursor_count += 1
+		audio.set_ambience_distance((map_view.zoom - 33.0) / 59.0))
 	map_view.blank.connect(close_sheet)
 	var resources=dock(0,0,18,16)
 	hot(resources,"compass","河谷全景 · Home",map_view.reset_camera)
@@ -260,14 +285,31 @@ func _build() -> void:
 	var utility:=HBoxContainer.new()
 	menu.add_child(utility)
 	hot(utility,"contrast","高对比",_switch_contrast)
-	sound_key=hot(utility,"audio_off","声音 · M",_switch_audio)
+	sound_key=hot(utility,"audio_off" if audio.is_muted("Master") else "audio_on","声音 · M",_switch_audio)
 	hot(utility,"spring","地图动画",_switch_motion)
 	hot(utility,"focus","全屏 · F11",_switch_fullscreen)
-	_label(menu,"音量",14,4)
+	var mixer:=HBoxContainer.new()
+	menu.add_child(mixer)
+	var channel:=OptionButton.new()
+	for bus in ["总音量","音乐","环境","界面","警报"]:
+		channel.add_item(bus)
+	mixer.add_child(channel)
 	var volume:=HSlider.new()
-	volume.value=100
-	volume.value_changed.connect(func(v): AudioServer.set_bus_volume_db(0,linear_to_db(maxf(0.0001,v/100))))
-	menu.add_child(volume)
+	volume.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	volume.value=audio.get_volume("Master")
+	channel.item_selected.connect(func(i): volume.set_value_no_signal(audio.get_volume(audio.BUSES[i])))
+	volume.value_changed.connect(func(v): audio.set_volume(audio.BUSES[channel.selected],v))
+	mixer.add_child(volume)
+	var mute := CheckButton.new()
+	mute.text = "静音"
+	mute.button_pressed = audio.is_muted("Master")
+	mixer.add_child(mute)
+	channel.item_selected.connect(func(i): mute.set_pressed_no_signal(audio.is_muted(audio.BUSES[i])))
+	mute.toggled.connect(func(value):
+		audio.set_muted(audio.BUSES[channel.selected],value)
+		sound_key.icon = look.icon("audio_off" if audio.is_muted("Master") else "audio_on"))
+	mute.name = "MuteChannel"
+	channel.name = "BusChannel"
 	var timeline:=ProgressBar.new()
 	timeline.name="Horizon"
 	timeline.max_value=2000
@@ -364,10 +406,6 @@ func accounts(n:int):
 	refresh_book()
 
 func refresh_book():
-	if model.version>0 and model.quarters.size()==model.version:
-		var row:Dictionary=model.quarters.back().ledgers
-		population.tooltip_text="上季出生 %s 人 · 死亡 %s 人"%[row.births,row.deaths]
-		grain.tooltip_text="库存 %s 克\n上季产出 %s 克 · 消费 %s 克 · 损耗 %s 克"%[row.grain_after_g,row.produced_g,row.consumed_g,row.spoiled_g]
 	if not book.visible: return
 	section_name.text=["六聚落  ·  人口","河谷粮仓  ·  存量"][account]
 	total_line.text="初始状态  ·  暂无季度收支"
@@ -460,6 +498,7 @@ func _adopt(candidate:Object,details:Dictionary)->bool:
 	model.receipt_ready.connect(_receipt)
 	model.failure.connect(_failure)
 	add_child(model)
+	metric_tip.unlock_and_hide()
 	old.queue_free()
 	landing.hide()
 	close_sheet()
@@ -479,11 +518,14 @@ func _frame(frame: Dictionary) -> void:
 	population.text = "%s 人" % frame.population
 	grain.text = "%.1f 吨" % (float(frame.grain_g)/1000000.0)
 	var season := int(frame.season_next)
+	audio.set_season_music(season)
 	date.text = "第 500 年 · 冬末" if q>=2000 else "第 %d 年 · %s" % [floori(q/4.0)+1,SEASONS[season]]
 	var overflow:PackedStringArray=[]
 	for a in frame.settlements:
 		if int(a.stocks.grain_g)>int(a.stocks.granary_capacity_g):
 			overflow.append(map_view.sites[a.id].label)
+	if not overflow.is_empty() and not notice.visible and not landing.visible:
+		audio.play_alert_deduped("storage")
 	notice.visible=not overflow.is_empty() and not book.visible
 	notice.text="超仓 "+str(overflow.size())+" 处"
 	notice.tooltip_text="、".join(overflow)+" · 查看全域库存"
@@ -535,7 +577,7 @@ func _inspect() -> void:
 	usage_bars.land.visible=float(stocks.arable_ha)>0
 	usage_bars.land.value=100.0*float(stocks.cultivated_ha)/float(stocks.arable_ha) if float(stocks.arable_ha)>0 else 0.0
 	stats.grain.tooltip_text="%s 克" % stocks.grain_g
-	if model.version==0: grain.tooltip_text="初始库存 %s 克" % world_frame.grain_g
+
 	var last: Variant = detail.last
 	_value("p","%s 人" % detail.population)
 	_value("grain","%.2f 吨" % (amount/1000000.0))
@@ -597,6 +639,7 @@ func _select(id: String) -> void:
 	close_sheet()
 	detail_sheet.show()
 	selected = id
+	audio.play_biome_ambience({"101":"amb_river","102":"amb_fields","103":"amb_wetland","104":"amb_forest_birds","105":"amb_fields","106":"amb_wind"}.get(id,"amb_river"))
 	map_view.choose(id)
 	for n: int in range(fixed_map.sites.size()):
 		if fixed_map.sites[n].id == id:
@@ -696,35 +739,23 @@ func _switch_motion() -> void:
 	notify_player("地图动画已开启" if motion else "地图动画已停用")
 
 func _switch_audio() -> void:
-	if audio == null:
-		audio = AudioStreamPlayer.new()
-		audio.bus = "Master"
-		audio.volume_db = -26.0
-		add_child(audio)
-		var tone := AudioStreamWAV.new()
-		tone.format = AudioStreamWAV.FORMAT_16_BITS
-		tone.mix_rate = 22050
-		tone.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		var pcm := PackedByteArray()
-		pcm.resize(44100*2)
-		for i: int in range(44100):
-			var t := float(i)/22050.0
-			var water_sound := sin(t*TAU*98.0)*0.06 + sin(t*TAU*146.5)*0.03 + sin(t*TAU*196.0)*0.025
-			pcm.encode_s16(i*2,int(water_sound*25000.0))
-		tone.data = pcm
-		tone.loop_end = 44100
-		audio.stream = tone
-	if audio.playing:
-		audio.stop()
-		cue_player.stop()
-		sound_key.icon=look.icon("audio_off")
-	else:
-		audio.play()
-		sound_key.icon=look.icon("audio_on")
-		cue("choose")
+	audio.set_muted("Master", not audio.is_muted("Master"))
+	sound_key.icon = look.icon("audio_off" if audio.is_muted("Master") else "audio_on")
+	var channel: OptionButton = options.find_child("BusChannel",true,false)
+	var mute: CheckButton = options.find_child("MuteChannel",true,false)
+	mute.set_pressed_no_signal(audio.is_muted(audio.BUSES[channel.selected]))
+	cue("choose")
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_G:
+			_toggle_proto()
+			return
+		if lab.visible:
+			if event.keycode == KEY_ESCAPE: _toggle_proto()
+			elif event.keycode == KEY_M: _switch_audio()
+			elif event.keycode == KEY_F11: _switch_fullscreen()
+			return
 		if landing.visible and not drawer.visible:
 			if event.keycode==KEY_ENTER: start_world()
 			return
@@ -912,6 +943,15 @@ func guide() -> void:
 	stop_clock()
 	guide_dialog.popup_centered(Vector2i(680,430))
 
+func drain_and_quit(code := 0) -> void:
+	if audio.shutting_down:
+		return
+	stop_clock()
+	audio.shutdown()
+	process_mode = Node.PROCESS_MODE_DISABLED
+	await get_tree().create_timer(0.60,true,false,true).timeout
+	get_tree().quit(code)
+
 func ask_exit() -> void:
 	if drawer.busy:
 		drawer.status.text="正在核验档案，完成后方可退出。"
@@ -977,12 +1017,13 @@ func _welcome() -> void:
 		begin.add_theme_stylebox_override(state,look.panel(Color("#dbb776") if state=="normal" else Color("#f1d194"),Color("#edcf98"),4,10))
 		begin.add_theme_color_override("font_color" if state=="normal" else "font_"+state+"_color",Color("#17241f"))
 	begin.add_theme_color_override("font_focus_color",Color("#17241f"))
+	_button(col,"河谷诸邦  ·  隔离研究模拟    G","institution",_toggle_proto,380)
 	var opts:=HBoxContainer.new()
 	col.add_child(opts)
 	_button(opts,"读取存档","archive",drawer.display_slots,153)
 	_button(opts,"游玩指南","",guide,129)
-	_button(opts,"退出","",func():get_tree().quit(),98)
-	hint=_label(col,"河谷全景   0.1.1    /    手动存档    ·    六聚落实验地图",13,4)
+	_button(opts,"退出","",drain_and_quit,98)
+	hint=_label(col,"河谷诸邦   0.1.2 原型    /    手动存档    ·    六聚落实验地图",13,4)
 	hint.custom_minimum_size=Vector2(380,44)
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	exit_dialog=ConfirmationDialog.new()
@@ -991,7 +1032,7 @@ func _welcome() -> void:
 	exit_dialog.dialog_text="本次试玩仅有手动存档。未保存的变化会丢失。"
 	exit_dialog.ok_button_text="直接退出"
 	exit_dialog.cancel_button_text="返回"
-	exit_dialog.confirmed.connect(func():get_tree().quit())
+	exit_dialog.confirmed.connect(drain_and_quit)
 	guide_dialog=AcceptDialog.new()
 	add_child(guide_dialog)
 	guide_dialog.title="游玩指南  /  文明种子 0.1"
@@ -1001,6 +1042,7 @@ func _welcome() -> void:
 
 时间  ·  空格播放或暂停。1×、4×、12× 为目标季数每秒。
 地图  ·  拖动平移，滚轮缩放，Home 复位，1–5 切换图层。
+研究  ·  G 进入独立模拟。悬停人口或粮食，Alt 固定台账。
 记录  ·  H 查看历史，F5 打开三格存档，M 声音，F11 全屏。
 
 试一次对照  ·  先在空位保存，再切换全域公共储备并推进一年。

@@ -170,7 +170,7 @@ func _process(delta: float) -> void:
 		return
 	relief_clock+=delta
 	if relief_pending and relief_clock>=0.25: _refresh_geometry()
-	var amount := Geometry.blend_fraction(delta, 0.095) if motion else 1.0
+	var amount := Geometry.blend_fraction(delta, 0.061) if motion else 1.0
 	var camera_moved := pan.distance_to(desired_pan) > 0.015 or absf(zoom - desired_zoom) > 0.015
 	if camera_moved:
 		pan = pan.lerp(desired_pan, amount)
@@ -260,7 +260,7 @@ func _gui_input(event: InputEvent) -> void:
 		if event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			var before:=desired_zoom
 			change_zoom(-6.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 6.0)
-			desired_pan+=(event.position-size*0.5)/size.y*(before-desired_zoom)*Vector2(1,1.196)
+			desired_pan=(desired_pan+(event.position-size*0.5)/maxf(size.y,1.0)*(before-desired_zoom)*Vector2(1,1.196)).clamp(Vector2(-42,-34),Vector2(42,34))
 			accept_event()
 		elif event.button_index in [MOUSE_BUTTON_LEFT,MOUSE_BUTTON_MIDDLE]:
 			held = event.pressed
@@ -269,7 +269,8 @@ func _gui_input(event: InputEvent) -> void:
 				if hit!="":
 					var center:Vector3=world.anchors[hit]
 					desired_pan=Vector2(center.x,center.z)
-					desired_zoom=36
+					desired_zoom=33
+					camera_changed.emit()
 			if held:
 				drag_size = 0.0
 			elif drag_size < 4.0:
@@ -286,7 +287,7 @@ func _gui_input(event: InputEvent) -> void:
 		drag_size += event.relative.length()
 		if drag_size >= 4.0:
 			var ratio := zoom/maxf(size.y,1.0)
-			desired_pan = (desired_pan - event.relative*ratio).clamp(Vector2(-30,-22),Vector2(30,22))
+			desired_pan = (desired_pan - event.relative*ratio*Vector2(1,1.196)).clamp(Vector2(-42,-34),Vector2(42,34))
 			camera_changed.emit()
 			accept_event()
 

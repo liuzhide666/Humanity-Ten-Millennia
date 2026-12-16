@@ -1,0 +1,88 @@
+name: River Polities isolated candidate / V0.1.2
+on:
+  push:
+    branches: ['candidate/river-stage2-1216']
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: github.repository == 'liuzhide666/Humanity-Ten-Millennia' && github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            triple: x86_64-pc-windows-msvc
+          - runner: ubuntu-24.04
+            triple: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      NATIVE_SHA: ${{ github.sha }}
+      TRIPLE: ${{ matrix.triple }}
+      PROTO: crates/civ-gameplay-proto/Cargo.toml
+      CARGO_TERM_COLOR: never
+    steps:
+      - name: Checkout one immutable object and identify compiler
+        run: |
+          set -euo pipefail
+          [[ "$NATIVE_SHA" =~ ^[a-f0-9]{64}$ ]]
+          git -c core.autocrlf=false clone --config core.autocrlf=false --no-tags --single-branch --branch candidate/river-stage2-1216 https://github.com/liuzhide666/Humanity-Ten-Millennia.git .
+          git checkout --detach "$NATIVE_SHA"
+          test "$(git rev-parse HEAD)" = "$NATIVE_SHA"
+          mkdir -p evidence/binaries
+          git log -1 --format='%H %T' | tee evidence/commit.txt
+          sha256sum Cargo.lock crates/civ-gameplay-proto/Cargo.lock | tee evidence/locks.txt
+          rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt --target "$TRIPLE"
+          rustc --version --verbose | tee evidence/toolchain.txt
+          grep -F "host: $TRIPLE" evidence/toolchain.txt
+      - name: Compile frozen main workspace and isolated runner
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --workspace --target "$TRIPLE" 2>&1 | tee evidence/build-core.txt
+          cargo build --locked --release --manifest-path "$PROTO" --target "$TRIPLE" 2>&1 | tee evidence/build-proto.txt
+          d="target/$TRIPLE/release"
+          p="crates/civ-gameplay-proto/$d"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            cp "$d"/{civ_gdext.dll,civ-vault.exe,civ-headless.exe} "$p/civ-proto-sim.exe" evidence/binaries/
+          else
+            cp "$d"/{libciv_gdext.so,civ-vault,civ-headless} "$p/civ-proto-sim" evidence/binaries/
+          fi
+          (cd evidence/binaries && sha256sum *) | tee evidence/binaries.sha256
+      - name: Two worlds, 8460 science quarters, 147848 RNG records and protocol tests
+        run: |
+          set -euo pipefail
+          cargo test --locked --release --manifest-path "$PROTO" --target "$TRIPLE" -- --nocapture 2>&1 | tee evidence/isolated.txt
+          grep -F 'M1-G01 trajectories=10 quarters=8460 rng_records=147848' evidence/isolated.txt
+          cargo run --locked --release --manifest-path "$PROTO" --target "$TRIPLE" --bin civ-proto-sim 2>&1 | tee evidence/dual.txt
+      - name: Frozen workspace and SAVE V2 retention
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          cargo test --locked --workspace --release --target "$TRIPLE" 2>&1 | tee evidence/workspace.txt
+          vault="target/$TRIPLE/release/civ-vault"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then vault="$vault.exe"; fi
+          python -B tools/retention_probe.py "$vault" evidence/retention --target "$TRIPLE" --samples 1 2>&1 | tee evidence/retention.txt
+      - name: Formatting and isolated strict lints
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          cargo fmt --all --check 2>&1 | tee evidence/fmt-frozen.txt
+          cargo fmt --manifest-path "$PROTO" --all --check 2>&1 | tee evidence/fmt-proto.txt
+          cargo clippy --locked --release --manifest-path "$PROTO" --all-targets --target "$TRIPLE" -- -D warnings 2>&1 | tee evidence/clippy-proto.txt
+      - name: Root strict lint gate (no exemptions for inherited lints)
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          cargo clippy --workspace --locked --release --all-targets --target "$TRIPLE" -- -D warnings 2>&1 | tee evidence/clippy-frozen.txt
+      - name: Keep evidence on both success and failure
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: river-012-${{ matrix.triple }}-${{ github.run_attempt }}
+          retention-days: 1
+          path: evidence/
+          if-no-files-found: error

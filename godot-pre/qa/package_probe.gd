@@ -12,6 +12,18 @@ func run(game) -> void:
 	if not font.has_char(0x6587) or not game.look.icon("grain") is DPITexture:
 		tree.quit(11)
 		return
+	game._toggle_proto()
+	var pending = game.lab
+	if not pending.visible or pending.state.get("quarter",-1)!=0:
+		game.drain_and_quit(16)
+		return
+	pending.act("reserve",4100)
+	pending.advance(20)
+	if pending.state.outcome.status!="Completed" or game.model.version!=0:
+		game.drain_and_quit(17)
+		return
+	var agenda=pending.state.hash
+	game._toggle_proto()
 	for i in range(5):
 		game.map_view.mode_buttons[i].pressed.emit()
 		if game.map_view.mode!=i:
@@ -34,7 +46,7 @@ func run(game) -> void:
 		await tree.process_frame
 	var receipts: Array = game.model.events.map(func(e: Dictionary): return e.receipt.status)
 	var ok := bool(audit.get("hashes",{}).get("H_snapshot","")=="a3c47ed0e5700624eba77d28f69a536d9813f279d7c2f95092f58074a8f183f1" and audit.get("rng_history_sha256","")=="94c8d22b6e599efd2d37ac28d659d0c620169bebfe4196152cbceead5d468608" and receipts==["QUEUED","APPLIED","CANCELLED"] and game.model.quarters.size()==2000 and game.selected=="102")
-	var result := {"pass":ok,"audit":audit,"received":game.model.quarters.size(),"receipts":receipts,
+	var result := {"pass":ok,"isolated_council":agenda,"audit":audit,"received":game.model.quarters.size(),"receipts":receipts,
 		"platform":OS.get_name(),"runtime":Engine.get_version_info().string,"display":DisplayServer.get_name(),
 		"graphics":RenderingServer.get_video_adapter_name(),"native_loaded":ClassDB.class_exists("HtmWorld"),
 		"exe":OS.get_executable_path(),"is_editor":OS.has_feature("editor")}
@@ -45,4 +57,4 @@ func run(game) -> void:
 	f.store_string(JSON.stringify(result))
 	f.close()
 	print(JSON.stringify(result))
-	tree.quit(0 if ok else 15)
+	game.drain_and_quit(0 if ok else 15)

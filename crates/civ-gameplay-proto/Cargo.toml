@@ -1,0 +1,17 @@
+[workspace]
+
+[package]
+name = "civ-gameplay-proto"
+version = "0.1.2-proto.1"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+description = "Isolated V0.1.2 grand strategy gameplay sandbox (DEC-0016 Track B). Read-only over frozen civ-core."
+
+[dependencies]
+blake2b_simd = "1.0.4"
+civ-core = { path = "../civ-core" }
+civ-protocol = { path = "../civ-protocol" }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+sha2 = "0.10.9"

@@ -136,7 +136,8 @@ func _process(_delta:float)->void:
 			else:
 				active=int(result.slot)
 				generation=str(result.generation)
-				game.cue("done")
+				if result.kind == "SAVED": game.audio.play_post_commit_save_chime()
+				else: game.cue("done")
 				game.notify_player("已%s · 档位 %d · 第 %d 季" % ["保存" if result.kind=="SAVED" else "读取",active,int(result.tick)])
 				dismiss()
 	if result.kind=="ERROR":
