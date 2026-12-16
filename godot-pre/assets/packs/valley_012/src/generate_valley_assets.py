@@ -125,13 +125,13 @@ class MeshBuilder:
         for i in range(segments):
             j = (i + 1) % segments
             if r1 > 1e-5:
-                self.add_quad(mat_name, ring0[i], ring0[j], ring1[j], ring1[i])
+                self.add_quad(mat_name, ring0[i], ring1[i], ring1[j], ring0[j])
             else:
-                self._add_tri(mat_name, ring0[i], ring0[j], (cx, y1, cz))
+                self._add_tri(mat_name, ring0[j], ring0[i], (cx, y1, cz))
             if cap_bottom and r0 > 1e-5:
-                self._add_tri(mat_name, (cx, y0, cz), ring0[j], ring0[i])
+                self._add_tri(mat_name, (cx, y0, cz), ring0[i], ring0[j])
             if cap_top and r1 > 1e-5:
-                self._add_tri(mat_name, (cx, y1, cz), ring1[i], ring1[j])
+                self._add_tri(mat_name, (cx, y1, cz), ring1[j], ring1[i])
 
     def add_gable_roof(
         self,
@@ -200,10 +200,10 @@ class MeshBuilder:
         base_c = (cx, y0, cz)
         for i in range(segs):
             j = (i + 1) % segs
-            self._add_tri(mat_name, base_c, pts[0][j], pts[0][i])
-            self.add_quad(mat_name, pts[0][i], pts[0][j], pts[1][j], pts[1][i])
-            self.add_quad(mat_name, pts[1][i], pts[1][j], pts[2][j], pts[2][i])
-            self._add_tri(mat_name, pts[2][i], pts[2][j], apex)
+            self._add_tri(mat_name, base_c, pts[0][i], pts[0][j])
+            self.add_quad(mat_name, pts[0][i], pts[1][i], pts[1][j], pts[0][j])
+            self.add_quad(mat_name, pts[1][i], pts[2][i], pts[2][j], pts[1][j])
+            self._add_tri(mat_name, pts[2][j], pts[2][i], apex)
 
     def export_glb(self, out_path: Path) -> Dict[str, object]:
         bin_buf = bytearray()
@@ -361,6 +361,10 @@ class MeshBuilder:
 
 
 def register_valley_palette(b: MeshBuilder) -> None:
+    b.register_material("fired_clay", "#A6563A", roughness=0.87)
+    b.register_material("dark_glaze", "#392F24", roughness=0.87)  # shadow inside unglazed earthenware
+    b.register_material("pale_plank", "#A17A4C", roughness=0.85)
+    b.register_material("reed_flower", "#B78859", roughness=0.91)
     b.register_material("rammed_earth", "#9E8464", roughness=0.94)
     b.register_material("dark_loam", "#6D5B45", roughness=0.96)
     b.register_material("thatch", "#BFA46F", roughness=0.92)
@@ -385,12 +389,25 @@ def build_all_assets(out_dir: Path) -> List[Dict[str, object]]:
         meta["category"] = category
         records.append(meta)
 
+    def pot(b: MeshBuilder, x: float, y: float, z: float, size: float = 1) -> None:
+        # Open silhouette with a contrasting interior; one about 40 cm high in proxy scale.
+        b.add_frustum("fired_clay", x, y, z, 0.10*size, 0.19*size, 0.21*size, 8, cap_top=False)
+        b.add_frustum("fired_clay", x, y+0.21*size, z, 0.19*size, 0.11*size, 0.10*size, 8, False, False)
+        b.add_frustum("fired_clay", x, y+0.31*size, z, 0.11*size, 0.14*size, 0.04*size, 8, False)
+        b.add_frustum("dark_glaze", x, y+0.351*size, z, 0.094*size, 0.094*size, 0.004*size, 8, False)
+
     # --- 8 Base Neolithic Architecture Meshes ---
     def make_round_house(b: MeshBuilder) -> None:
         b.add_frustum("dark_loam", 0, 0.0, 0, 1.35, 1.30, 0.14, 12)
         b.add_frustum("rammed_earth", 0, 0.14, 0, 1.12, 1.05, 0.92, 12)
         b.add_frustum("thatch", 0, 0.98, 0, 1.38, 0.0, 1.05, 12, cap_top=False)
         b.add_box("aged_timber", 0.0, 0.50, 1.08, 0.42, 0.72, 0.14)
+
+        pot(b, 0.58, 0.14, 1.01, 0.86)
+        for side in (-1, 1):
+            b.add_box("aged_timber", side*0.26, 0.51, 1.09, 0.06, 0.82, 0.09)
+        b.add_box("pale_plank", 0, 0.94, 1.12, 0.71, 0.08, 0.13)
+        b.add_frustum("aged_timber", 0, 1.99, 0, 0.10, 0.03, 0.18, 6)
 
     def make_longhouse(b: MeshBuilder) -> None:
         b.add_box("dark_loam", 0, 0.08, 0, 2.3, 0.16, 4.2)
@@ -400,10 +417,21 @@ def build_all_assets(out_dir: Path) -> List[Dict[str, object]]:
             b.add_box("aged_timber", -1.04, 0.68, z, 0.14, 1.06, 0.14)
             b.add_box("aged_timber", 1.04, 0.68, z, 0.14, 1.06, 0.14)
 
+        b.add_box("aged_timber", 0, 2.18, 0, 0.16, 0.13, 4.33)
+        for side in (-1,1):
+            b.add_box("aged_timber", side*1.10, 1.19, 0, 0.12, 0.12, 4.12)
+        for k in range(5):
+            b.add_box("aged_timber" if k%2 else "pale_plank", (k-2)*0.11, 0.64, 1.935, 0.10, 0.92, 0.06)
+        pot(b, 0.62, 0.16, 1.92)
+
     def make_semi_subterranean(b: MeshBuilder) -> None:
         b.add_frustum("dark_loam", 0, 0.0, 0, 1.55, 1.25, 0.34, 10)
         b.add_frustum("thatch", 0, 0.30, 0, 1.36, 0.0, 0.92, 10, cap_top=False)
         b.add_box("aged_timber", 0.0, 0.36, 1.15, 0.48, 0.50, 0.40)
+
+        for k in range(3):
+            b.add_box("stone_slate", 0, 0.07+0.08*k, 1.48-0.11*k, 0.52, 0.13, 0.16)
+        b.add_box("aged_timber", 0, 0.63, 1.15, 0.63, 0.09, 0.44)
 
     def make_granary_shed(b: MeshBuilder) -> None:
         for sx in (-0.65, 0.65):
@@ -412,6 +440,14 @@ def build_all_assets(out_dir: Path) -> List[Dict[str, object]]:
         b.add_box("aged_timber", 0, 0.66, 0, 1.65, 0.10, 2.05)
         b.add_box("rammed_earth", 0, 1.18, 0, 1.48, 0.94, 1.82)
         b.add_gable_roof("thatch", 0, 1.62, 0, 1.92, 2.15, 0.72)
+
+        # Winnowing mat, raised sill and a separate external ladder.
+        b.add_box("reed_olive", 0, 1.15, 0.924, 0.58, 0.77, 0.042)
+        b.add_box("aged_timber", 0, 2.33, 0, 0.13, 0.11, 2.19)
+        for sx in (-0.2,0.2):
+            b.add_box("aged_timber", sx, 0.37, 1.1, 0.055, 0.74, 0.06)
+        for k in range(3):
+            b.add_box("pale_plank", 0, 0.14+0.21*k, 1.11, 0.44, 0.067, 0.08)
 
     def make_threshing_floor(b: MeshBuilder) -> None:
         b.add_frustum("rammed_earth", 0, 0.0, 0, 2.10, 2.05, 0.10, 14)
@@ -432,6 +468,13 @@ def build_all_assets(out_dir: Path) -> List[Dict[str, object]]:
                 b.add_box("aged_timber", sx, 0.64, sz, 0.10, 1.0, 0.10)
         b.add_gable_roof("thatch", 0.60, 1.12, 0.0, 1.25, 1.85, 0.45)
 
+        pot(b,0.19,0.14,-0.43,1.1)
+        pot(b,0.69,0.14,-0.36,0.65)
+        b.add_box("pale_plank", 0.61, 0.52, 0.42, 0.73, 0.09, 0.42)
+        for x in (0.31,0.91):
+            b.add_box("aged_timber", x, 0.31, 0.42, 0.074, 0.37, 0.28)
+        pot(b,0.72,0.57,0.4,0.73)
+
     def make_wooden_bridge(b: MeshBuilder) -> None:
         b.add_box("aged_timber", 0, 0.46, 0, 3.6, 0.14, 1.25)
         for x in (-1.5, -0.5, 0.5, 1.5):
@@ -439,6 +482,9 @@ def build_all_assets(out_dir: Path) -> List[Dict[str, object]]:
             b.add_frustum("aged_timber", x, 0.0, 0.52, 0.09, 0.08, 0.95, 6)
         b.add_box("aged_timber", 0, 0.88, -0.52, 3.3, 0.07, 0.07)
         b.add_box("aged_timber", 0, 0.88, 0.52, 3.3, 0.07, 0.07)
+
+        for i in range(13):
+            b.add_box("pale_plank", (i-6)*0.268, 0.562, 0, 0.237, 0.067, 0.96)
 
     def make_palisade_fence(b: MeshBuilder) -> None:
         for i in range(9):
@@ -501,6 +547,11 @@ def build_all_assets(out_dir: Path) -> List[Dict[str, object]]:
                 cap_top=False,
             )
 
+        for i in (1, 2, 5):
+            ang = 2.0*math.pi*i/7.0
+            r = 0.08+0.18*(i%3)*0.5
+            b.add_frustum("reed_flower", math.cos(ang)*r, 0.8+0.18*(i%3), math.sin(ang)*r, 0.037, 0.013, 0.13, 4, False)
+
     def make_rock_boulder(b: MeshBuilder) -> None:
         b.add_faceted_rock("stone_slate", 0.0, 0.0, 0.0, 0.85, 0.68, 0.72, 3)
 
@@ -520,6 +571,9 @@ def build_all_assets(out_dir: Path) -> List[Dict[str, object]]:
         b.add_box("dark_loam", 0, 0.06, 0, 2.2, 0.12, 2.2)
         for i in range(-3, 4):
             b.add_box("grain_gold", i * 0.28, 0.16, 0.0, 0.12, 0.10, 2.0)
+
+        for x in (-1.03,1.03):
+            b.add_box("rammed_earth", x, 0.143, 0.0, 0.095, 0.065, 2.06)
 
     emit("round_house", "architecture", make_round_house)
     emit("longhouse", "architecture", make_longhouse)
@@ -577,7 +631,7 @@ def main() -> None:
 
     manifest = {
         "pack_id": "valley_012",
-        "version": "0.1.2-proto.1",
+        "version": "0.1.2-proto.2",
         "aesthetic_direction": "archaeological_naturalism",
         "license": "CC0-1.0",
         "asset_count": len(records),

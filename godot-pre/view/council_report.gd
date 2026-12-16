@@ -1,6 +1,28 @@
 extends RefCounted
 ## Presentation only. No gameplay fallback values are supplied for missing measurements.
+const ANSWERS := {
+	"ProlongedDroughtGranaryCrisis":["开仓均配","向邻邦易粮","缩编迁徙"],
+	"PopulationOutflowCrisis":["商议税赋","改善基础设施","扩大地方自治"],
+	"ConfederationToEarlyKingship":["议事观察","调解长老","推动集中"],
+	"TradeCorridorContestation":["核查通路","提出仓储投资","提高通行优先"]
+}
 const TERMS := {
+	"StudyMethods":"研究工艺","TARGET_ALREADY_HELD":"已达目标，不重复花费","ELIGIBLE":"合法可选","OUTRANKED":"其他候选效用更高",
+	"UNKNOWN_FLOW_NO_OP":"账目不足，本季不行动","UNKNOWN_GRAIN_FLOWS":"未知：缺少完整的粮食观测",
+	"UNKNOWN_MEMBERS":"未知：聚落观测不完整","OBSERVED_SPREAD_WITH_CONGESTION":"核对市价差与拥挤",
+	"DEESCALATED_RECOVERED":"触发条件消退，已恢复","REACHED_CLIMAX":"进入高潮","CLIMAX_CONCLUDED":"高潮结束",
+	"CLIMAX_AVERTED":"化解危机","RESET_AFTER_COOLDOWN":"冷却已过，重新观察","ReservedCommandId":"此编号由系统保留",
+	"ReadinessChanged":"准备度已改变","ChapterCompleted":"进阶目标达成","AwaitingGovernanceCapacity":"审查等待下季治理点",
+	"Housing":"住宅","Granary":"粮仓","Road":"道路","Ford":"渡口","Irrigation":"水利","SiteSurvey":"选址考察",
+	"housing":"住宅案","granary":"粮仓案","road":"道路案","ford":"渡口案","irrigation":"水利案","site_survey":"选址考察",
+	"office":"常务职责","district":"议事区域","assembly":"议事办法","contribution":"拟议征收","migration_policy":"迁徙方针","settlement_policy":"定居方针",
+	"crop_share":"耕地目标","priority":"生产优先级","labor_farm":"农业劳作","labor_foraging":"采集劳作","labor_craft":"工艺劳作","labor_build":"营建劳作",
+	"labor_public":"公共劳作","labor_knowledge":"知识劳作","research":"研究路线","civic_charter":"组织章程","delegate_office":"常务授权",
+	"delegate_production":"生产授权","delegate_route":"联系授权","route_priority":"通路权重",
+	"ProjectInProgress":"已有一份在审，请等待审结","RequiresRoadPlan":"先审道路案，才能审渡口案","RequiresHousingPlan":"先审住宅案，才能考察选址",
+	"AlreadyReviewed":"已审结，不重复扣点","P2GateClosed":"外交或人物阶段未获准","ScientificAmendmentRequired":"需要正式科学修订",
+	"InvalidAutomationScope":"此授权对象不属于本邦或通路无效","InvalidTier":"授权等级无效",
+	"SURVIVAL_EMERGENCY_OVERRIDE":"紧急保障优先，打破惯性","SURVIVAL_PRIORITY_ONLY":"仅比较生存对策",
 	"reserve":"储备目标", "link":"联系意向", "unlink":"撤回联系", "auto":"自动代理",
 	"automation":"授权变更", "guardrail":"覆盖护栏", "respond":"情境应对",
 	"institution":"自治提案", "administration":"行政提案", "resume":"人工继续",
@@ -35,7 +57,24 @@ const DIMENSIONS := ["集中","参与","行政","再分配","地方自治"]
 
 static func term(key: Variant) -> String:
 	if key == null: return "未知"
-	return str(TERMS.get(str(key),str(key)))
+	var name:=str(key)
+	if name.begins_with("SELECTED_UTILITY_"):
+		return "最高可选效用 %s" % name.trim_prefix("SELECTED_UTILITY_").trim_suffix("_BPS")
+	if name.begins_with("HELD_BY_MIN_DWELL"):
+		return "尚未达到最短持续季数 " + name.trim_prefix("HELD_BY_MIN_DWELL").replace("q"," 季")
+	if name.begins_with("HELD_BY_HYSTERESIS_15PCT"):
+		return "优势未超过 15% 门槛 " + name.trim_prefix("HELD_BY_HYSTERESIS_15PCT")
+	if name.begins_with("ReviewComplete:"): return "通过审查 · "+term(name.get_slice(":",1))
+	if name.begins_with("ResearchMilestone:"): return "研究完成 · "+str(["","耕作方法","制陶","记录与议事"][int(name.get_slice(":",1))])
+	if name.begins_with("PAUSED_OR_ADVISORY"): return "授权触及护栏或未观测，请查看委托记录"
+	return str(TERMS.get(name,name))
+
+static func event_line(raw: String)->String:
+	var parts:=PackedStringArray()
+	for part in raw.split(" · ",false):
+		if part.get_slice("/",0) in ANSWERS: parts.append(term(part.get_slice("/",0))+" · "+term(part.get_slice("/",1)))
+		else: parts.append(term(part))
+	return "，".join(parts)
 
 static func sites(ids: Array) -> String:
 	var names := PackedStringArray()
@@ -68,7 +107,7 @@ static func report(state: Dictionary, focus_id: int, section: int) -> String:
 				rows.append("农业剧本可先把储备率设为 40% 。自治剧本可先提出连接，再提高自治提案。")
 		1:
 			for h in state.history:
-				rows.append("第 %d 季   %d 人   %s   治理点 %d   目标 %.1f%%   控制度 %.1f%%   议程 %.1f%%   %s" % [h.q,h.population,tons(h.grain_g),h.effort,h.reserve_bps/100.0,h.control_bps/100.0,h.progress/100.0,h.event])
+				rows.append("第 %d 季   %d 人   %s   治理点 %d   目标 %.1f%%   控制度 %.1f%%   议程 %.1f%%   %s" % [h.q,h.population,tons(h.grain_g),h.effort,h.reserve_bps/100.0,h.control_bps/100.0,h.progress/100.0,event_line(h.event)])
 			rows.reverse()
 		2:
 			rows.append("研究假设 · 人口不变，按纯粮热量估算下一季理论上限 %s。不是上季实耗。" % tons(p.forecast.theoretical_demand_g))
@@ -107,12 +146,18 @@ static func report(state: Dictionary, focus_id: int, section: int) -> String:
 				rows.append("执政邦 S%d · 本季实际劳作 / 目标份额（非所选邻邦）" % state.player)
 				for i in 6: rows.append("%s   %.2f 人当量  /  %.1f%%" % [LABOR[i],l.workers[i],100.0*l.labor_target[i]])
 		6:
-			rows.append("连续触发才累积；未知不等于安全。回应只改变影子情境，不制造成交、饥荒或政权转移。")
+			rows.append("连续观测才累积，未知不代表安全。只可回应执政邦；三种议案在触发持续时分别修正 0、−6、+4 个百分点，不实际调粮、迁人或更改制度。")
 			for item in p.situations:
 				rows.append("%s   %s   %.1f%%   /   连续 %d 季、冷却余 %d 季   /   %s" % [term(item.kind),term(item.phase),item.progress_bps/100.0,item.consecutive_trigger_quarters,maxi(0,int(item.cooldown_until_quarter-state.quarter)),term(item.last_status_note)])
+				if item.get("response_chosen",false):
+					rows.append("本轮已选择："+str(ANSWERS[item.kind][int(item.selected_approach)-1])+"（影子意向）")
+				elif item.phase in ["Escalating","Climax"]:
+					rows.append("尚未回应；按基准推进。")
+			rows.append("粮食危机需同一聚落连续两季示警，净流量不足、实耗与理论口粮均覆盖不到两季。")
+			rows.append("政治转型要求同邦至少三处聚落。当前每邦一处；无合规差价及拥堵输入时，交换争议保留未知。")
 		7:
 			rows.append("当前执政邦：%s   ·   最低口粮覆盖 %.1f%%。100%% 指一季覆盖。" % [term(home.automation),home.guardrail_bps/100.0])
-			rows.append("手动只用你的命令。辅助提供警报。委托仅限执政邦储备意向，人工优先，可随时接管。")
+			rows.append("辅助只建议；委托可按域处理储备、通道、常务与生产。手动撤销选定域；人工接管撤销全部。任何自动指令仍须通过权限及预算审查。")
 			rows.append("治理点是研究预算，不是科学资源：提案 3、联系 2、储备与回应 1、授权 0。")
 			rows.append("回放协议 " + state.protocol + "\n参数 " + state.parameter_sha256 + "\n冻结快照 " + state.science_hash + "\n执行摘要 " + state.hash)
 	return "\n".join(rows) if not rows.is_empty() else "尚无季度记录。"

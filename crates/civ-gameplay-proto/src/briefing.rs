@@ -8,6 +8,7 @@ pub const CAPACITY: i64 = 8;
 pub fn cost(payload: &DecisionPayload) -> i64 {
     match payload {
         DecisionPayload::ProposeInstitutionalDecree { .. } => 3,
+        DecisionPayload::ProposeCouncilDecree { measure, .. } => measure.cost(),
         DecisionPayload::SetCorridorIntent { .. } => 2,
         DecisionPayload::ConfigureAutomation { .. } => 0,
         _ => 1,
@@ -16,11 +17,14 @@ pub fn cost(payload: &DecisionPayload) -> i64 {
 
 pub fn parameters() -> Value {
     json!({
-        "schema":"RIVER-COUNCIL-3","scope":"HYPOTHESES_SHADOW_ONLY",
+        "schema":"RIVER-COUNCIL-5",
+        "chapter":{"streak_required":crate::runtime::CHAPTER_Q,"requires":["completed_agenda","agenda_still_met","exchange_ready"],"agriculture":["cultivation_ready","residential_ready"],"autonomy":["policy_ready","charter_ready"]},
+        "situations":{"model":"MedianHalfLife","food_evidence":"same-site deficit and both coverage measures below 2 quarters; all sites observed","while_triggered_modifier_bps":[0,-600,400],"cooldown_q":[8,12]},
+        "docket":{"scope":"SHADOW_ONLY","works":["housing","granary","road","ford","irrigation","site_survey"],"duration_work":[2,3,3,4,5,4],"vote_cost":[3,3,3,4,4,3],"labor_min_bps":100,"labor_change_max_bps":8000,"initial_labor":[4400,1600,1200,1400,800,600],"knowledge_cap":100,"milestone":24,"office_review_period":4,"contribution_max_bps":2500,"material_effect":false},"scope":"HYPOTHESES_SHADOW_ONLY",
         "effort":{"cap":CAPACITY,"per_quarter":1,"reserve":1,"institution":3,"link":2,"respond":1,"automation":0},
         "forecast":{"flow":"previous observation repeated, fixed population, grain-only upper demand","grams_per_person":"ceil(n*187062500/3400) total","in_store_loss_bps":200,"overflow_loss_bps":1500,"horizons":[4,8,12],"order":["production","net_market","consumption","two_tier_loss"]},
         "thresholds":{"minimum_legitimacy_bps":2500,"movement_exception_bps":2500,"initial_guardrail_bps":10000,"ai_relative_switch_bps":1500,"minimum_dwell_q":4,"welfare_gap_bps":1500,"alert_gap_q":4,"agenda_increment_bps":500,"agenda_decline_bps":100},
-        "features":{"trade_price_spread":null,"corridor_congestion":null,"real_world_transfers":false}
+        "ai":{"route":"minimum seasonal cost, then destination ID","study_benefit":[7200,1200],"study_cost":1100,"study_risk":350,"research_order":[1,2,3],"no_spend_on_held_target":true},"features":{"trade_price_spread":null,"corridor_congestion":null,"real_world_transfers":false}
     })
 }
 

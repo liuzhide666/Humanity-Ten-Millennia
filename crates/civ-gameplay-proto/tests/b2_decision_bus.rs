@@ -417,3 +417,37 @@ fn due_automation_loses_to_fresh_human_even_with_lower_id() {
     assert_eq!(result[0].status, ReceiptStatus::Approved);
     assert_eq!(result[1].status, ReceiptStatus::SupersededByHuman);
 }
+
+#[test]
+fn routine_production_cannot_authorize_works_or_a_general_decree() {
+    use civ_gameplay_proto::council::Measure;
+    use civ_gameplay_proto::decision::ActionSlot;
+    let (reg, mut bus) = setup();
+    let delegated = ActorId(11);
+    bus.set_delegation(
+        delegated,
+        vec![(
+            ActionSlot::InstitutionalDecree,
+            DecisionTarget::Production(PolityId(1)),
+        )],
+    );
+    for (q, m, expect) in [
+        (1, Measure::Priority, ReceiptStatus::Approved),
+        (2, Measure::Housing, ReceiptStatus::Rejected),
+    ] {
+        let c = ProtoCommand {
+            command_id: q,
+            world_id: 1,
+            quarter: q,
+            polity_id: PolityId(1),
+            actor_id: delegated,
+            payload: DecisionPayload::ProposeCouncilDecree {
+                decree_id: q,
+                measure: m,
+                value: 1,
+            },
+        };
+        let r = bus.process_batch(q, false, vec![c], &reg);
+        assert_eq!(r[0].status, expect);
+    }
+}

@@ -59,6 +59,13 @@ pub struct SituationState {
     /// Progress in `0..=10000` bps.
     pub progress_bps: i64,
     pub selected_approach: u32,
+    /// The neutral modifier is not a player vote. Keep the distinction in replay.
+    #[serde(default)]
+    pub response_chosen: bool,
+    /// Drought evidence is local. Never splice A's deficit with B's stocks or
+    /// count alternating bad harvests at two separate settlements as continuous.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub low_stocks_streaks: BTreeMap<crate::topology::SettlementId, u64>,
     pub cooldown_until_quarter: u64,
     pub consecutive_trigger_quarters: u64,
     pub last_status_note: String,
@@ -127,6 +134,8 @@ impl SituationEngine {
                         phase: SituationPhase::Dormant,
                         progress_bps: 0,
                         selected_approach: 1,
+                        response_chosen: false,
+                        low_stocks_streaks: BTreeMap::new(),
                         cooldown_until_quarter: 0,
                         consecutive_trigger_quarters: 0,
                         last_status_note: "INIT_DORMANT".to_string(),
@@ -162,6 +171,7 @@ impl SituationEngine {
                 return false;
             }
             sit.selected_approach = approach_id;
+            sit.response_chosen = true;
             return true;
         }
         false
@@ -195,7 +205,7 @@ impl SituationEngine {
             .insert(polity.id, view.quarter)
             .is_none_or(|q| q.checked_add(1) == Some(view.quarter));
         let mut new_events = Vec::new();
-        let mut observed_deficit = false;
+        let mut deficit_sites = BTreeSet::new();
         let mut flow_complete = true;
         let mut observed = 0usize;
         let mut min_cov_bps: Option<i64> = None;
@@ -217,9 +227,12 @@ impl SituationEngine {
                     snap.last_consumption_g,
                 ) {
                     (Some(prod), Some(market), Some(cons)) if prod >= 0 && cons >= 0 => {
-                        observed_deficit |= i128::from(prod) + i128::from(market)
-                            < i128::from(cons)
-                            && matches!(fc.theoretical_coverage,RationCoverage::QuartersBps(n) if n<20_000);
+                        if i128::from(prod) + i128::from(market) < i128::from(cons)
+                            && matches!(fc.ration_coverage,RationCoverage::QuartersBps(n) if n<20_000)
+                            && matches!(fc.theoretical_coverage,RationCoverage::QuartersBps(n) if n<20_000)
+                        {
+                            deficit_sites.insert(sid);
+                        }
                     }
                     _ => flow_complete = false,
                 }
@@ -271,6 +284,9 @@ impl SituationEngine {
             let Some(sit) = self.situations.get_mut(&(polity.id, kind)) else {
                 continue;
             };
+            if !continuous || !grain_observed || view.quarter < sit.cooldown_until_quarter {
+                sit.low_stocks_streaks.clear();
+            }
             if !continuous {
                 sit.consecutive_trigger_quarters = 0;
             }
@@ -288,7 +304,7 @@ impl SituationEngine {
                             sit.last_status_note = "UNKNOWN_GRAIN_FLOWS".into();
                             continue;
                         }
-                        let cond = observed_deficit && cov < 20_000;
+                        let cond = !deficit_sites.is_empty() && cov < 20_000;
                         (cond, false, "OBSERVED_DEFICIT_AND_LOW_COVERAGE")
                     }
                 },
@@ -334,7 +350,21 @@ impl SituationEngine {
                 continue;
             }
 
-            if triggered {
+            sit.last_status_note = evidence.into();
+            if kind == SituationKind::ProlongedDroughtGranaryCrisis {
+                sit.low_stocks_streaks
+                    .retain(|site, _| deficit_sites.contains(site));
+                for site in &deficit_sites {
+                    let count = sit.low_stocks_streaks.entry(*site).or_default();
+                    *count = count.saturating_add(1);
+                }
+                sit.consecutive_trigger_quarters = sit
+                    .low_stocks_streaks
+                    .values()
+                    .copied()
+                    .max()
+                    .unwrap_or_default();
+            } else if triggered {
                 sit.consecutive_trigger_quarters =
                     sit.consecutive_trigger_quarters.saturating_add(1);
             } else {
@@ -412,6 +442,8 @@ impl SituationEngine {
                     sit.phase = SituationPhase::Dormant;
                     sit.consecutive_trigger_quarters = 0;
                     sit.selected_approach = 1;
+                    sit.response_chosen = false;
+                    sit.low_stocks_streaks.clear();
                     sit.progress_bps = 0;
                     sit.last_status_note = "RESET_AFTER_COOLDOWN".to_string();
                 }

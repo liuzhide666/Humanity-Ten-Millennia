@@ -27,9 +27,20 @@ impl Orders {
             } else {
                 // Legacy input is a content-addressed intent. If two distinct payloads ever
                 // hash to the same truncated ID they are rejected, not merged or renumbered.
-                let encoded =
+                // Preserve the V4 identity of unextended legacy requests.
+                let encoded = if row.destination.is_none() && row.threshold_bps.is_none() {
                     serde_json::to_vec(&(row.q, &row.action, row.value, row.situation_id))
-                        .map_err(|e| e.to_string())?;
+                } else {
+                    serde_json::to_vec(&(
+                        row.q,
+                        &row.action,
+                        row.value,
+                        row.situation_id,
+                        row.destination,
+                        row.threshold_bps,
+                    ))
+                }
+                .map_err(|e| e.to_string())?;
                 let hash = Sha256::digest(encoded);
                 LEGACY_START
                     | (u64::from_be_bytes(hash[..8].try_into().unwrap()) & (LEGACY_START - 1))
@@ -74,6 +85,8 @@ impl Orders {
                             && old.action == order.action
                             && old.value == order.value
                             && old.situation_id == order.situation_id
+                            && old.destination == order.destination
+                            && old.threshold_bps == order.threshold_bps
                     }) {
                         record["status"] = json!("RetryAcknowledged");
                         self.log.push(record);

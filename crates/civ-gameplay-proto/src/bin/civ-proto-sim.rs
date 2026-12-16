@@ -50,8 +50,24 @@ fn execute() -> Result<(), String> {
         let obj = v.as_object_mut().unwrap();
         obj.remove("trace");
         obj.remove("audit");
+        // OS.execute decodes stdout chunks independently on some platforms. JSON
+        // escapes make every byte boundary safe, including surrogate pairs.
+        use std::fmt::Write;
+        let body = v.to_string();
+        let mut text = String::with_capacity(body.len());
+        for ch in body.chars() {
+            if ch.is_ascii() {
+                text.push(ch);
+            } else {
+                for unit in ch.encode_utf16(&mut [0; 2]) {
+                    write!(&mut text, "\\u{unit:04x}").map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        println!("{text}");
+    } else {
+        println!("{v}");
     }
-    println!("{v}");
     Ok(())
 }
 fn main() {

@@ -36,6 +36,7 @@ var motion := true
 var scene_dirty := true
 var was_moving := true
 var atmosphere_time := 0.0
+var travel_phase := 0.0
 var held := false
 var drag_size := 0.0
 var mode_buttons: Array[Button] = []
@@ -116,6 +117,7 @@ func setup(static_data: Dictionary, appearance) -> void:
 	legend.add_theme_font_size_override("font_size", 14)
 	legend.add_theme_stylebox_override("normal",look.panel(Color("#14211fe0"),Color("#947e52"),4,7))
 	legend.offset_top=-62
+	legend.offset_bottom=-23
 	legend.add_theme_color_override("font_shadow_color", Color("#1e1b18"))
 	legend.add_theme_constant_override("shadow_offset_y", 2)
 	add_child(legend)
@@ -125,7 +127,7 @@ func set_mode(index: int) -> void:
 	mode = clampi(index, 0, 4)
 	for i: int in range(mode_buttons.size()):
 		mode_buttons[i].set_pressed_no_signal(i == mode)
-	legend.text = MODES[mode]+"   /   "+["六聚落 · 示意地图","聚落人口 · 高亮随人口变化","谷物存量 · 高亮随仓容利用率变化",
+	legend.text = MODES[mode]+"   /   "+["地形、建筑与桥为示意，不代表实体数","聚落人口 · 高亮随人口变化","谷物存量 · 高亮随仓容利用率变化",
 		"工具存量 · 生产与资源账户","制度原型 · 色彩只区分类别"][mode]
 	_refresh_geometry()
 
@@ -183,6 +185,9 @@ func _process(delta: float) -> void:
 	if scene_dirty or camera_moved or was_moving != motion or (motion and atmosphere_time >= 1.0/8.0):
 		world.motion = motion
 		world.transition(atmosphere_time)
+		if motion and not last_migrations.is_empty():
+			travel_phase=fposmod(travel_phase+atmosphere_time*0.28,1.0)
+			label_layer.queue_redraw()
 		atmosphere_time = 0.0
 		view.render_target_update_mode = SubViewport.UPDATE_ONCE
 		scene_dirty = false
@@ -237,6 +242,8 @@ func _paint_overlay() -> void:
 		var b: Vector2 = anchor_points[route.to_id]
 		var tint := Color("#e3a28e")
 		label_layer.draw_dashed_line(a, b, tint, 2.1, 6.0, true, true)
+		if motion and int(route.people)>0:
+			label_layer.draw_circle(a.lerp(b,travel_phase),3.4,Color("#ffeab5"),true,-1.0,true)
 		var d := (b - a).normalized()
 		label_layer.draw_polyline(PackedVector2Array([b - d * 12 + d.orthogonal() * 5, b, b - d * 12 - d.orthogonal() * 5]), tint, 2.0, true)
 		label_layer.draw_string(look.font("numeric"), (a+b)*0.5 + Vector2(7,-9), str(int(route.people)), HORIZONTAL_ALIGNMENT_LEFT, -1, 13, tint)

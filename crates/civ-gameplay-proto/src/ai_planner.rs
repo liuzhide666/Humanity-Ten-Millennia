@@ -225,6 +225,7 @@ pub enum StrategyStance {
     ExpandReserve,
     PromoteCorridor,
     InstitutionalConsolidation,
+    StudyMethods,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -282,6 +283,42 @@ impl Default for AiPlannerState {
     }
 }
 
+/// Read-only policy context, built *before* arbitration. The bus and application
+/// layer still check permission, conflict, budget and limits independently.
+pub(crate) struct LiveContext<'a> {
+    pub distances: &'a BTreeMap<SettlementId, Option<u64>>,
+    pub active_routes: &'a BTreeMap<u64, i64>,
+    pub administration: i64,
+    pub council: &'a crate::council::Council,
+    pub effort: i64,
+}
+
+impl LiveContext<'_> {
+    fn held(&self, p: &ShadowPolity, payload: &DecisionPayload) -> bool {
+        match *payload {
+            DecisionPayload::SetShadowReserveTarget {
+                settlement,
+                target_ratio_bps,
+            } => p.shadow_reserve_target_bps.get(&settlement) == Some(&target_ratio_bps),
+            DecisionPayload::SetCorridorIntent {
+                to,
+                priority_weight_bps,
+                ..
+            } => {
+                to.0.checked_sub(100)
+                    .and_then(|dest| self.active_routes.get(&dest))
+                    == Some(&priority_weight_bps)
+            }
+            DecisionPayload::ProposeCouncilDecree {
+                measure: crate::council::Measure::Research,
+                value,
+                ..
+            } => self.council.research == value,
+            _ => false,
+        }
+    }
+}
+
 impl AiPlannerState {
     /// Plan one quarter for an AI-controlled polity.
     ///
@@ -299,6 +336,17 @@ impl AiPlannerState {
         polity: &ShadowPolity,
         actor_id: ActorId,
         next_command_id: &mut u64,
+    ) -> AiDecisionRecord {
+        self.plan_observed(view, registry, polity, actor_id, next_command_id, None)
+    }
+    pub(crate) fn plan_observed(
+        &mut self,
+        view: &FrozenWorldView,
+        registry: &PolityRegistry,
+        polity: &ShadowPolity,
+        actor_id: ActorId,
+        next_command_id: &mut u64,
+        live: Option<LiveContext<'_>>,
     ) -> AiDecisionRecord {
         let mut forecasts = Vec::new();
         let mut institutional_drift_bps = 0;
@@ -362,17 +410,23 @@ impl AiPlannerState {
         };
 
         let target_site = weakest.map_or(polity.capital, |(_, _, sid)| sid);
-        let peer_site = polity
-            .members
-            .iter()
-            .copied()
-            .find(|&s| s != polity.capital)
-            .unwrap_or(polity.capital);
-        let neighbor_site = registry
-            .iter()
-            .flat_map(|(_, p)| p.members.iter().copied())
-            .find(|&s| s != polity.capital);
-
+        // Seasonal least-cost reachable *foreign* endpoint. The fixture-only
+        // planner has no topology; it never claims a route distance in this case.
+        let neighbor_site = match &live {
+            Some(ctx) => ctx
+                .distances
+                .iter()
+                .filter_map(|(&k, &v)| {
+                    v.filter(|&d| d > 0 && !polity.owns(k) && registry.owner_of(k).is_some())
+                        .map(|d| (d, k))
+                })
+                .min()
+                .map(|(_, s)| s),
+            None => registry
+                .iter()
+                .flat_map(|(_, p)| p.members.iter().copied())
+                .find(|&s| !polity.owns(s)),
+        };
         type RawCandidate = (
             u64,
             StrategyStance,
@@ -382,7 +436,7 @@ impl AiPlannerState {
             i64,
             Option<DecisionPayload>,
         );
-        let raw_candidates: Vec<RawCandidate> = vec![
+        let mut raw_candidates: Vec<RawCandidate> = vec![
             (
                 1,
                 StrategyStance::EmergencyRationing,
@@ -442,7 +496,7 @@ impl AiPlannerState {
                     / BPS_SCALE,
                 1600,
                 600,
-                if polity.authority.can_propose_decree && peer_site != polity.capital {
+                if polity.authority.can_propose_decree && polity.legitimacy_bps >= 2500 {
                     view.quarter.checked_add(100).map(|decree_id| {
                         DecisionPayload::ProposeInstitutionalDecree {
                             decree_id,
@@ -456,6 +510,34 @@ impl AiPlannerState {
             ),
         ];
 
+        if let Some(ctx) = &live {
+            let subject = ctx
+                .council
+                .knowledge
+                .iter()
+                .position(|&n| n < 24)
+                .map_or(3, |i| i as i64 + 1);
+            let payload = if polity.authority.can_propose_decree && polity.legitimacy_bps >= 2500 {
+                next_command_id.checked_add(1).map(|decree_id| {
+                    DecisionPayload::ProposeCouncilDecree {
+                        decree_id,
+                        measure: crate::council::Measure::Research,
+                        value: subject,
+                    }
+                })
+            } else {
+                None
+            };
+            raw_candidates.push((
+                5,
+                StrategyStance::StudyMethods,
+                false,
+                (w_know * 7200 + w_stab * 1200) / BPS_SCALE,
+                1100,
+                350,
+                payload,
+            ));
+        }
         let mut evaluated = Vec::new();
         for (action_id, stance, is_emerg, benefit, cost, risk, payload) in raw_candidates {
             let rejection = if !valid || weakest.is_none() {
@@ -466,6 +548,16 @@ impl AiPlannerState {
                 Some("SURVIVAL_PRIORITY_ONLY")
             } else if food_security_deficit_bps.is_none() && !is_emerg {
                 Some("UNKNOWN_FLOW_NO_OP")
+            } else if let (Some(ctx), Some(action)) = (&live, &payload) {
+                if let DecisionPayload::ProposeInstitutionalDecree { delta_bps, .. } = action
+                    && !(-2500..=2500).contains(&(ctx.administration + delta_bps))
+                {
+                    Some("CumulativeProposalLimit")
+                } else if !ctx.held(polity, action) && ctx.effort < crate::briefing::cost(action) {
+                    Some("GovernanceCapacity")
+                } else {
+                    None
+                }
             } else {
                 None
             };
@@ -566,6 +658,24 @@ impl AiPlannerState {
                             )
                         },
                         false,
+                    )
+                } else if live.as_ref().is_some_and(|ctx| {
+                    cand.payload
+                        .as_ref()
+                        .is_some_and(|act| ctx.held(polity, act))
+                }) {
+                    // Keep this stance and its repriced utility without re-paying for an
+                    // unchanged target. Preserve emergency priority when already covered.
+                    if switching {
+                        self.current_stance = cand.stance;
+                        self.stance_entered_quarter = view.quarter;
+                    }
+                    self.last_chosen_utility_bps = cand.perturbed_utility_bps;
+                    (
+                        cand.stance,
+                        None,
+                        "TARGET_ALREADY_HELD".to_owned(),
+                        cand.survival_priority,
                     )
                 } else if *next_command_id == u64::MAX {
                     (

@@ -1,6 +1,8 @@
 //! The isolated client replays input from genesis. Only this module advances its observed world.
 //! All scoring and governance thresholds are research hypotheses, not MODEL parameters.
 use crate::briefing;
+use crate::council::{Council, Measure};
+use crate::grants::{Advice, Grants};
 #[path = "orderbook.rs"]
 mod orderbook;
 use crate::{
@@ -29,15 +31,46 @@ pub struct Order {
     /// Current completed quarter at submission. q is the first eligible execution tick.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub submitted_q: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threshold_bps: Option<i64>,
     pub q: u64,
     pub action: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub situation_id: Option<u64>,
     pub value: i64,
 }
+pub(crate) const CHAPTER_Q: u64 = 4;
+#[derive(Default, serde::Serialize)]
+struct Chapter {
+    streak_q: u64,
+    completed_q: Option<u64>,
+    agenda_now: bool,
+}
+
+impl Chapter {
+    // Readied proposals are never physical construction or a new scientific intervention.
+    fn update(&mut self, q: u64, goals: bool, agenda_now: bool) -> bool {
+        self.agenda_now = agenda_now;
+        self.streak_q = if goals && agenda_now {
+            self.streak_q.saturating_add(1)
+        } else {
+            0
+        };
+        if self.streak_q == CHAPTER_Q && self.completed_q.is_none() {
+            self.completed_q = Some(q);
+            return true;
+        }
+        false
+    }
+}
 #[derive(Default)]
 struct Policy {
+    chapter: Chapter,
     links: BTreeSet<u64>,
+    route_priority_bps: BTreeMap<u64, i64>,
+    council: Council,
     proposal: i64,
     administration: i64,
     effort: i64,
@@ -51,6 +84,7 @@ struct Game {
     ai: BTreeMap<PolityId, AiPlannerState>,
     policies: BTreeMap<PolityId, Policy>,
     auto: AutomationManager,
+    grants: Grants,
     sit: SituationEngine,
     player: PolityId,
     autonomy: bool,
@@ -62,7 +96,7 @@ struct Game {
     trace: Vec<Value>,
     receipts: Vec<Value>,
     history: Vec<Value>,
-    last_alert: Option<u64>,
+    last_alert: BTreeMap<DecisionTarget, u64>,
 }
 fn site(id: PolityId) -> SettlementId {
     SettlementId(100 + id.0)
@@ -144,6 +178,7 @@ impl Game {
             ai,
             policies,
             auto: AutomationManager::default(),
+            grants: Grants::default(),
             sit,
             player,
             autonomy,
@@ -155,13 +190,62 @@ impl Game {
             trace: vec![],
             receipts: vec![],
             history: vec![],
-            last_alert: None,
+            last_alert: BTreeMap::new(),
         })
     }
     fn payload(&self, command_id: u64, order: &Order) -> Result<DecisionPayload, String> {
         let v = order.value;
         let from = site(self.player);
+        if let Some(measure) = Measure::parse(&order.action) {
+            return Ok(DecisionPayload::ProposeCouncilDecree {
+                decree_id: command_id,
+                measure,
+                value: v,
+            });
+        }
+        let to = order
+            .destination
+            .filter(|d| (1..=6).contains(d))
+            .map(|d| SettlementId(100 + d));
+        let tier = || match v {
+            0 => Ok(AutomationTier::Manual),
+            1 => Ok(AutomationTier::Assisted),
+            2 => Ok(AutomationTier::Delegated),
+            _ => Err("InvalidTier".to_string()),
+        };
         Ok(match order.action.as_str() {
+            "route_priority" => DecisionPayload::SetCorridorIntent {
+                from,
+                to: to.ok_or("InvalidCorridorEndpoints")?,
+                priority_weight_bps: v,
+            },
+            "delegate_route" | "delegate_office" | "delegate_production" => {
+                let scope = match order.action.as_str() {
+                    "delegate_route" => DecisionTarget::TradeCorridor {
+                        from,
+                        to: to.ok_or("InvalidAutomationScope")?,
+                    },
+                    "delegate_production" => DecisionTarget::Production(self.player),
+                    _ => DecisionTarget::Office(self.player),
+                };
+                DecisionPayload::ConfigureAutomation {
+                    scope,
+                    tier: tier()?,
+                    guardrail_bps: order.threshold_bps.unwrap_or(
+                        if order.action == "delegate_route" {
+                            10000
+                        } else {
+                            2500
+                        },
+                    ),
+                }
+            }
+            "alliance" | "negotiate" | "clan" | "appoint_person" => {
+                return Err("P2GateClosed".into());
+            }
+            "create_settlement" | "transfer_grain" | "levy" => {
+                return Err("ScientificAmendmentRequired".into());
+            }
             "reserve" => DecisionPayload::SetShadowReserveTarget {
                 settlement: from,
                 target_ratio_bps: v,
@@ -196,7 +280,11 @@ impl Game {
                 approach_id: u32::try_from(v).unwrap_or_default(),
             },
             "automation" => DecisionPayload::ConfigureAutomation {
-                scope: DecisionTarget::Polity(self.player),
+                scope: if v == 0 {
+                    DecisionTarget::Polity(self.player)
+                } else {
+                    DecisionTarget::Settlement(from)
+                },
                 tier: match v {
                     0 => AutomationTier::Manual,
                     1 => AutomationTier::Assisted,
@@ -206,7 +294,7 @@ impl Game {
                 guardrail_bps: self.guardrail,
             },
             "guardrail" => DecisionPayload::ConfigureAutomation {
-                scope: DecisionTarget::Polity(self.player),
+                scope: DecisionTarget::Settlement(from),
                 tier: self.tier,
                 guardrail_bps: v,
             },
@@ -252,6 +340,9 @@ impl Game {
                     (p.administration - p.proposal).clamp(-5000, 5000),
                 );
             }
+            DecisionPayload::ProposeCouncilDecree { measure, value, .. } => {
+                p.council.propose(measure, value, cmd.quarter)?;
+            }
             DecisionPayload::SetCorridorIntent {
                 to,
                 priority_weight_bps,
@@ -262,8 +353,11 @@ impl Game {
                         .ok_or(RejectReason::InvalidCorridorEndpoints)?;
                 if priority_weight_bps > 0 {
                     p.links.insert(destination);
+                    p.route_priority_bps
+                        .insert(destination, priority_weight_bps);
                 } else {
                     p.links.remove(&destination);
+                    p.route_priority_bps.remove(&destination);
                 }
             }
             DecisionPayload::ChooseSituationApproach {
@@ -288,15 +382,28 @@ impl Game {
                 tier,
                 guardrail_bps,
             } => {
-                self.tier = tier;
-                self.guardrail = guardrail_bps;
-                self.auto.set_rule(AutomationRule {
+                self.last_alert.remove(&scope);
+                let rule = AutomationRule {
                     polity_id: id,
                     scope,
                     tier,
                     min_coverage_guardrail_bps: guardrail_bps,
                     auto_pause_on_guardrail: tier == AutomationTier::Delegated,
-                });
+                };
+                match scope {
+                    DecisionTarget::Polity(_) => {
+                        self.last_alert.clear();
+                        self.tier = AutomationTier::Manual;
+                        self.grants = Grants::default();
+                        self.auto = AutomationManager::default();
+                    }
+                    DecisionTarget::Settlement(_) => {
+                        self.tier = tier;
+                        self.guardrail = guardrail_bps;
+                        self.auto.set_rule(rule);
+                    }
+                    _ => self.grants.assign(rule, cmd.quarter),
+                }
             }
         }
         p.effort -= charge;
@@ -343,59 +450,106 @@ impl Game {
                 Err(reason) => self.receipts.push(json!({"id":id,"submitted_q":o.submitted_q.unwrap_or(0),"q":q,"action":o.action,"status":"Rejected","reason":reason})),
             }
         }
-        // Manual takeover applies only to the first *valid* mandate, matching same-slot
-        // arbitration in DecisionBus. Invalid guardrail values cannot silence a pause.
-        let takeover = batch
-            .iter()
-            .find_map(|c| match c.payload {
-                DecisionPayload::ConfigureAutomation {
-                    tier,
-                    guardrail_bps,
-                    ..
-                } if (0..=10000).contains(&guardrail_bps) => {
-                    Some(tier != AutomationTier::Delegated)
+        // The active mandate is *not* used during a valid replacement quarter.
+        // A new rule becomes evaluable after application, on the next snapshot.
+        // Validate the same request with the same bus first; invalid edits cannot
+        // mask a guardrail or prevent unrelated automation from being proposed.
+        let mut changed = BTreeSet::new();
+        for cmd in &batch {
+            if let DecisionPayload::ConfigureAutomation { scope, .. } = cmd.payload
+                && self.bus.validate_command(cmd, q, false, &self.reg).is_ok()
+            {
+                changed.insert(scope);
+            }
+        }
+        let takeover = changed.contains(&DecisionTarget::Polity(me));
+        let revoked: Vec<_> = changed.into_iter().collect();
+        if takeover {
+            // A single takeover intentionally dominates even newer same-tick grants,
+            // not just the commands of the already enabled delegated actor.
+            batch.retain(|cmd| {
+                if let DecisionPayload::ConfigureAutomation { scope, .. } = cmd.payload
+                    && scope != DecisionTarget::Polity(me)
+                {
+                    let (action, submitted) = &names[&cmd.command_id];
+                    self.receipts
+                        .push(json!({"id":cmd.command_id,"q":q,"submitted_q":submitted,
+                        "action":action,"status":"SupersededByHuman","reason":"ManualTakeover"}));
+                    return false;
                 }
-                _ => None,
-            })
-            .unwrap_or(false);
+                true
+            });
+        }
         let mut alerts = vec![];
-        let enabled = self.tier == AutomationTier::Delegated && !takeover;
+        let mut pause_requested = false;
+        let pol = &self.policies[&me];
+        let player = self.reg.get(me).unwrap();
+        let mut advice = if takeover {
+            Advice::default()
+        } else {
+            self.grants.advise(
+                v,
+                player,
+                &pol.council,
+                pol.administration,
+                &revoked,
+                &mut self.serial,
+            )?
+        };
+        if !takeover && !revoked.contains(&DecisionTarget::Settlement(site(me))) {
+            let (auto, signals) =
+                self.auto
+                    .evaluate_quarter(v, player, ActorId(10), &mut self.serial);
+            if self.tier == AutomationTier::Delegated {
+                advice.grants.push((
+                    ActionSlot::ShadowReserveTarget,
+                    DecisionTarget::Settlement(site(me)),
+                ));
+            }
+            advice.commands.extend(auto);
+            advice.alerts.extend(signals);
+        }
         self.bus.bind_session(ActorSession {
             actor_id: ActorId(10),
             kind: ActorKind::Automation,
             bound_polity: me,
-            automation_enabled: enabled,
+            automation_enabled: !advice.grants.is_empty(),
         });
-        self.bus.set_delegation(
-            ActorId(10),
-            vec![(
-                ActionSlot::ShadowReserveTarget,
-                DecisionTarget::Settlement(site(me)),
-            )],
-        );
-        let mut pause_requested = false;
-        if !takeover {
-            let (auto, signals) = self.auto.evaluate_quarter(
-                v,
-                self.reg.get(me).unwrap(),
-                ActorId(10),
-                &mut self.serial,
-            );
-            batch.extend(auto);
-            for a in signals {
-                if a.request_runtime_pause {
-                    pause_requested = true;
-                }
-                if self.last_alert.is_none_or(|t| q >= t + 4) || pause_requested {
-                    self.last_alert = Some(q);
-                    alerts.push(a);
-                }
+        self.bus.set_delegation(ActorId(10), advice.grants);
+        if !advice.alerts.iter().any(|a| a.request_runtime_pause) {
+            batch.extend(advice.commands);
+        }
+        for a in advice.alerts {
+            if a.request_runtime_pause {
+                pause_requested = true
+            }
+            if self.last_alert.get(&a.scope).is_none_or(|t| q >= t + 4) || a.request_runtime_pause {
+                self.last_alert.insert(a.scope, q);
+                alerts.push(a);
             }
         }
         let mut decisions = vec![];
         for (id, planner) in &mut self.ai {
             let p = self.reg.get(*id).unwrap();
-            let d = planner.plan_quarter(v, &self.reg, p, ActorId(id.0), &mut self.serial);
+            let policy = &self.policies[id];
+            let distances = self
+                .map
+                .distances_from(p.capital, season)
+                .map_err(|e| format!("{e:?}"))?;
+            let d = planner.plan_observed(
+                v,
+                &self.reg,
+                p,
+                ActorId(id.0),
+                &mut self.serial,
+                Some(LiveContext {
+                    distances,
+                    active_routes: &policy.route_priority_bps,
+                    council: &policy.council,
+                    effort: policy.effort,
+                    administration: policy.administration,
+                }),
+            );
             batch.extend(d.issued_command.clone());
             self.recent_ai.insert(*id, d.clone());
             decisions.push(d);
@@ -418,6 +572,7 @@ impl Game {
             }
         }
         let mut events = vec![];
+        let mut civic_events = vec![];
         for (id, p) in self.reg.iter() {
             let context = ContextEvidence {
                 neighbor_welfare_gap_bps: briefing::welfare_gap(world, &self.map, p.capital),
@@ -426,6 +581,16 @@ impl Game {
             };
             events.extend(self.sit.step_observed(v, p, context));
             let policy = self.policies.get_mut(id).unwrap();
+            let notes = policy.council.step(
+                q,
+                &mut policy.effort,
+                !policy.links.is_empty(),
+                policy.administration,
+                policy.proposal,
+            );
+            if *id == me {
+                civic_events = notes;
+            }
             let stock = &v.settlements[&p.capital];
             let reserve = p.shadow_reserve_target_bps[&p.capital];
             let matched = if self.autonomy {
@@ -440,6 +605,17 @@ impl Game {
                     policy.completed = Some(q);
                 }
             }
+            let a = &policy.council.assessment;
+            let goals = policy.completed.is_some()
+                && a.exchange_ready
+                && if self.autonomy {
+                    a.policy_ready && a.charter_ready
+                } else {
+                    a.cultivation_ready && a.residential_ready
+                };
+            if policy.chapter.update(q, goals, matched) && *id == me {
+                civic_events.push("ChapterCompleted".into());
+            }
         }
         let s = &v.settlements[&site(me)];
         let mut notes = events
@@ -448,9 +624,10 @@ impl Game {
             .map(|e| format!("{:?}/{:?}", e.kind, e.to_phase))
             .collect::<Vec<_>>();
         notes.extend(alerts.iter().map(|a| a.reason.clone()));
+        notes.extend(civic_events.clone());
         self.paused = pause_requested; // Only this authority acknowledges and stops the next tick.
-        self.history.push(json!({"q":q,"ledger":ledger,"decisions":&self.receipts[receipt_start..],"effort":self.policies[&me].effort,"reserve_bps":self.reg.get(me).unwrap().shadow_reserve_target_bps[&site(me)],"control_bps":self.reg.get(me).unwrap().mean_control_bps(),"population":s.population,"grain_g":s.grain_stock_g,"event":notes.join(" · "),"progress":self.policies[&me].progress,"production_g":s.last_production_g,"consumption_g":s.last_consumption_g,"market_net_g":s.last_market_net_g,"source":"FrozenWorldView/quarter","migration_correlated":s.last_net_migration}));
-        self.trace.push(json!({"q":q,"results":quarter_results,"pause_requested":pause_requested,"science":v.science_snapshot_hash,"ai":decisions,"orders":submissions,"alerts":alerts,"paused":self.paused,"events":events,"situations":self.sit.situations.values().collect::<Vec<_>>()}));
+        self.history.push(json!({"q":q,"chapter":self.policies[&me].chapter,"ledger":ledger,"council":self.policies[&me].council,"civic_events":civic_events,"mandates":self.grants.list(),"advice":advice.notes,"alerts":alerts,"decisions":&self.receipts[receipt_start..],"effort":self.policies[&me].effort,"reserve_bps":self.reg.get(me).unwrap().shadow_reserve_target_bps[&site(me)],"control_bps":self.reg.get(me).unwrap().mean_control_bps(),"population":s.population,"grain_g":s.grain_stock_g,"event":notes.join(" · "),"progress":self.policies[&me].progress,"production_g":s.last_production_g,"consumption_g":s.last_consumption_g,"market_net_g":s.last_market_net_g,"source":"FrozenWorldView/quarter","migration_correlated":s.last_net_migration}));
+        self.trace.push(json!({"q":q,"results":quarter_results,"civic_events":civic_events,"advice":advice.notes,"pause_requested":pause_requested,"science":v.science_snapshot_hash,"ai":decisions,"orders":submissions,"alerts":alerts,"paused":self.paused,"events":events,"situations":self.sit.situations.values().collect::<Vec<_>>()}));
         Ok(())
     }
     fn present(&mut self, v: &FrozenWorldView) -> Result<Vec<Value>, String> {
@@ -503,9 +680,9 @@ impl Game {
                 .values()
                 .filter(|s| s.polity_id == *id)
                 .collect::<Vec<_>>();
-            rows.push(json!({"id":id,"decisions":decisions,"effort":policy.effort,"administration":policy.administration,"profile":p.profile,"legitimacy_bps":p.legitimacy_bps,
+            rows.push(json!({"id":id,"council":policy.council,"route_priority_bps":policy.route_priority_bps,"mandates":if *id==self.player{self.grants.list()}else{vec![]},"decisions":decisions,"effort":policy.effort,"administration":policy.administration,"profile":p.profile,"legitimacy_bps":p.legitimacy_bps,
                 "guardrail_bps":if *id==self.player{Some(self.guardrail)}else{None},
-                "neighbors":neighbors,"ai_detail":self.recent_ai.get(id),"situations":situations,"members":p.members,"population":s.population,"grain_g":s.grain_stock_g,"control_bps":p.mean_control_bps(),"reserve_bps":p.shadow_reserve_target_bps[&p.capital],"strategy":self.ai.get(id).map_or("玩家".to_string(),|a|format!("{:?}",a.current_stance)),"links":policy.links,"agenda":if self.autonomy{"自治 ≥500bp · 结盟意向 ≥1 · 储备 ≤30%"}else{"储备 ≥35% · 存粮 >0 · 自治 ≤1000bp"},"progress":policy.progress,"situation":situation,"automation":if *id==self.player{self.tier}else{AutomationTier::Manual},"proposal":policy.proposal,"forecast_g":fc.h4.projected_grain_g,"forecast":fc,"distances":distances,"institutions_bps":s.institutions_bps,"market_net_g":s.last_market_net_g}));
+                "neighbors":neighbors,"ai_detail":self.recent_ai.get(id),"situations":situations,"members":p.members,"population":s.population,"grain_g":s.grain_stock_g,"control_bps":p.mean_control_bps(),"reserve_bps":p.shadow_reserve_target_bps[&p.capital],"strategy":self.ai.get(id).map_or("玩家".to_string(),|a|format!("{:?}",a.current_stance)),"links":policy.links,"agenda":if self.autonomy{"自治 ≥500bp · 联系意向 ≥1 · 储备 ≤30%"}else{"储备 ≥35% · 存粮 >0 · 自治 ≤1000bp"},"progress":policy.progress,"situation":situation,"automation":if *id==self.player{self.tier}else{AutomationTier::Manual},"proposal":policy.proposal,"forecast_g":fc.h4.projected_grain_g,"forecast":fc,"distances":distances,"institutions_bps":s.institutions_bps,"market_net_g":s.last_market_net_g}));
         }
         Ok(rows)
     }
@@ -534,8 +711,10 @@ pub fn run(input: &Input) -> Result<Value, String> {
     for q in 1..=input.turns {
         if book.resume(q, g.paused, &mut g.receipts) {
             g.paused = false;
+            g.last_alert.clear();
             g.tier = AutomationTier::Manual;
             g.auto = AutomationManager::default();
+            g.grants = Grants::default();
         }
         if g.paused {
             break;
@@ -550,12 +729,12 @@ pub fn run(input: &Input) -> Result<Value, String> {
     let rows = g.present(&v)?;
     let policy = &g.policies[&g.player];
     let outcome = json!({"status":if policy.completed.is_some(){"Completed"}else if v.quarter>=200{"HorizonReached"}else{"InProgress"},
-        "first_completed_q":policy.completed,"current_progress_bps":policy.progress,"end_q":200,
+        "chapter":policy.chapter,"first_completed_q":policy.completed,"current_progress_bps":policy.progress,"end_q":200,
         "scope":"SHADOW_AGENDA_ONLY"});
     let chart = briefing::display_history(&g.history, 120);
     let parameters = briefing::parameters();
     let parameters_sha = format!("{:x}", Sha256::digest(parameters.to_string().as_bytes()));
-    let mut output = json!({"protocol":"HTM-PROTO-REPLAY-V4-ISOLATED","schedule":book.log,"parameters":parameters,"parameter_sha256":parameters_sha,"chart":chart,"outcome":outcome,"rng":crate::rng::PROTO_RNG_VERSION,"registry":civ_protocol::authority::REGISTRY_SHA256,"assumptions":"shadow objectives, last flow persistence, 200/1500 bp loss, grain-only need; no policy writes","input":input,"quarter":v.quarter,"player":input.player,"scenario":input.scenario,"paused":g.paused,"polities":rows,"history":g.history,"receipts":g.receipts,"science_hash":v.science_snapshot_hash,"trace":g.trace,"audit":g.bus.receipt_log()});
+    let mut output = json!({"protocol":"HTM-PROTO-REPLAY-V5-ISOLATED","schedule":book.log,"parameters":parameters,"parameter_sha256":parameters_sha,"chart":chart,"outcome":outcome,"rng":crate::rng::PROTO_RNG_VERSION,"registry":civ_protocol::authority::REGISTRY_SHA256,"assumptions":"shadow objectives, last flow persistence, 200/1500 bp loss, grain-only need; no policy writes","input":input,"quarter":v.quarter,"player":input.player,"scenario":input.scenario,"paused":g.paused,"polities":rows,"history":g.history,"receipts":g.receipts,"science_hash":v.science_snapshot_hash,"trace":g.trace,"audit":g.bus.receipt_log()});
     output["hash"] = json!(format!(
         "{:x}",
         Sha256::digest(output.to_string().as_bytes())

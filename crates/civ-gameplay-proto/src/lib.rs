@@ -5,7 +5,9 @@
 pub mod ai_planner;
 pub mod automation;
 mod briefing;
+pub mod council;
 pub mod decision;
+mod grants;
 pub mod ledger;
 pub mod polity;
 pub mod replay;

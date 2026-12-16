@@ -24,6 +24,7 @@ pub struct AutomationRule {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AutomationAlert {
+    pub scope: DecisionTarget,
     pub quarter: u64,
     pub polity_id: PolityId,
     pub settlement_id: SettlementId,
@@ -69,16 +70,17 @@ impl AutomationManager {
             let Some(rule) = rule else {
                 continue;
             };
-            let Some(snap) = view.settlements.get(&sid) else {
+            if rule.tier == AutomationTier::Manual {
                 continue;
-            };
-            let fc = evaluate_settlement_forecast(snap);
-            if let RationCoverage::QuartersBps(cov) = fc.ration_coverage {
-                if rule.tier == AutomationTier::Manual {
-                    continue;
-                }
+            }
+            let coverage = view
+                .settlements
+                .get(&sid)
+                .map(|s| evaluate_settlement_forecast(s).ration_coverage);
+            if let Some(RationCoverage::QuartersBps(cov)) = coverage {
                 if cov <= rule.min_coverage_guardrail_bps || polity.legitimacy_bps < 2500 {
                     alerts.push(AutomationAlert {
+                        scope: rule.scope,
                         quarter: view.quarter,
                         polity_id: polity.id,
                         settlement_id: sid,
@@ -111,12 +113,36 @@ impl AutomationManager {
                         },
                     });
                 }
+            } else {
+                alerts.push(AutomationAlert {
+                    scope: rule.scope,
+                    quarter: view.quarter,
+                    polity_id: polity.id,
+                    settlement_id: sid,
+                    reason: "UNKNOWN_RATION_COVERAGE".into(),
+                    request_runtime_pause: rule.auto_pause_on_guardrail,
+                });
             }
         }
 
-        if !alerts.is_empty() {
+        // One alert per domain per quarter, preserving all affected settlement IDs in the record.
+        let mut grouped: BTreeMap<DecisionTarget, AutomationAlert> = BTreeMap::new();
+        for a in alerts {
+            grouped
+                .entry(a.scope)
+                .and_modify(|entry| {
+                    entry
+                        .reason
+                        .push_str(&format!(" · S{}:{}", a.settlement_id.0, a.reason));
+                    entry.request_runtime_pause |= a.request_runtime_pause;
+                })
+                .or_insert(a);
+        }
+        if grouped.values().any(|a| a.request_runtime_pause)
+            || grouped.contains_key(&DecisionTarget::Polity(polity.id))
+        {
             commands.clear();
         }
-        (commands, alerts)
+        (commands, grouped.into_values().collect())
     }
 }

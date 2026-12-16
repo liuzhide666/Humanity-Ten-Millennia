@@ -1,18 +1,18 @@
 {
   "pack_id": "valley_012",
-  "version": "0.1.2-proto.1",
+  "version": "0.1.2-proto.2",
   "aesthetic_direction": "archaeological_naturalism",
   "license": "CC0-1.0",
   "asset_count": 19,
-  "total_triangles": 2486,
+  "total_triangles": 3466,
   "assets": [
     {
       "name": "round_house",
       "file": "round_house.glb",
-      "bytes": 13276,
-      "sha256": "bd5676b2472b3974a842ca4555e06803225bc41610fb795a051f8b6bad14f2ac",
-      "vertices": 396,
-      "triangles": 132,
+      "bytes": 26848,
+      "sha256": "e431409000f090471d88f661aeb5a256c2edc1bcd44a1741f8b59f7a65507c71",
+      "vertices": 840,
+      "triangles": 280,
       "bounds_min": [
         -1.38,
         0.0,
@@ -20,7 +20,7 @@
       ],
       "bounds_max": [
         1.38,
-        2.03,
+        2.17,
         1.38
       ],
       "category": "architecture",
@@ -29,19 +29,19 @@
     {
       "name": "longhouse",
       "file": "longhouse.glb",
-      "bytes": 10912,
-      "sha256": "e0dbce21e1d2cfb5ac27cabd2c651bc4dbdbdca0bf144892db049a797d314a24",
-      "vertices": 306,
-      "triangles": 102,
+      "bytes": 27276,
+      "sha256": "bc2071acef4484887462c5bd0eb87c58e8af4058152cfc9674adacc4eaf6ae57",
+      "vertices": 858,
+      "triangles": 286,
       "bounds_min": [
         -1.25,
         0.0,
-        -2.1
+        -2.165
       ],
       "bounds_max": [
         1.25,
-        2.2,
-        2.1
+        2.245,
+        2.165
       ],
       "category": "architecture",
       "glb_validation": "OK"
@@ -49,10 +49,10 @@
     {
       "name": "semi_subterranean",
       "file": "semi_subterranean.glb",
-      "bytes": 7960,
-      "sha256": "2f3eab53328d80ff7ab6afeb286fb95638afbb48c0246814e0289ff196c57302",
-      "vertices": 216,
-      "triangles": 72,
+      "bytes": 12372,
+      "sha256": "90b4f79f58c038357cff87f5b28cf536a6d437157d588206de7f195909aa3bc9",
+      "vertices": 360,
+      "triangles": 120,
       "bounds_min": [
         -1.55,
         0.0,
@@ -61,7 +61,7 @@
       "bounds_max": [
         1.55,
         1.22,
-        1.4741
+        1.56
       ],
       "category": "architecture",
       "glb_validation": "OK"
@@ -69,19 +69,19 @@
     {
       "name": "granary_shed",
       "file": "granary_shed.glb",
-      "bytes": 12148,
-      "sha256": "b2f58e497654e8b5bc1866a664d79e6ac26b39c95d3f04b8fd5f638e93455142",
-      "vertices": 378,
-      "triangles": 126,
+      "bytes": 20036,
+      "sha256": "d21bc5ef3388110d5628cfbe73948b81316b2302cb7d9ec8ec2504392415eccf",
+      "vertices": 630,
+      "triangles": 210,
       "bounds_min": [
         -0.96,
         0.0,
-        -1.075
+        -1.095
       ],
       "bounds_max": [
         0.96,
-        2.34,
-        1.075
+        2.385,
+        1.15
       ],
       "category": "architecture",
       "glb_validation": "OK"
@@ -90,7 +90,7 @@
       "name": "threshing_floor",
       "file": "threshing_floor.glb",
       "bytes": 28880,
-      "sha256": "f781d5cca3fad26d7577711487eac93eaeca88bc2609fce6071bd09f92389d83",
+      "sha256": "25cd45f64c66f9e0a9143774997478e8653f06f109efbb446e741ff78adab20f",
       "vertices": 1020,
       "triangles": 340,
       "bounds_min": [
@@ -109,10 +109,10 @@
     {
       "name": "workshop",
       "file": "workshop.glb",
-      "bytes": 13732,
-      "sha256": "e727e78152f27212a746c2f96778be9c01284dfa9e18a9a359c8c27f4563561f",
-      "vertices": 414,
-      "triangles": 138,
+      "bytes": 39172,
+      "sha256": "e336143b62db09b17e29c4452c3bd478e5d90cc588e2417ddcf0f0576e5837a6",
+      "vertices": 1314,
+      "triangles": 438,
       "bounds_min": [
         -1.23,
         0.0,
@@ -129,10 +129,10 @@
     {
       "name": "wooden_bridge",
       "file": "wooden_bridge.glb",
-      "bytes": 18800,
-      "sha256": "c3207d1ce3e756f2c14771fbda1aa47cc0834dbb02aebe72ace7b9d3c1f82299",
-      "vertices": 684,
-      "triangles": 228,
+      "bytes": 31636,
+      "sha256": "aa9417622a21bdeb3bd76364a83da846000baa0d44c7bb2bcb54cab633209dbb",
+      "vertices": 1152,
+      "triangles": 384,
       "bounds_min": [
         -1.8,
         0.0,
@@ -150,7 +150,7 @@
       "name": "palisade_fence",
       "file": "palisade_fence.glb",
       "bytes": 28172,
-      "sha256": "a5d87425fa9e50716ee75d110bf546428c4931da527cd7d66f2510c421902ea7",
+      "sha256": "2a3887d378659025eee34d7bc7eef54cff9afd32256ac28d17a027ffdb324ecf",
       "vertices": 1044,
       "triangles": 348,
       "bounds_min": [
@@ -170,7 +170,7 @@
       "name": "tree_willow",
       "file": "tree_willow.glb",
       "bytes": 7932,
-      "sha256": "c0fa07b6f771bfa65adaaafbc2861b41a7dd45a739259af6cda1936439791eb9",
+      "sha256": "736467557aa338672a5f8b47f8f0387b28b47765003338259bd5ca92dd584504",
       "vertices": 240,
       "triangles": 80,
       "bounds_min": [
@@ -190,7 +190,7 @@
       "name": "tree_pine",
       "file": "tree_pine.glb",
       "bytes": 7124,
-      "sha256": "00c593057b920d84e70d6d0e834496dd9441aa5e1fb643d71d5eb22a730caf16",
+      "sha256": "65ec34c9d806ed21c905a21357c62a51c33b86c281a5b0b91fb61d926f6882a2",
       "vertices": 210,
       "triangles": 70,
       "bounds_min": [
@@ -210,7 +210,7 @@
       "name": "tree_oak",
       "file": "tree_oak.glb",
       "bytes": 10420,
-      "sha256": "cb570a63990235b6ce3d1d5482e35ee5501885b23521ab5db627306e45d96baa",
+      "sha256": "e3cc0943e6a4b31ca402046b08bb5fad6ff91f850e600cb1f6164b360546f37f",
       "vertices": 336,
       "triangles": 112,
       "bounds_min": [
@@ -230,7 +230,7 @@
       "name": "shrub_bush",
       "file": "shrub_bush.glb",
       "bytes": 8248,
-      "sha256": "c3eb45d00717e1cf80ec46d2c86a7cd6e46164c8a32f11bc65ca1b91c91fc462",
+      "sha256": "5d50523c94cd977c6769b86618d8f0b6c24d9de267e444d764c3f590d905fae9",
       "vertices": 252,
       "triangles": 84,
       "bounds_min": [
@@ -250,7 +250,7 @@
       "name": "grass_tuft",
       "file": "grass_tuft.glb",
       "bytes": 4132,
-      "sha256": "1fd530211200ddc99cd3b36ad4b13dedafb2fbfc71634dbfea98bcbda61c0066",
+      "sha256": "608886f5415870b718434b4352979ec0efad0632707405d086a616dcd4f8f609",
       "vertices": 120,
       "triangles": 40,
       "bounds_min": [
@@ -269,10 +269,10 @@
     {
       "name": "reed_clump",
       "file": "reed_clump.glb",
-      "bytes": 5384,
-      "sha256": "1f84be8af2863bddf8a8f1cd4f925a8bc9445c4f513b18ee84f1a55a619456a2",
-      "vertices": 168,
-      "triangles": 56,
+      "bytes": 8872,
+      "sha256": "0ff845eb505a72681fcc9550f83db0b8008aad0cea539f96ac8740e3d5d63fd6",
+      "vertices": 276,
+      "triangles": 92,
       "bounds_min": [
         -0.1932,
         0.0,
@@ -280,7 +280,7 @@
       ],
       "bounds_max": [
         0.146,
-        1.21,
+        1.29,
         0.2935
       ],
       "category": "vegetation",
@@ -290,7 +290,7 @@
       "name": "rock_boulder",
       "file": "rock_boulder.glb",
       "bytes": 4300,
-      "sha256": "8b6ea1de41b3581c6e30666760caf8d01b50063009f1d232b0add9053cec66cc",
+      "sha256": "b8bee467a9f78789cf464626c2337064cbb0842d72576c58f86ffe8697585941",
       "vertices": 126,
       "triangles": 42,
       "bounds_min": [
@@ -310,7 +310,7 @@
       "name": "rock_scree",
       "file": "rock_scree.glb",
       "bytes": 14128,
-      "sha256": "2e1de136ebc908fcdc92e9ec343d52964fe842feb7eac10d8b498c339c800842",
+      "sha256": "11865ca94967dbec1112e8cc06f7fa642b4d6ed61cb963bdddbac2691cce1008",
       "vertices": 504,
       "triangles": 168,
       "bounds_min": [
@@ -330,7 +330,7 @@
       "name": "rock_ledge",
       "file": "rock_ledge.glb",
       "bytes": 4292,
-      "sha256": "caa0d1176edd3dad7944b6b7af292ab5445fee4fb29194bd6cab09d3a1872200",
+      "sha256": "87c9d90cc049d8ae05fbafdd4486fd0877b5a4446625c67a280d64bb923b7cd3",
       "vertices": 126,
       "triangles": 42,
       "bounds_min": [
@@ -350,7 +350,7 @@
       "name": "rock_pebble_cluster",
       "file": "rock_pebble_cluster.glb",
       "bytes": 17428,
-      "sha256": "b21281db46488fc67fd26cdc876220699295f1a3682dd5c37fe7ffb1d17d4466",
+      "sha256": "81c79f51601e931fb34ca3cd4d810fe9e0ac260085d75f5d0bce90fe758d3da7",
       "vertices": 630,
       "triangles": 210,
       "bounds_min": [
@@ -369,10 +369,10 @@
     {
       "name": "field_terrace",
       "file": "field_terrace.glb",
-      "bytes": 9140,
-      "sha256": "c7f961a59accf824ba77815850b9c8c0f3fe7547e994f55950f32cdf453bf132",
-      "vertices": 288,
-      "triangles": 96,
+      "bytes": 11680,
+      "sha256": "0f956fc7e5a614edd1b19921aade5e854d67172c95bcc41907ee72bb92c75dd2",
+      "vertices": 360,
+      "triangles": 120,
       "bounds_min": [
         -1.1,
         0.0,

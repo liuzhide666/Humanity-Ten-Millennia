@@ -3,6 +3,8 @@ extends ColorRect
 signal dismissed
 signal guardrail
 
+const Docket := preload("res://view/civic_docket.gd")
+var docket := Docket.new()
 const Board := preload("res://view/council_map.gd")
 const Brief := preload("res://view/council_report.gd")
 const SITES := ["河湾","黄土台地","沼泽边缘","山麓","冲积扇","高地草原"]
@@ -34,6 +36,9 @@ var progress := ProgressBar.new()
 var council_source := Label.new()
 var notice := Label.new()
 var next_id := 1
+const bookkeeper := preload("res://view/council_archive.gd")
+var books := OptionButton.new()
+var restore: Button
 
 func button(parent: Control, caption: String, action: Callable, hint := "") -> Button:
 	var b := Button.new()
@@ -85,6 +90,12 @@ func _ready() -> void:
 	seed.custom_minimum_size.x = 195
 	setup.add_child(seed)
 	button(setup, "重新开局", restart, "按左侧剧本、聚落与种子重开。当前隔离记录会被替换，不改科学档。")
+	button(setup,"记下本局",record_run,"只把剧本和原型命令写入独立记录。不会覆盖已有记录或改动科学存档。")
+	books.custom_minimum_size.x=239
+	setup.add_child(books)
+	restore=button(setup,"续接记录",resume_run,"按命令重跑，仅结果相同才替换当前议事局。如需保留当前进度，请先记下本局。")
+	bookkeeper.populate(books,"")
+	restore.disabled=books.disabled
 	status.add_theme_color_override("font_color", GOLD)
 	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	page.add_child(status)
@@ -114,6 +125,13 @@ func _ready() -> void:
 	progress.show_percentage = false
 	progress.custom_minimum_size.y = 7
 	progress.tooltip_text = "仅为影子议程分。每个合格季度增加 5 个百分点，未满足时退 1 个百分点。"
+	var back := StyleBoxFlat.new()
+	back.bg_color=Color("1c3641")
+	back.set_corner_radius_all(4)
+	progress.add_theme_stylebox_override("background",back)
+	var fill:StyleBoxFlat=back.duplicate()
+	fill.bg_color=TEAL
+	progress.add_theme_stylebox_override("fill",fill)
 	main.add_child(progress)
 	detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	detail.add_theme_font_size_override("font_size", 16)
@@ -148,10 +166,11 @@ func _ready() -> void:
 	button(mandate, "设覆盖护栏", func(): act("guardrail",roundi(floor_input.value * 100)), "委托下口粮覆盖度低于或等于该阈值时，季度引擎确认暂停。100% 为一季。")
 	var respond := row(controls)
 	respond.add_child(situation)
+	situation.item_selected.connect(func(_i): update_approach())
 	for option in ["观察", "稳定", "加速"]:
 		approach.add_item(option)
 	respond.add_child(approach)
-	respond_button = button(respond, "回应情境", react, "1 点 · 仅能回应执政邦处于升级或高潮期的事件")
+	respond_button = button(respond, "回应情境", react, "1 点 · 仅能回应执政邦处于升级或高潮期的事件。只改变研究进度，不会触发实物分配。")
 	var time := row(controls)
 	for n in [1, 4, 12]:
 		button(time, "推进 %d 季" % n, advance.bind(n))
@@ -159,8 +178,12 @@ func _ready() -> void:
 	var guide := Label.new()
 	guide.text = "每项决策推进 1 季，仅作用于执政邦。"
 	time.add_child(guide)
+	main.add_child(docket)
+	main.move_child(docket,controls.get_index())
+	docket.section_changed.connect(_section)
+	docket.submit.connect(func(a,v,extra): act(a,v,1,extra))
 	var reports := row(main)
-	for section in ["命令回执","逐季历史","粮食预测","资源总账","邻邦研判","制度与劳作","历史情境","权限与依据"]:
+	for section in ["命令回执","逐季历史","粮食预测","资源总账","邻邦研判","制度与劳作","历史情境","权限与依据","施政议事"]:
 		log_mode.add_item(section)
 	log_mode.item_selected.connect(func(_i): render_log())
 	reports.add_child(log_mode)
@@ -175,6 +198,16 @@ func _ready() -> void:
 	history.add_theme_font_size_override("font_size", 16)
 	history.add_theme_color_override("font_readonly_color",Color("e8e3d3"))
 	main.add_child(history)
+
+func _section(active:bool)->void:
+	for i in controls.get_child_count()-1:
+		controls.get_child(i).visible=not active
+	var choice:=0
+	if active:
+		if docket.selected==8 and not state.is_empty(): focus_polity(str(int(state.player)))
+		choice=6 if docket.selected==8 else (4 if docket.selected==7 else 8)
+	log_mode.select(choice)
+	render_log()
 
 func enter() -> void:
 	show()
@@ -196,11 +229,19 @@ func takeover() -> void:
 	else:
 		act("automation",0)
 
+func update_approach() -> void:
+	if situation.disabled or state.is_empty():return
+	for item in state.polities[int(state.player)-1].situations:
+		if item.id==situation.get_selected_id():
+			for i in 3: approach.set_item_text(i,Brief.ANSWERS[item.kind][i])
+			approach.select(0)
+			break
+
 func react() -> void:
 	if situation.selected >= 0 and not respond_button.disabled:
 		act("respond",approach.selected+1)
 
-func act(action: String, value: int, count := 1) -> void:
+func act(action: String, value: int, count := 1, extra:Dictionary = {}) -> void:
 	if state.is_empty() or state.quarter >= 200:
 		return
 	if state.paused and action != "resume":
@@ -212,13 +253,34 @@ func act(action: String, value: int, count := 1) -> void:
 		var command := {"command_id":trial.turns*1000000+int(state.player)*10000+next_id, "submitted_q":int(state.quarter), "q":trial.turns, "action":action, "value":value}
 		if action=="respond" and situation.selected >= 0:
 			command["situation_id"] = situation.get_selected_id()
+		for key in ["destination","threshold_bps","situation_id"]:
+			if key in extra:
+				command[key]=extra[key]
 		trial.commands.append(command)
 		log_mode.select(0)
 	else:
 		log_mode.select(1)
 	run_trial(trial)
 
-func run_trial(trial: Dictionary) -> void:
+func record_run()->void:
+	if state.is_empty():return
+	var key:String=bookkeeper.save_request(request,state.hash)
+	if key.is_empty():
+		status.text="未写入：无法确认记录完整。原局未变。"
+		return
+	bookkeeper.populate(books,key)
+	restore.disabled=books.disabled
+	status.text="本局已记录 · 仅本机研究命令，未改科学存档 · "+str(state.hash).left(16)
+
+func resume_run()->void:
+	if books.disabled or books.selected<0:return
+	var entry:Dictionary=bookkeeper.read_entry(books.get_selected_metadata())
+	if entry.is_empty():
+		status.text="记录不完整，原局未变。"
+		return
+	run_trial(entry.trial,entry.expected)
+
+func run_trial(trial: Dictionary,expected: String="") -> void:
 	var exe := "civ-proto-sim" + (".exe" if OS.get_name() == "Windows" else "")
 	var path := ProjectSettings.globalize_path("res://" + exe) if OS.has_feature("editor") else OS.get_executable_path().get_base_dir().path_join(exe)
 	var output := []
@@ -238,10 +300,17 @@ func run_trial(trial: Dictionary) -> void:
 		args = ["hex:" + serialized.to_utf8_buffer().hex_encode()]
 	var code := OS.execute(path, args, output) if FileAccess.file_exists(path) else -1
 	var reply: Variant = JSON.parse_string("".join(output)) if not output.is_empty() and not str(output[0]).is_empty() else null
-	if code != 0 or not reply is Dictionary or not reply.has("polities") or reply.polities.size() != 6 or not reply.has("schedule") or reply.protocol!="HTM-PROTO-REPLAY-V4-ISOLATED":
-		status.text = "未更新 · " + (str(reply.error) if reply is Dictionary and reply.has("error") else "请检查独立模拟程序 " + exe + " 与 V4 协议")
+	if code != 0 or not reply is Dictionary or not reply.has("polities") or reply.polities.size() != 6 or not reply.has("schedule") or reply.protocol!="HTM-PROTO-REPLAY-V5-ISOLATED":
+		status.text = "未更新 · " + (str(reply.error) if reply is Dictionary and reply.has("error") else "请检查独立模拟程序 " + exe + " 与 V5 协议")
 		controls.visible = not state.is_empty()
 		return
+	if not expected.is_empty():
+		if reply.get("hash")!=expected:
+			status.text="复演摘要不符，未替换原局。"
+			return
+		scenario.select(1 if trial.scenario=="autonomy" else 0)
+		player.select(int(trial.player)-1)
+		seed.value=trial.seed
 	request = trial
 	state = reply
 	next_id = 1
@@ -250,10 +319,13 @@ func run_trial(trial: Dictionary) -> void:
 	var id := int(state.player)
 	var home: Dictionary = state.polities[id-1]
 	title.text = "%s   /   %s执政   ·   第 %d / 200 季" % ["河谷农业发展" if state.scenario == "agriculture" else "地方自治试验", SITES[id-1],state.quarter]
+	var chapter: Dictionary=state.outcome.chapter
 	var awarded := "达成于第 %d 季" % state.outcome.first_completed_q if state.outcome.status=="Completed" else ("期限届满，未达成" if state.quarter>=200 else "进行中")
 	notice.text = "本邦议程   %.0f%%   ·   %s    /    %s" % [home.progress/100.0,home.agenda,awarded]
+	if state.outcome.status=="Completed":
+		notice.text += "  /  " + ("进阶达成 · 第 %d 季"%chapter.completed_q if chapter.completed_q!=null else "进阶 %d / 4 · 详见施政议事"%chapter.streak_q)
 	progress.value = home.progress/100.0
-	status.text = "治理点 %d/%d，每季恢复 1 点   ·   %s   ·   覆盖护栏 %.1f%%   /   种子 %d   /   回放 %s" % [home.effort, state.parameters.effort.cap,Brief.term(home.automation),home.guardrail_bps/100.0,request.seed,str(state.hash).left(14)]
+	status.text = "治理点 %d/%d，每季恢复 1 点   ·   粮储%s   ·   覆盖护栏 %.1f%%   /   种子 %d   /   回放 %s" % [home.effort, state.parameters.effort.cap,Brief.term(home.automation),home.guardrail_bps/100.0,request.seed,str(state.hash).left(14)]
 	status.tooltip_text = "原型回放 " + str(state.hash) + "\n科学快照 " + str(state.get("science_hash","未知"))
 	controls.visible = state.quarter < 200
 	resume_button.visible = state.paused
@@ -266,6 +338,7 @@ func run_trial(trial: Dictionary) -> void:
 		situation.add_item("本邦暂无可回应情境")
 	situation.disabled = respond_button.disabled
 	approach.disabled = respond_button.disabled
+	update_approach()
 	if home.automation in ["Manual","Assisted","Delegated"]:
 		automation.select(["Manual","Assisted","Delegated"].find(home.automation))
 	var alerts := []
@@ -281,10 +354,12 @@ func run_trial(trial: Dictionary) -> void:
 			if item.phase in ["Escalating","Climax"]:
 				alerts.append({"severity_rank":2 if p.id==id else 1,"title":label+" · "+Brief.term(item.kind)+" "+Brief.term(item.phase)})
 	outliner.update_outliner(alerts,entries)
-	if state.quarter==0:
+	if state.quarter==0 or not expected.is_empty():
 		destination.select(id%6)
 		reserve.value = home.reserve_bps/100.0
 		floor_input.value = home.guardrail_bps/100.0
+	docket.set_result(state)
+	docket.actions.visible=state.quarter<200 and docket.selected!=0
 	focus_polity(str(id))
 
 func focus_polity(key: String) -> void:
@@ -299,12 +374,14 @@ func focus_polity(key: String) -> void:
 	render_log()
 
 func council_report() -> String:
+	if log_mode.selected==8:
+		return Docket.ledger(state)
 	return Brief.report(state,focus_id,log_mode.selected)
 
 func render_log() -> void:
 	if state.is_empty():
 		return
-	var is_home := log_mode.selected in [0,1,3,7]
+	var is_home := log_mode.selected in [0,1,3,7,8]
 	var id := int(state.player) if is_home else focus_id
 	council_source.text = "%s · S%d %s   /   季度 %d   /   只读观测与影子回执分列" % ["执政邦" if is_home else "当前所选",id,SITES[id-1],state.quarter]
 	history.text = council_report()

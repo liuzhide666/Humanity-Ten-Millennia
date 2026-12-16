@@ -27,6 +27,9 @@ var target_water := Color("#507981")
 var last_dwellings := {}
 var valley_props: Node3D
 var occupied: Array[Vector3] = []
+var anchor_failures:=PackedStringArray()
+const LOCAL_THATCH := {"101":"c69c64","102":"ad7446","103":"a7935d","104":"906344","105":"d7ab61","106":"ad9169"}
+var field_tint:=Color.WHITE
 var slots := {}
 var terraces: Array[Vector3] = []
 var wind_time := 0.0
@@ -34,12 +37,30 @@ var wind_time := 0.0
 func _reserve(p: Vector2, radius: float) -> bool:
 	if absf(p.x-river_at(p.y)) < river_half(p.y)+2.0+1.5*radius:
 		return false
+	return _claim(p,radius)
+
+func _reserve_bank(p:Vector2,radius:float)->bool:
+	if height(p.x,p.y)<-0.66:return false
+	for corner in [Vector2.RIGHT,Vector2.LEFT,Vector2.UP,Vector2.DOWN]:
+		var edge:Vector2=p+corner*radius
+		if height(edge.x,edge.y)<-0.84:return false
+	return _claim(p,radius)
+
+func _claim(p:Vector2,radius:float)->bool:
 	for disk in occupied:
 		if p.distance_squared_to(Vector2(disk.x,disk.y)) < pow(radius+disk.z,2):
 			return false
 	occupied.append(Vector3(p.x,p.y,radius))
 	return true
 
+
+func _utility(base:Vector2,desired:Vector2,radius:float,label:String)->Vector2:
+	# Respect earlier reservations even if a terrace changes or is constrained.
+	for n in 161:
+		var offset:=desired+Vector2.from_angle(n*Geometry.GOLDEN_ANGLE)*sqrt(n*0.18)
+		if offset.length()+radius<=8.9 and _reserve(base+offset,radius):return offset
+	anchor_failures.append(label)
+	return Vector2.INF
 
 func build(map: Dictionary) -> void:
 	config = JSON.parse_string(FileAccess.get_file_as_string(Assets + "terrain.json"))
@@ -92,7 +113,7 @@ func build(map: Dictionary) -> void:
 			Vector3((stripe - 3) * 0.252, 0.077, 0)))
 	valley_props = ValleyProps.new()
 	add_child(valley_props)
-	valley_props.build_props(anchors, height, river_at, river_half, int(map.visual_seed), _reserve)
+	valley_props.build_props(anchors, height, river_at, river_half, int(map.visual_seed), _reserve, _reserve_bank)
 	for id: String in sites:
 		_create_district(id)
 	for id: String in sites:
@@ -211,9 +232,9 @@ func _create_district(id: String) -> void:
 	var dwellings := Node3D.new()
 	plot.add_child(dwellings)
 	var base := Vector2(center.x,center.z)
-	_reserve(base+Vector2(3.4,0),1.58)
-	_reserve(base+Vector2(1.3,-3.95),0.85)
-	_reserve(base+Vector2(4.2,-2.7),1.06)
+	var granary_at:=_utility(base,Vector2(3.4,0),1.58,id+"/silo")
+	var workshop_at:=_utility(base,Vector2(1.3,-3.95),0.87,id+"/workshop")
+	var quarry_at:=_utility(base,Vector2(4.2,-2.7),1.16,id+"/quarry")
 	var offsets: Array[Vector2] = []
 	for i in 850:
 		var pos := Vector2.from_angle(i*Geometry.GOLDEN_ANGLE+int(id))*sqrt(i*0.078)
@@ -235,7 +256,10 @@ func _create_district(id: String) -> void:
 	silo_shape.top_radius = 0.77
 	silo_shape.bottom_radius = 0.88
 	var silo := _mesh_node(plot, silo_shape, _mat(Color("#ac9068")))
-	silo.position = Vector3(3.4,0.65,0)
+	var floor_at:=0.0
+	if granary_at.is_finite():
+		floor_at=height(center.x+granary_at.x,center.z+granary_at.y)-center.y
+		silo.position = Vector3(granary_at.x,0.65+floor_at,granary_at.y)
 	var roof := CylinderMesh.new()
 	roof.radial_segments = 8
 	roof.top_radius = 0.0
@@ -243,9 +267,11 @@ func _create_district(id: String) -> void:
 	roof.height = 0.65
 	var cap := _mesh_node(silo, roof, _mat(Color(config.proxy_materials.thatch)))
 	cap.position.y = 0.9
-	var workshop := _house(plot, Vector2(1.3, -3.95), center, 0.5, Color("#897d62"))
+	var workshop := _house(plot,workshop_at if workshop_at.is_finite() else Vector2.ZERO,center,0.5,Color("#897d62"))
 	var stones := Node3D.new()
 	plot.add_child(stones)
+	if quarry_at.is_finite():
+		stones.position=Vector3(quarry_at.x-4.23,height(center.x+quarry_at.x,center.z+quarry_at.y)-center.y,quarry_at.y+2.8)
 	var rock := SphereMesh.new()
 	rock.radial_segments = 5
 	rock.rings = 3
@@ -256,7 +282,7 @@ func _create_district(id: String) -> void:
 		stone.position = Vector3(3.7 + (j % 3) * 0.53, 0.15 + (j % 2) * 0.095, -2.55 - floor(j / 3.0) * 0.5)
 		stone.scale = Vector3(1.2, 0.8, 0.78)
 	districts[id] = {"dwellings":dwellings, "field":farms, "trees":null, "ring":marker,
-		"granary":silo, "workshop":workshop, "quarry":stones}
+		"silo_ground":floor_at,"silo_ok":granary_at.is_finite(),"workshop_ok":workshop_at.is_finite(),"quarry_ok":quarry_at.is_finite(),"granary":silo, "workshop":workshop, "quarry":stones}
 
 func _make_woodland(parent: Node3D, origin: Vector3, id: int) -> MultiMesh:
 	var crown := CylinderMesh.new()
@@ -360,12 +386,12 @@ func apply(snapshot: Dictionary, mode: int, chosen: String) -> void:
 		var forestry: MultiMesh = district.trees
 		forestry.visible_instance_count = roundi(int(forestry.get_meta("placed")) * clampf(float(stocks.forest_m3) / float(snapshot.forest_capacity_m3), 0.0, 1.0))
 		forestry.get_meta("shade").visible_instance_count=forestry.visible_instance_count
-		district.granary.visible = int(stocks.granary_capacity_g) > 0
+		district.granary.visible = district.silo_ok and int(stocks.granary_capacity_g) > 0
 		var silo_scale := 0.72 + clampf(log(1.0 + int(stocks.granary_capacity_g) / 10000000.0) * 0.22, 0.0, 0.82)
 		district.granary.scale = Vector3.ONE * silo_scale
-		district.granary.position.y = 0.65*silo_scale
-		district.workshop.visible = float(stocks.tools_units) > 0.0
-		district.quarry.visible = float(stocks.stone_deposit_kg) > 0.0
+		district.granary.position.y = 0.65*silo_scale + district.silo_ground
+		district.workshop.visible = district.workshop_ok and float(stocks.tools_units) > 0.0
+		district.quarry.visible = district.quarry_ok and float(stocks.stone_deposit_kg) > 0.0
 		var count := Geometry.dwelling_count(int(site.population))
 		if int(last_dwellings.get(id, -1)) != count:
 			var offsets: Array = slots[id].slice(0,count)
@@ -375,7 +401,7 @@ func apply(snapshot: Dictionary, mode: int, chosen: String) -> void:
 				plot.remove_child(old)
 				old.queue_free()
 			for i: int in range(plot.get_child_count(), offsets.size()):
-				var house := _house(plot, offsets[i], anchors[id], float(i) * 1.19, Color(config.proxy_materials.thatch))
+				var house := _house(plot, offsets[i], anchors[id], float(i) * 1.19, Color(LOCAL_THATCH[id]).lightened(0.025*(i%4)))
 				if id=="103":
 					house.scale=Vector3.ONE*0.89
 			last_dwellings[id] = count
@@ -396,12 +422,26 @@ func transition(delta: float) -> void:
 	if motion:
 		wind_time += delta
 	water_material.set_shader_parameter("flow_time",wind_time)
+	valley_props.atmosphere(wind_time,ground_tint,motion)
 	var amount := Geometry.blend_fraction(delta, 0.42) if motion else 1.0
 	var palette: Dictionary = config.palette
 	ground_tint = ground_tint.lerp(target_color, amount)
 	terrain_material.set_shader_parameter("season",ground_tint)
 	canopy_material.albedo_color = canopy_material.albedo_color.lerp(Color(palette.canopy[target_season]), amount)
-	field_material.albedo_color = field_material.albedo_color.lerp(Color(palette.fields[target_season]), amount)
+	field_tint = field_tint.lerp(Color(palette.fields[target_season]),amount)
+	field_material.albedo_color=field_tint
+	# One shared row mesh: shoots emerge, ripen, then return to stubble.
+	var season_height:float=[0.085,0.245,0.125,0.02][target_season]
+	var stalk:=furrow_mesh.mesh as BoxMesh
+	var next_height:=lerpf(stalk.size.y,season_height,amount)
+	if absf(next_height-stalk.size.y)>0.001:
+		stalk.size.y=next_height
+		for i in furrow_mesh.instance_count:
+			var t:=furrow_mesh.get_instance_transform(i)
+			t.origin.y=0.067+next_height*0.5
+			furrow_mesh.set_instance_transform(i,t)
+	var ears:Color=[Color("#849b53"),Color("#c8b453"),Color("#daaa54"),Color("#735943")][target_season]
+	furrow_material.albedo_color=furrow_material.albedo_color.lerp(ears,amount)
 	var old: Variant = water_material.get_shader_parameter("water_tint")
 	water_material.set_shader_parameter("water_tint", old.lerp(target_water, amount) if old is Color else target_water)
 	water_material.set_shader_parameter("motion", 1.0 if motion else 0.0)
@@ -411,6 +451,7 @@ func steer(pan: Vector2, span: float) -> void:
 	camera.position = focus + Vector3(0, 67.0, 44.0)
 	camera.look_at(focus)
 	camera.size = span
+	terrain_material.set_shader_parameter("close_view",1.0-smoothstep(35.0,72.0,span))
 	if valley_props != null:
 		valley_props.apply_lod_for_zoom(span)
 

@@ -59,6 +59,9 @@ pub enum DecisionTarget {
         to: SettlementId,
     },
     Situation(u64),
+    /// Local low-risk administration or production-planning docket, not personnel.
+    Office(PolityId),
+    Production(PolityId),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -91,6 +94,13 @@ pub enum DecisionPayload {
         situation_id: u64,
         approach_id: u32,
     },
+    /// Typed research amendment to an institutional petition. Shares its authority,
+    /// governance point budget and conflict slot with every ordinary decree.
+    ProposeCouncilDecree {
+        decree_id: u64,
+        measure: crate::council::Measure,
+        value: i64,
+    },
     ConfigureAutomation {
         scope: DecisionTarget,
         tier: AutomationTier,
@@ -103,7 +113,9 @@ impl DecisionPayload {
     pub const fn action_slot(&self) -> ActionSlot {
         match self {
             Self::SetShadowReserveTarget { .. } => ActionSlot::ShadowReserveTarget,
-            Self::ProposeInstitutionalDecree { .. } => ActionSlot::InstitutionalDecree,
+            Self::ProposeCouncilDecree { .. } | Self::ProposeInstitutionalDecree { .. } => {
+                ActionSlot::InstitutionalDecree
+            }
             Self::SetCorridorIntent { .. } => ActionSlot::CorridorIntent,
             Self::ChooseSituationApproach { .. } => ActionSlot::SituationApproach,
             Self::ConfigureAutomation { .. } => ActionSlot::AutomationRule,
@@ -116,7 +128,9 @@ impl DecisionPayload {
             Self::SetShadowReserveTarget { settlement, .. } => {
                 DecisionTarget::Settlement(settlement)
             }
-            Self::ProposeInstitutionalDecree { .. } => DecisionTarget::Polity(polity),
+            Self::ProposeCouncilDecree { .. } | Self::ProposeInstitutionalDecree { .. } => {
+                DecisionTarget::Polity(polity)
+            }
             Self::SetCorridorIntent { from, to, .. } => DecisionTarget::TradeCorridor { from, to },
             Self::ChooseSituationApproach { situation_id, .. } => {
                 DecisionTarget::Situation(situation_id)
@@ -185,6 +199,10 @@ pub enum RejectReason {
     CumulativeProposalLimit,
     GovernanceCapacity,
     MissingObservations,
+    RequiresRoadPlan,
+    RequiresHousingPlan,
+    AlreadyReviewed,
+    ProjectInProgress,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -321,7 +339,7 @@ impl DecisionBus {
         receipt.clone()
     }
 
-    fn validate_command(
+    pub(crate) fn validate_command(
         &self,
         cmd: &ProtoCommand,
         current_quarter: u64,
@@ -365,7 +383,26 @@ impl DecisionBus {
             && !matches!(cmd.payload, DecisionPayload::ConfigureAutomation { .. })
         {
             // Legacy sessions were only granted routine grain balancing.
-            let key = (cmd.payload.action_slot(), cmd.payload.target(cmd.polity_id));
+            // A conflict slot is deliberately wider than an actor's authorization.
+            // A production rule only changes priorities. Office rules can neither
+            // change autonomy nor convert a limited office mandate into a building.
+            let scope = match &cmd.payload {
+                DecisionPayload::ProposeCouncilDecree {
+                    measure: crate::council::Measure::Priority,
+                    ..
+                } => DecisionTarget::Production(cmd.polity_id),
+                DecisionPayload::ProposeInstitutionalDecree {
+                    target_axis: InstitutionalAxis::Administration,
+                    delta_bps: 100,
+                    ..
+                } => DecisionTarget::Office(cmd.polity_id),
+                DecisionPayload::ProposeInstitutionalDecree { .. }
+                | DecisionPayload::ProposeCouncilDecree { .. } => {
+                    return Err(RejectReason::OutsideDelegatedScope);
+                }
+                _ => cmd.payload.target(cmd.polity_id),
+            };
+            let key = (cmd.payload.action_slot(), scope);
             let granted = self
                 .delegated
                 .get(&cmd.actor_id)
@@ -389,6 +426,26 @@ impl DecisionBus {
                     return Err(RejectReason::ForeignSettlementTarget);
                 }
                 if !(0..=BPS_SCALE).contains(target_ratio_bps) {
+                    return Err(RejectReason::ValueOutOfBounds);
+                }
+            }
+            DecisionPayload::ProposeCouncilDecree {
+                decree_id,
+                measure,
+                value,
+            } => {
+                if !polity.authority.can_propose_decree {
+                    return Err(RejectReason::UnauthorizedAction);
+                }
+                if polity.legitimacy_bps < 2500
+                    && !self
+                        .movement_support
+                        .get(&polity.id)
+                        .is_some_and(|n| *n >= 2500)
+                {
+                    return Err(RejectReason::LegitimacyTooLow);
+                }
+                if *decree_id == 0 || !measure.legal(*value) {
                     return Err(RejectReason::ValueOutOfBounds);
                 }
             }
@@ -459,7 +516,9 @@ impl DecisionBus {
                     return Err(RejectReason::AiCannotConfigureAutomation);
                 }
                 let authorized = match *scope {
-                    DecisionTarget::Polity(id) => id == cmd.polity_id,
+                    DecisionTarget::Polity(id)
+                    | DecisionTarget::Office(id)
+                    | DecisionTarget::Production(id) => id == cmd.polity_id,
                     DecisionTarget::Settlement(id) => polity.owns(id),
                     DecisionTarget::TradeCorridor { from, to } => {
                         from != to && polity.owns(from) && registry.owner_of(to).is_some()

@@ -293,6 +293,77 @@ fn all_four_lifecycles_require_and_record_independent_evidence() {
         control_declining: Some(true),
         corridor_congested: Some(true),
     };
+
+    let food = SituationKind::ProlongedDroughtGranaryCrisis;
+    // One site below theoretical coverage with a deficit, but not its own consumption coverage.
+    // A second site is below actual coverage but has no deficit. Do not join the two rows.
+    let mut cross = v.clone();
+    for x in cross.settlements.values_mut() {
+        x.last_production_g = Some(600_000);
+    }
+    let x = cross.settlements.values_mut().next().unwrap();
+    x.grain_stock_g = 1_500_000;
+    x.last_production_g = Some(20_000);
+    let mut split = SituationEngine::for_polities(&[p]);
+    for q in 1..=4 {
+        cross.quarter = q;
+        split.step_observed(&cross, p, context);
+    }
+    assert_eq!(
+        split.situations[&(p.id, food)].phase,
+        SituationPhase::Dormant,
+        "paired evidence required"
+    );
+    // Two different sites having a short deficit in alternating quarters are not a
+    // continuous drought at either site.
+    let mut alternating = SituationEngine::for_polities(&[p]);
+    for q in 1..=8 {
+        cross.quarter = q;
+        for (i, x) in cross.settlements.values_mut().enumerate() {
+            x.grain_stock_g = 200_000;
+            x.last_production_g = Some(if i == (q % 2) as usize {
+                20_000
+            } else {
+                600_000
+            });
+        }
+        alternating.step_observed(&cross, p, context);
+    }
+    assert_eq!(
+        alternating.situations[&(p.id, food)].phase,
+        SituationPhase::Dormant,
+        "alternating deficits must not be spliced"
+    );
+    let mut branches = vec![];
+    for choice in 1..=3 {
+        let mut fork = SituationEngine::for_polities(&[p]);
+        assert!(!fork.set_approach(p.id, food, choice));
+        for q in 1..=3 {
+            v.quarter = q;
+            fork.step_observed(&v, p, context);
+        }
+        let before = serde_json::to_value(&fork.situations[&(p.id, food)]).unwrap();
+        assert_eq!(before["response_chosen"], false);
+        assert!(fork.set_approach(p.id, food, choice));
+        v.quarter = 4;
+        fork.step_observed(&v, p, context);
+        let after = serde_json::to_value(&fork.situations[&(p.id, food)]).unwrap();
+        assert_eq!(after["response_chosen"], true);
+        branches.push(
+            after["progress_bps"].as_i64().unwrap() - before["progress_bps"].as_i64().unwrap(),
+        );
+        for q in 5..=42 {
+            v.quarter = q;
+            fork.step_observed(&v, p, context);
+            if fork.situations[&(p.id, food)].phase == SituationPhase::Dormant {
+                break;
+            }
+        }
+        let cleared = serde_json::to_value(&fork.situations[&(p.id, food)]).unwrap();
+        assert_eq!(cleared["response_chosen"], false);
+        assert_eq!(cleared["phase"], "Dormant");
+    }
+    assert_eq!(branches, [1500, 900, 1900]);
     for q in 1..=45 {
         v.quarter = q;
         sim.step_observed(&v, p, context);
@@ -514,7 +585,12 @@ fn real_cli_accepts_large_replay_as_an_input_file() {
         .unwrap();
     std::fs::remove_file(path).unwrap();
     assert!(probe.status.success());
+    assert!(
+        probe.stdout.is_ascii(),
+        "Godot OS.execute can split UTF-8 at any pipe boundary"
+    );
     let state: Value = serde_json::from_slice(&probe.stdout).unwrap();
+    assert_eq!(state["polities"][0]["strategy"], "玩家");
     assert_eq!(state["input"], spec);
     assert_eq!(state["schedule"].as_array().unwrap().len(), 250);
     assert!(state["trace"].is_null());

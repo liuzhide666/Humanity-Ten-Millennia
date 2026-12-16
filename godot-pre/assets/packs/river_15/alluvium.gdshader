@@ -6,6 +6,7 @@ uniform sampler2D meadow : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D forest : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D bank : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec4 season : source_color = vec4(1.0);
+uniform float close_view=0.0;
 varying vec3 land;
 varying float grade;
 void vertex() {
@@ -14,7 +15,10 @@ void vertex() {
 }
 void fragment() {
     vec2 p = land.xz;
-    vec3 grass = texture(meadow, p * 0.028).rgb;
+    // Rotate the close texture grain independently of the continental pattern.
+    vec2 cross_angle = mat2(vec2(0.8,0.6),vec2(-0.6,0.8))*p;
+    vec3 soil_grain = texture(bank, cross_angle*0.35).rgb;
+    vec3 grass = mix(texture(meadow, p * 0.028).rgb, texture(meadow,cross_angle*0.19).rgb,0.32*close_view);
     vec3 leaf = texture(forest, p * 0.118).rgb;
     vec3 mud = texture(bank, p * 0.069).rgb;
     float channel = 8.5*sin(p.y*0.099+0.38)+0.12*p.y+1.5;
@@ -33,6 +37,17 @@ void fragment() {
 	color = mix(color*vec3(0.83,0.94,1.05),grass*vec3(0.75,1.1,0.95),0.23);
 	color = mix(color,earth*vec3(0.91,0.84,0.72),riparian*0.44);
 	color = mix(color,stone*vec3(0.9,0.93,0.95),max(steep,smoothstep(3.0,10.0,land.y))*0.78);
-    ALBEDO = mix(color,color*vec3(0.55,0.65,0.68),riparian) * season.rgb;
-    ROUGHNESS=0.96-0.44*riparian;
+    float bed_distance=abs(p.x-channel)-width;
+    float bank_damp=(1.0-smoothstep(1.1,3.6,bed_distance))*(1.0-smoothstep(-0.5,1.9,land.y));
+    float splay=1.0-smoothstep(4.0,14.0,length((p-vec2(-28.0,26.0))*vec2(0.78,1.32)));
+    float fan=0.5+0.5*sin(18.0*atan(p.y-26.0,p.x+42.001)+5.0*soil_grain.g);
+    float marsh=(1.0-smoothstep(3.0,13.0,length((p-vec2(18.0,21.0))*vec2(1.12,0.77))))*smoothstep(0.05,0.39,leaf.g);
+    color=mix(color,color*vec3(1.25,1.08,0.80),splay*(0.42+0.44*fan));
+    color=mix(color,color*vec3(0.55,0.91,0.95),marsh);
+    color=mix(color,soil_grain*vec3(0.84,0.96,0.82),bank_damp*0.33);
+    float grit=dot(soil_grain,vec3(0.32,0.5,0.18));
+    float relief=close_view*0.52*(1.0-bank_damp*0.5);
+    NORMAL=normalize(NORMAL + vec3(-dFdx(grit),-dFdy(grit),0.0)*relief);
+    ALBEDO = mix(color,color*vec3(0.62,0.72,0.81),riparian) * season.rgb;
+    ROUGHNESS = clamp(0.91-0.24*riparian-0.16*bank_damp-0.18*marsh+grit*0.1,0.3,1.0);
 }

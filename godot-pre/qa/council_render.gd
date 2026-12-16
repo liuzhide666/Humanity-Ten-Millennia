@@ -78,6 +78,17 @@ func probe():
 		if action_button:
 			await click(action_button)
 		check(lab.state.quarter==q+1,"pointer advances precisely one quarter "+str(viewport))
+		for section in [1,2,3,4,5,6,7,8,9,10,0]:
+			var tab:Control=lab.docket.bar.get_child(section)
+			await click(tab)
+			for frame in 2: await process_frame
+			check(section==lab.docket.selected,"wrong tab at "+str(viewport)+" "+tab.text)
+			for node in lab.docket.find_children("*","Control",true,false):
+				if node.is_visible_in_tree() and (node is Button or node is SpinBox):
+					check(box.encloses(node.get_global_rect()),"docket clipped "+str(viewport)+" "+tab.text+" "+str(node.get_global_rect()))
+			check(box.encloses(lab.history.get_global_rect()),"ledger clipped "+str(viewport)+" "+tab.text)
+			if viewport.x==1366 and section in [1,2,5,7,9,10]:
+				await save(folder,"docket-%d-%02d"%[viewport.x,section])
 		lab.focus_polity("2")
 		lab.log_mode.select(4)
 		lab.render_log()
@@ -91,6 +102,31 @@ func probe():
 	game.map_view.mode_buttons[0].pressed.emit()
 	for frame in 8: await process_frame
 	await save(folder,"valley-1366")
+	var map=game.map_view
+	var base=game.model.version
+	for id in ["101","103","104","106"]:
+		map.reset_camera()
+		map.pan=Vector2.ZERO
+		map.zoom=69
+		map.world.steer(map.pan,map.zoom)
+		map._update_labels()
+		var hit:=InputEventMouseButton.new()
+		hit.position=map.boxes[id].rect.get_center()
+		hit.button_index=MOUSE_BUTTON_LEFT
+		hit.pressed=true
+		hit.double_click=true
+		map._gui_input(hit)
+		hit.double_click=false
+		hit.pressed=false
+		map._gui_input(hit)
+		check(map.desired_zoom==33.0,"double-click zoom "+id)
+		for i in 22:
+			if map.zoom<=33.001:break
+			await process_frame
+		for i in 3: await process_frame
+		check(map.world.valley_props.current_tier==2,"micro scene "+id)
+		await save(folder,"near-"+id)
+	check(base==game.model.version,"view scene checks cannot advance science")
 	game.queue_free()
 	await create_timer(0.65).timeout
 	print("LAYOUT_ERRORS ",failures.size())
