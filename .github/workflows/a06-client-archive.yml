@@ -1,0 +1,36 @@
+name: Verify the A06 test ZIPs on Linux and Windows
+on:
+  push:
+    branches: ['test-binaries/v2-a06']
+permissions:
+  contents: read
+jobs:
+  exact:
+    if: github.repository == 'liuzhide666/Humanity-Ten-Millennia' && github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: Linux
+          - os: windows-2025
+            platform: Windows
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Check out the exact candidate and verify the unmodified archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -c core.autocrlf=false clone --config core.autocrlf=false --single-branch --branch test-binaries/v2-a06 --no-tags https://github.com/liuzhide666/Humanity-Ten-Millennia.git .
+          git checkout --detach "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python -B packages/verify_client.py
+      - name: Retain verified playtest archive only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: HTM-A06-${{ matrix.platform }}-verified-playtest
+          path: packages/HTM_V2_A06_${{ matrix.platform }}_x64.zip
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error

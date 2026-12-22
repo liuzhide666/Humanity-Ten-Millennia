@@ -1,0 +1,130 @@
+{
+ "Linux": {
+  "file": "HTM_V2_A06_Linux_x64.zip",
+  "size": 50756135,
+  "sha256": "8073d91c857a61be6a4efd6377dc7da0064737d98883dfef740e9c281e192184",
+  "parts": [
+   {
+    "file": "HTM_V2_A06_Linux_x64.zip.part00",
+    "bytes": 6291456,
+    "sha256": "0c373368e83258d825c324290321444b9cfb86821aa9232823754e6ca5816698",
+    "blob": "e12c16609d6a89cd99da3e88c375632186625b2e75b10ba4c8338d3fcf8b1a04"
+   },
+   {
+    "file": "HTM_V2_A06_Linux_x64.zip.part01",
+    "bytes": 6291456,
+    "sha256": "76b09cc9c1ca72eb612741f533476e0244ffec59591d537f56e3c687cfee4b6d",
+    "blob": "82fa94726570907d2541bd7bf4a4aa1ce553948806b95e565e13487578b5e601"
+   },
+   {
+    "file": "HTM_V2_A06_Linux_x64.zip.part02",
+    "bytes": 6291456,
+    "sha256": "c3f0c671b0d8728e02c9a4735001c72f484d0dd70ce54880111ea38b3038d0d6",
+    "blob": "e05d160fc89b7073c9936826158543bf3ed1d744f6ada836339a1835d9bb97d2"
+   },
+   {
+    "file": "HTM_V2_A06_Linux_x64.zip.part03",
+    "bytes": 6291456,
+    "sha256": "08231ac5361a5c3acafb75433c10acaeed5dff049c5b85f9d5b54d7c2c858b41",
+    "blob": "a1f384e9852ba2ba87d666035a19a3efb88e748310556e31e31d8990bfff03f1"
+   },
+   {
+    "file": "HTM_V2_A06_Linux_x64.zip.part04",
+    "bytes": 6291456,
+    "sha256": "f13d63208191647c19e78a20f671964a993ea36527dc9c7ce9295cca6e323be1",
+    "blob": "a54a6e963feeeb24a0144fc11ff9f8ae779538c64b7ad0e6da8e13cf5630adb5"
+   },
+   {
+    "file": "HTM_V2_A06_Linux_x64.zip.part05",
+    "bytes": 6291456,
+    "sha256": "291cd53ca56211a660efbaa58e56be8d8dbd202815cf8fb8468b77fa2705e214",
+    "blob": "ad79b09be5aba2b521fd4d3c0c76ddf206cd0a3144e12810c218ddbf6560b8c1"
+   },
+   {
+    "file": "HTM_V2_A06_Linux_x64.zip.part06",
+    "bytes": 6291456,
+    "sha256": "3834cc1615c3466d1097fb2d317afa4498ab2e2ecaefcf90a26e9ab57a0463ab",
+    "blob": "8c33003430f40e9b7ad8099af061703077d8f83333e269108a4563c9887b9435"
+   },
+   {
+    "file": "HTM_V2_A06_Linux_x64.zip.part07",
+    "bytes": 6291456,
+    "sha256": "5ba0726ad3beb9618af0c7ac34912cf88afdfb6a4add0475e1f2ad86c4dc43db",
+    "blob": "4022adb2de95524b9e7001c987eda73af5719531816ad6722a205ec8e04073b8"
+   },
+   {
+    "file": "HTM_V2_A06_Linux_x64.zip.part08",
+    "bytes": 424487,
+    "sha256": "f44a143c894383c357ef37fe47a024f4c3debb94a60e25a9065f0294e51bd235",
+    "blob": "0a8f91f0ecb393c3eb420a453a2c5b608af12c607e5f419a968cfb6eedf44fc1"
+   }
+  ]
+ },
+ "Windows": {
+  "file": "HTM_V2_A06_Windows_x64.zip",
+  "size": 59636403,
+  "sha256": "bb1ff69bb27b354c81418bb4c5d1b6bbd2e5571a65286af886b56b8eb5276532",
+  "parts": [
+   {
+    "file": "HTM_V2_A06_Windows_x64.zip.part00",
+    "bytes": 6291456,
+    "sha256": "bc7dd3f3f75a42fbdbb14c98b26f647256331d6efdcc9740e161ea7bf0e0e5ec",
+    "blob": "78ee347a501f7ecb91cf4e45e19c40f7bc94e84e77279d3d653991d1c851be63"
+   },
+   {
+    "file": "HTM_V2_A06_Windows_x64.zip.part01",
+    "bytes": 6291456,
+    "sha256": "d17696be954f21645dc4333db6119732ba7c9f4f36722e86182d9f8f8f9f3c90",
+    "blob": "5271008b1f20dc4c2fc39f71899744aa8b01ca01d4d27d0b4b055f2912480bf4"
+   },
+   {
+    "file": "HTM_V2_A06_Windows_x64.zip.part02",
+    "bytes": 6291456,
+    "sha256": "ff629c3cf30481d0dbe8043e06f9a9913fd02be748e42169ea914225c0351905",
+    "blob": "5b9912540454503bf24f7838de9c2e1b4b6b1911e94985d1eb5b70e6ef20503a"
+   },
+   {
+    "file": "HTM_V2_A06_Windows_x64.zip.part03",
+    "bytes": 6291456,
+    "sha256": "48ceaf296a1e6c853ff74eb484f9272e8dc994a4d18ebffb3fd8125af8419702",
+    "blob": "da6769a7fde46cac6e01cb08386da3f8c66c6d3ef4ef8e79d1bee8ba94326a94"
+   },
+   {
+    "file": "HTM_V2_A06_Windows_x64.zip.part04",
+    "bytes": 6291456,
+    "sha256": "68e571f7c06ae4d73c2bfbe3c109af077b626a0b60e1c2b919db38c079b73861",
+    "blob": "c4a82df52067dc1f421bf1c8b92537ad9b1cf634582cdf2529e14a0c0fe7e67c"
+   },
+   {
+    "file": "HTM_V2_A06_Windows_x64.zip.part05",
+    "bytes": 6291456,
+    "sha256": "92ac67484d6dd777bcecab9ce8af0b4e916fea38a68da09c757f71df0d0bd6a2",
+    "blob": "909afd67687010b5559aa6adabfe83e89a009cbd2f52442fd786b34594b3a676"
+   },
+   {
+    "file": "HTM_V2_A06_Windows_x64.zip.part06",
+    "bytes": 6291456,
+    "sha256": "b908393b32058ae9ad53f2fb97c380ff94d5e751bd6b07aa055a564542961da7",
+    "blob": "6ab7c158dbf97c4bb9dc5a15ea894c585a74505e657b4b34ff5c82bc11368f8a"
+   },
+   {
+    "file": "HTM_V2_A06_Windows_x64.zip.part07",
+    "bytes": 6291456,
+    "sha256": "5db5279c4c3ace288357b26ae81d7a570d3df951b552a5b58d9b0c4f1337cdcd",
+    "blob": "c7981f3938bd5a06e544a3784cfbaf9f730db02843e7314950e61cd75b0df662"
+   },
+   {
+    "file": "HTM_V2_A06_Windows_x64.zip.part08",
+    "bytes": 6291456,
+    "sha256": "3b22d2093082d48c4d102eee970be16bf20abb93be307808cff9dfba0bc993e4",
+    "blob": "e52058857659b103e58554b290dc8d38cd33bd17b6470e3ff62065eab753b8ea"
+   },
+   {
+    "file": "HTM_V2_A06_Windows_x64.zip.part09",
+    "bytes": 3013299,
+    "sha256": "e442e59bd8a3f376268508d96211b60bd101de0c53d8b2c982f646d83f74a1df",
+    "blob": "6f3eca296cc1631bfcaf6dc0ad6f9baacade8f7a43fa4139abfb67667bdf90e7"
+   }
+  ]
+ }
+}
