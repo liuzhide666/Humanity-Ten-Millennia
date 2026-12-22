@@ -1,10 +1,13 @@
 config_version=5
 
 [application]
-config/name="文明纪元 · 河谷诸邦 0.1.2 研究候选"
+config/name="人类纪元 · 河山与岁时 V2.0 开发预览 A06"
+config/version="2.0.0-dev-a06"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="HTM River Council v2 A06"
 run/main_scene="res://preview.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
-config/description="人类万年史 · 河谷纪年离线测试版"
+config/description="人类万年史 · 河谷公议离线测试候选；独立本机数据目录"
 
 [display]
 window/size/viewport_width=1440

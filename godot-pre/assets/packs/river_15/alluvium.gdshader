@@ -6,6 +6,7 @@ uniform sampler2D meadow : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D forest : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D bank : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec4 season : source_color = vec4(1.0);
+uniform bool valley_ink=true;
 uniform float close_view=0.0;
 varying vec3 land;
 varying float grade;
@@ -49,5 +50,25 @@ void fragment() {
     float relief=close_view*0.52*(1.0-bank_damp*0.5);
     NORMAL=normalize(NORMAL + vec3(-dFdx(grit),-dFdy(grit),0.0)*relief);
     ALBEDO = mix(color,color*vec3(0.62,0.72,0.81),riparian) * season.rgb;
+    // Mineral wash. Light grazes the ridges, a cooler inner bank remains dark.
+    if (valley_ink) {
+        float gleam=dot(color,vec3(.26,.64,.10));
+        float ledge=smoothstep(3.7,12.0,land.y+grit*2.9);
+        float bank_strip=1.0-smoothstep(.12,1.65,abs(land.y+.6)+grit*.36);
+        float foothill=smoothstep(.035,.26,grade);
+        float strata=sin(4.1*land.y+3.2*soil_grain.g+dot(p,vec2(.41,.16)));
+        float slate=clamp(ledge*.56+foothill*.4,.0,.94);
+        vec3 chalk=mix(vec3(.27,.31,.30),vec3(.59,.59,.49),gleam);
+        vec3 base=mix(color,vec3(gleam),.17)*vec3(.91,.94,1.02);
+        base=mix(base,base*.38+chalk*(.55+.055*strata),slate);
+        base=mix(base,vec3(.35,.39,.24)*(.82+soil_grain.r),bank_damp*.31);
+        base=mix(base,vec3(.60,.51,.32)*(.87+earth.g),bank_strip*.55);
+        float patches=smoothstep(.09,.44,grass.g+leaf.r*.24);
+        base*=1.0+.23*(patches-.47)*(1.0-slate);
+        float cut=abs(fract((land.y+.15*grit)*.5)-.5);
+        float pen=1.0-smoothstep(.0,.038+fwidth(cut),cut);
+        base*=1.0-.145*pen*foothill*(1.0-close_view);
+        ALBEDO=base*season.rgb;
+    }
     ROUGHNESS = clamp(0.91-0.24*riparian-0.16*bank_damp-0.18*marsh+grit*0.1,0.3,1.0);
 }

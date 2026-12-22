@@ -5,6 +5,11 @@ signal manual_takeover
 signal submit(action: String,value: int,extras: Dictionary)
 signal section_changed(active: bool)
 const SECTIONS := ["日常","营建","农事","地方","议政","交换","居民","外交","历史","委托","文明"]
+const DESKS := ["民生与粮食", "营建与通路", "公议与信任", "历史与技术"]
+const DESK_SECTIONS := [[0, 2, 6], [1, 5], [3, 4, 7, 9], [8, 10]]
+var last_section: Array[int] = [0, 1, 3, 8]
+var workstations := HBoxContainer.new()
+var work_group := ButtonGroup.new()
 const WORKS := {"Housing":"住宅","Granary":"粮仓","Road":"道路","Ford":"渡口","Irrigation":"水利","SiteSurvey":"选址考察"}
 const PERCENT := "仅为影子计划。未改变农业产出或科学账户。"
 const LABOR := ["耕作","采集","工艺","建设","公共","知识"]
@@ -46,6 +51,15 @@ var labor: OptionButton
 
 func _ready()->void:
 	add_theme_constant_override("separation",6)
+	workstations.name = "CouncilWorkstations"
+	workstations.add_theme_constant_override("separation", 6)
+	add_child(workstations)
+	for i in DESKS.size():
+		var desk := btn(workstations, DESKS[i], open_desk.bind(i), "先选工作台；只换界面，不会推进季度。")
+		desk.custom_minimum_size.y = 34
+		desk.size_flags_horizontal = SIZE_EXPAND_FILL
+		desk.toggle_mode = true
+		desk.button_group = work_group
 	bar.add_theme_constant_override("separation",4)
 	add_child(bar)
 	for i in SECTIONS.size():
@@ -113,9 +127,26 @@ func set_result(result:Dictionary)->void:
 	latest=result
 	if selected>0: choose(selected)
 
+func group_for(section: int) -> int:
+	for i in DESK_SECTIONS.size():
+		if section in DESK_SECTIONS[i]:
+			return i
+	return -1
+
+func open_desk(group_id: int) -> void:
+	if group_id in range(DESKS.size()):
+		choose(last_section[group_id])
+
 func choose(index:int)->void:
+	var group_id := group_for(index)
+	if group_id < 0:
+		return
 	selected=index
-	(bar.get_child(index) as Button).button_pressed=true
+	last_section[group_id] = index
+	(workstations.get_child(group_id) as Button).set_pressed_no_signal(true)
+	for i in bar.get_child_count():
+		bar.get_child(i).visible = i in DESK_SECTIONS[group_id]
+	(bar.get_child(index) as Button).set_pressed_no_signal(true)
 	for child in actions.get_children():
 		actions.remove_child(child)
 		child.queue_free()
@@ -124,7 +155,7 @@ func choose(index:int)->void:
 	actions.visible=index>0
 	section_changed.emit(index>0)
 	if latest.is_empty() or index==0:return
-	if latest.quarter>=200:
+	if latest.quarter>=latest.outcome.end_q:
 		actions.visible=false
 		return
 	var home: Dictionary=latest.polities[int(latest.player)-1]

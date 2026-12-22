@@ -79,6 +79,9 @@ func probe():
 			await click(action_button)
 		check(lab.state.quarter==q+1,"pointer advances precisely one quarter "+str(viewport))
 		for section in [1,2,3,4,5,6,7,8,9,10,0]:
+			var group: int = lab.docket.group_for(section)
+			if group != lab.docket.group_for(lab.docket.selected):
+				await click(lab.docket.workstations.get_child(group))
 			var tab:Control=lab.docket.bar.get_child(section)
 			await click(tab)
 			for frame in 2: await process_frame

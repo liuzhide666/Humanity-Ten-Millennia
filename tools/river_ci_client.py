@@ -39,6 +39,11 @@ PROBES = {
     "live_takeover": ("PASS manual takeover unlocks the same quarter",),
     "council_context": ("PASS advance preserves focused polity",),
     "granary_case": ("GRANARY_REPLAY ", "PASS same frozen final state"),
+    "granary_desk": ("PASS both shadow choices preserve the same frozen final science", "PASS main science view is unchanged"),
+    "council_landmark": ("PASS moving between visual landmarks never touches either simulation",),
+    "council_sections": ("PASS building desk dispatches the real blueprint and receipt",),
+    "reserve_experiment": ("RESERVE_EXPERIMENT ", "PASS both native legs leave the primary world"),
+    "v015_vault_guard": ("PASS editor without a portable marker cannot access native saves",),
 }
 BAD = re.compile(r"^(FAIL |SCRIPT ERROR:|ERROR:)|ObjectDB instances were leaked", re.M)
 

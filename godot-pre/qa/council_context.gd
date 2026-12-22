@@ -31,6 +31,7 @@ func run()->void:
 	lab.scenario.select(2)
 	press(lab,"重新开局")
 	check(lab.focus_id==6 and lab.log_mode.selected==6,"a distinct start chooses its home polity and historical evidence")
+	press(lab,"详细议事台")
 	lab.approach.select(1)
 	press(lab,"回应情境")
 	check(lab.state.quarter==307 and lab.approach.selected==1,"the active crisis choice matches the recorded response")

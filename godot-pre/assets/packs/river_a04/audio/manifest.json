@@ -1,0 +1,79 @@
+{
+  "source": "../compose_river.py",
+  "rate": 44100,
+  "attribution": "../CREDITS.md",
+  "tracks": [
+    {
+      "file": "music_river_reeds.ogg",
+      "seconds": 60.0,
+      "stems": [
+        "reed",
+        "strings",
+        "wood",
+        "drone",
+        "room"
+      ],
+      "pcm_s16le_sha256": "825a5d4ee887701b07d275cb3fb9be26a848652ec2bc2f67685085376532cbb0",
+      "sha256": "70e649001dcfdb8e566fdbe1200faa9f6d2cc1328420689c65ea4d8007a1841b"
+    },
+    {
+      "file": "music_river_paddles.ogg",
+      "seconds": 60.0,
+      "stems": [
+        "reed",
+        "strings",
+        "wood",
+        "drone",
+        "room"
+      ],
+      "pcm_s16le_sha256": "48568bb5653f32a459c7b7db42d4f6631c69199915cb528ca82ce1141a32f508",
+      "sha256": "91c53139e0127658aadf1a0dfd2f328920ef292802752edebf3b574a61ff60a0"
+    },
+    {
+      "file": "amb_highland_grass.ogg",
+      "seconds": 24.0,
+      "stems": [
+        "grass_bed",
+        "leaf_tips"
+      ],
+      "pcm_s16le_sha256": "6c2cfea0abbd208a9f38abec8bddc7b9e23451286b707184e8845c6da6f8a8dd",
+      "sha256": "b4d4926d5ded45f9b04489ce531c33846469c5bb556941560deccc491d1fefbe"
+    },
+    {
+      "file": "sfx_queue.ogg",
+      "seconds": 0.66,
+      "stems": [
+        "strike"
+      ],
+      "pcm_s16le_sha256": "be7724aef11012e4738d979bac06c5b0ad13cb958e61ff1f5eda809c1890caca",
+      "sha256": "703282bcf849e8a12f1bcaed3421aa4d90d67da29eb74d30c478cda4ee522354"
+    },
+    {
+      "file": "sfx_applied.ogg",
+      "seconds": 0.66,
+      "stems": [
+        "strike"
+      ],
+      "pcm_s16le_sha256": "217023c5860e987e906a7aae2d400b03aa507260cc95764764b08fe1d0faf3c8",
+      "sha256": "763bfc826d22289fcaa952e2b8e90299328591642af81c43fd5b855552d59230"
+    },
+    {
+      "file": "sfx_refused.ogg",
+      "seconds": 0.66,
+      "stems": [
+        "strike"
+      ],
+      "pcm_s16le_sha256": "e8bc3d72d37bf37e8a03aa5622049fa48f25f11f7cdefcbcb33f57ea0817eedc",
+      "sha256": "f04dfd6517e6d5a56e6008ac1676fcf504749f81a4a0c3e1865898f1213dfe0d"
+    },
+    {
+      "file": "sfx_pottery.ogg",
+      "seconds": 0.66,
+      "stems": [
+        "strike"
+      ],
+      "pcm_s16le_sha256": "c9117f457b406814f4314a9bf7583538ab7ad98dde14e6ba849d0959a51d7b44",
+      "sha256": "6e0032259be8624b9d84daed49b8afaadbc6f790c448c3fa3d9571a8a8e259a8"
+    }
+  ]
+}

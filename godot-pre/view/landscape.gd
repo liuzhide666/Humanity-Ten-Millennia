@@ -2,6 +2,7 @@ extends Node3D
 
 const Assets := "res://assets/packs/neolithic_v01/"
 const Geometry := preload("res://view/algorithms.gd")
+const IrrigationArt := preload("res://view/irrigation_study_scene.gd")
 const ValleyProps := preload("res://view/valley_lod_props.gd")
 const COLORS := [Color("#a4bd8d"), Color("#d8a571"), Color("#d8c275"), Color("#83b6ac"), Color("#bca4c6")]
 const ARCHETYPE := [Color("#b6886e"), Color("#b4a156"), Color("#83a9b4"), Color("#90ac81"), Color("#ad9db6")]
@@ -26,6 +27,13 @@ var target_color := Color.WHITE
 var target_water := Color("#507981")
 var last_dwellings := {}
 var valley_props: Node3D
+var irrigation_study:IrrigationArt
+var _irrigation_checked:=false
+var water_near := true
+var groves:=preload("res://view/river_groves.gd").new()
+var rich_relief:=true
+var _irrigation_visible_in_study:=false
+var current_span:=70.0
 var occupied: Array[Vector3] = []
 var anchor_failures:=PackedStringArray()
 const LOCAL_THATCH := {"101":"c69c64","102":"ad7446","103":"a7935d","104":"906344","105":"d7ab61","106":"ad9169"}
@@ -113,15 +121,81 @@ func build(map: Dictionary) -> void:
 			Vector3((stripe - 3) * 0.252, 0.077, 0)))
 	valley_props = ValleyProps.new()
 	add_child(valley_props)
-	valley_props.build_props(anchors, height, river_at, river_half, int(map.visual_seed), _reserve, _reserve_bank)
+	valley_props.build_props(anchors, height, river_at, river_half, int(map.visual_seed), _reserve, _reserve_bank, _claim)
 	for id: String in sites:
 		_create_district(id)
 	for id: String in sites:
 		districts[id].trees = _make_woodland(districts[id].ring.get_parent(),anchors[id],int(id))
+	add_child(groves)
+	groves.grow(self,int(map.visual_seed))
+	set_relief(true)
 	add_child(camera)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.far = 200
-	steer(Vector2.ZERO, 70.0)
+	steer(Vector2.ZERO, 69.0)
+
+func apply_irrigation_study(record:Dictionary) -> void:
+	# Only the isolated council creates this proxy. Main map and frozen
+	# spatial data keep their original layout and actual terrain entirely.
+	_irrigation_visible_in_study=not record.is_empty()
+	if record.is_empty():
+		if is_instance_valid(irrigation_study):
+			irrigation_study.observe({})
+			irrigation_study.set_near(false)
+		return
+	if not _irrigation_checked:
+		_irrigation_checked=true
+		var design:=_irrigation_plot()
+		if not design.is_empty():
+			irrigation_study=IrrigationArt.new()
+			add_child(irrigation_study)
+			irrigation_study.compose(design)
+	if is_instance_valid(irrigation_study):
+		irrigation_study.observe(record)
+		irrigation_study.set_near(water_near)
+
+func _irrigation_plot() -> Array[Vector3]:
+	if not anchors.has("105") or not districts.has("105"):return []
+	var crops:Variant=districts["105"].get("field")
+	if not crops is Array or crops.is_empty():return []
+	var all_buckets:Dictionary={}
+	var widest:=0.0
+	const CELL:=2.0
+	for entry in occupied:
+		var cell:=Vector2i(floori(entry.x/CELL),floori(entry.y/CELL))
+		if not all_buckets.has(cell):all_buckets[cell]=[]
+		all_buckets[cell].append(entry)
+		widest=maxf(widest,entry.z)
+	var neighbors:=ceili((widest+.82)/CELL)
+	# Search around the real farm proxies, with collision cells for current
+	# meshes rather than painting across reserved terraces or under woods.
+	for radius in [2.35,3.1,4.4,5.4,6.5,7.5,8.4,9.2]:
+		for tile in crops:
+			var t:Vector3=tile.global_position
+			for ray in 20:
+				var pointing:=TAU*float(ray)/20.0
+				var origin:Vector2=Vector2(t.x,t.z)+Vector2.from_angle(pointing)*float(radius)
+				for detail_step in [0.82,0.64]:
+					for yaw in [0.15,-0.45,0.96,pointing+PI*0.5,pointing]:
+						var samples:Array[Vector3]=[]
+						var forward:=Vector2(sin(yaw),cos(yaw))
+						var across:=forward.orthogonal()
+						for n in 6:
+							var flat:Vector2=origin+forward*(float(detail_step)*(float(n)-2.5))+across*(sin(0.63*n)*0.24)
+							var y:=height(flat.x,flat.y)
+							if y<-0.45 or (not samples.is_empty() and absf(y-samples[-1].y)>.72):break
+							if not _clear_waterworks_cell(flat,all_buckets,neighbors):break
+							samples.append(Vector3(flat.x,y,flat.y))
+						if samples.size()==6:return samples
+	return []
+
+func _clear_waterworks_cell(point:Vector2,buckets:Dictionary,radius:int)->bool:
+	var center:=Vector2i(floori(point.x/2.0),floori(point.y/2.0))
+	for dz in range(-radius,radius+1):
+		for dx in range(-radius,radius+1):
+			for disk in buckets.get(center+Vector2i(dx,dz),[]):
+				if point.distance_squared_to(Vector2(disk.x,disk.y))<pow(0.82+disk.z,2):return false
+	return true
 
 func river_at(z: float) -> float:
 	return 8.5 * sin(z * 0.099 + 0.38) + 0.12 * z + 1.5
@@ -144,6 +218,12 @@ func height(x: float, z: float) -> float:
 			var dry := smoothstep(1.1,3.1,dist-river_half(z))
 			y = lerpf(y,t.y,dry*(1.0-smoothstep(9.0,15.0,sqrt(d2))))
 	return y
+
+func set_relief(enabled:bool)->void:
+	rich_relief=enabled
+	groves.visible=enabled
+	terrain_material.set_shader_parameter("valley_ink",enabled)
+	water_material.set_shader_parameter("valley_ink",enabled)
 
 func _terrain_mesh() -> ArrayMesh:
 	var xyz := PackedVector3Array()
@@ -180,6 +260,7 @@ func _terrain_mesh() -> ArrayMesh:
 			tint=tint.lerp(Color("#c19560"),loess*0.61)
 			tint=tint.lerp(Color("#527c68"),marsh*0.66)
 			tint=tint.lerp(Color("#879460"),alpine*0.64)
+			tint=tint.lerp(Color("60705a"),0.18).lerp(Color("b19a71"),smoothstep(0.12,0.52,1.0-normal.y)*0.3)
 			colors.append(tint)
 	for iy: int in range(H - 1):
 		for ix: int in range(W - 1):
@@ -223,7 +304,7 @@ func _create_district(id: String) -> void:
 			continue
 		var tile := _mesh_node(plot, field_mesh, field_material)
 		tile.position = Vector3(span.x, height(center.x+span.x, center.z+span.y) - center.y + 0.10, span.y)
-		tile.rotation.y = -0.15
+		tile.rotation.y = -0.15 + 0.065 * (int(id)%4) + 0.035*sin(float(index))
 		farms.append(tile)
 		var furrows := MultiMeshInstance3D.new()
 		furrows.multimesh = furrow_mesh
@@ -243,9 +324,10 @@ func _create_district(id: String) -> void:
 			if offsets.size()==26:
 				break
 	slots[id] = offsets
+	_batch_houses(id,dwellings)
 	var ring := TorusMesh.new()
-	ring.inner_radius = 0.92
-	ring.outer_radius = 1.12
+	ring.inner_radius = 1.75
+	ring.outer_radius = 1.85
 	ring.rings = 24
 	ring.ring_segments = 7
 	var marker := _mesh_node(plot, ring, _mat(COLORS[0], true))
@@ -344,6 +426,50 @@ func _make_woodland(parent: Node3D, origin: Vector3, id: int) -> MultiMesh:
 	parent.add_child(rendered)
 	return multi
 
+# One batch per structural part and settlement. Population only reveals a
+# prefix of pre-reserved sites. Workshops keep their individual meshes.
+func _batch_houses(id:String,host:Node3D)->void:
+	var positions:Array=slots[id]
+	if positions.is_empty():return
+	var origin:Vector3=anchors[id]
+	var thatch:=Color(LOCAL_THATCH[id])
+	var holder:=Node3D.new()
+	var pattern:=_house(holder,Vector2.ZERO,origin,0.0,thatch)
+	var poses:Array[Transform3D]=[]
+	for i in positions.size():
+		var p:Vector2=positions[i]
+		var ground:=height(origin.x+p.x,origin.z+p.y)-origin.y
+		var basis:=Basis(Vector3.UP,float(i)*1.19)
+		if id=="103":basis=basis.scaled(Vector3.ONE*0.89)
+		poses.append(Transform3D(basis,Vector3(p.x,ground,p.y)))
+	for part:MeshInstance3D in pattern.get_children():
+		var batch:=MultiMeshInstance3D.new()
+		var instances:=MultiMesh.new()
+		instances.transform_format=MultiMesh.TRANSFORM_3D
+		instances.mesh=part.mesh
+		instances.use_colors=part.mesh is PrismMesh
+		instances.instance_count=positions.size()
+		instances.visible_instance_count=0
+		batch.material_override=part.material_override
+		if instances.use_colors:
+			var material:=batch.material_override as StandardMaterial3D
+			material.albedo_color=Color.WHITE
+			material.vertex_color_use_as_albedo=true
+			material.vertex_color_is_srgb=true
+		for i in poses.size():
+			instances.set_instance_transform(i,poses[i]*part.transform)
+			if instances.use_colors:
+				instances.set_instance_color(i,thatch.lightened(0.025*(i%4)))
+		batch.multimesh=instances
+		batch.visibility_range_end=part.visibility_range_end
+		batch.visibility_range_end_margin=part.visibility_range_end_margin
+		host.add_child(batch)
+	holder.free()
+
+func _show_houses(host:Node3D,count:int)->void:
+	for part:MultiMeshInstance3D in host.get_children():
+		part.multimesh.visible_instance_count=clampi(count,0,part.multimesh.instance_count)
+
 func _house(parent: Node3D, position: Vector2, origin: Vector3, rotation: float, roof_color: Color) -> Node3D:
 	var house := Node3D.new()
 	house.position = Vector3(position.x, height(origin.x + position.x, origin.z + position.y) - origin.y, position.y)
@@ -365,11 +491,15 @@ func _house(parent: Node3D, position: Vector2, origin: Vector3, rotation: float,
 	beam.size=Vector3(0.085,0.095,1.21)
 	var pole:=_mesh_node(house,beam,trim.material_override)
 	pole.position.y=1.045
+	var beams:=_mesh_node(house,timber_frame(),trim.material_override)
+	beams.visibility_range_end=74
+	beams.visibility_range_end_margin=4
 	return house
 
 func apply(snapshot: Dictionary, mode: int, chosen: String) -> void:
 	var committed: Variant = snapshot.last_completed_quarter
 	target_season = int(committed) % 4 if committed != null else int(snapshot.season_next)
+	groves.tint(target_season)
 	target_color = [Color("#dfeddf"),Color("#f0f2d1"),Color("#f6e7c3"),Color("#c8d4d4")][target_season]
 	var total_climate := 0.0
 	for site: Dictionary in snapshot.settlements:
@@ -394,19 +524,10 @@ func apply(snapshot: Dictionary, mode: int, chosen: String) -> void:
 		district.quarry.visible = district.quarry_ok and float(stocks.stone_deposit_kg) > 0.0
 		var count := Geometry.dwelling_count(int(site.population))
 		if int(last_dwellings.get(id, -1)) != count:
-			var offsets: Array = slots[id].slice(0,count)
-			var plot: Node3D = district.dwellings
-			while plot.get_child_count() > offsets.size():
-				var old := plot.get_child(plot.get_child_count() - 1)
-				plot.remove_child(old)
-				old.queue_free()
-			for i: int in range(plot.get_child_count(), offsets.size()):
-				var house := _house(plot, offsets[i], anchors[id], float(i) * 1.19, Color(LOCAL_THATCH[id]).lightened(0.025*(i%4)))
-				if id=="103":
-					house.scale=Vector3.ONE*0.89
+			_show_houses(district.dwellings,count)
 			last_dwellings[id] = count
 		var marker: MeshInstance3D = district.ring
-		marker.scale = Vector3.ONE * (1.5 if chosen == id else 1.02)
+		marker.visible=chosen==id or mode!=0
 		var tint: Color = COLORS[mode]
 		if mode == 4:
 			tint = ARCHETYPE[int(site.archetype)]
@@ -423,6 +544,7 @@ func transition(delta: float) -> void:
 		wind_time += delta
 	water_material.set_shader_parameter("flow_time",wind_time)
 	valley_props.atmosphere(wind_time,ground_tint,motion)
+	if is_instance_valid(irrigation_study):irrigation_study.atmosphere(wind_time,motion)
 	var amount := Geometry.blend_fraction(delta, 0.42) if motion else 1.0
 	var palette: Dictionary = config.palette
 	ground_tint = ground_tint.lerp(target_color, amount)
@@ -447,6 +569,10 @@ func transition(delta: float) -> void:
 	water_material.set_shader_parameter("motion", 1.0 if motion else 0.0)
 
 func steer(pan: Vector2, span: float) -> void:
+	current_span=span
+	if span >= 76.0: water_near=false
+	elif span <= 70.0: water_near=true
+	if is_instance_valid(irrigation_study):irrigation_study.set_near(_irrigation_visible_in_study and water_near)
 	var focus := Vector3(pan.x, 1.5, pan.y)
 	camera.position = focus + Vector3(0, 67.0, 44.0)
 	camera.look_at(focus)
@@ -469,3 +595,25 @@ func _mesh_node(parent: Node3D, mesh: Mesh, material: Material) -> MeshInstance3
 	instance.material_override = material
 	parent.add_child(instance)
 	return instance
+
+# One shared joinery mesh. All coordinates are local to the earthen wall.
+var joinery: ArrayMesh
+func timber_frame() -> ArrayMesh:
+	if joinery!=null: return joinery
+	var surface:=SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var box:=BoxMesh.new()
+	for x in [-0.425,-0.15,0.15,0.425]:
+		box.size=Vector3(0.052,0.5,0.068)
+		surface.append_from(box,0,Transform3D(Basis.IDENTITY,Vector3(x,0.25,0.402)))
+	for y in [0.41,0.49]:
+		box.size=Vector3(1.04,0.045,0.06)
+		surface.append_from(box,0,Transform3D(Basis.IDENTITY,Vector3(0,y,0.439)))
+	for sign_x in [-1,1]:
+		box.size=Vector3(0.85,0.055,0.064)
+		surface.append_from(box,0,Transform3D(Basis(Vector3.BACK,-sign_x*PI/4),Vector3(sign_x*0.30,0.76,0.555)))
+		for row in [0.18,0.38,0.56]:
+			box.size=Vector3(0.036,0.035,1.14)
+			surface.append_from(box,0,Transform3D(Basis.IDENTITY,Vector3(sign_x*row,1.085-row,0)))
+	joinery=surface.commit()
+	return joinery

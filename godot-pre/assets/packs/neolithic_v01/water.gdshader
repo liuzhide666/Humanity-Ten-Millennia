@@ -5,6 +5,7 @@ uniform vec4 water_tint : source_color = vec4(0.23, 0.40, 0.43, 1.0);
 uniform vec4 bank_tint : source_color = vec4(0.44, 0.58, 0.48, 1.0);
 uniform float flow_time = 0.0;
 uniform float motion = 1.0;
+uniform bool valley_ink=true;
 uniform float richness = 0.7;
 
 void fragment() {
@@ -24,4 +25,18 @@ void fragment() {
 	float eddy = sin(311.0*UV.y + 18.0*UV.x + 2.1*wander - flow_time*motion*1.42);
 	float foam = smoothstep(0.74,0.99,eddy*0.6+riffle*0.4)*edge*(1.0-sand);
 	ALBEDO = reflected + vec3(0.21,0.24,0.20)*foam + vec3(0.10, 0.15, 0.15) * light * richness;
+
+	if (valley_ink) {
+		float t=flow_time*motion;
+		float z=UV.y*99.0;
+		float ox=across+.052*bend+.021*sin(z*.69+sin(z*.38));
+		float depth=1.0-smoothstep(.09,.5,abs(ox));
+		float thread=sin(ox*140.0+sin(ox*72.0+z*1.86-t*1.25)+z*.52-t*.7);
+		float streak=smoothstep(.90,.999,thread)*smoothstep(-.2,.88,eddy);
+		float lip=smoothstep(.31,.46,abs(across)+.02*riffle);
+		vec3 pools=mix(vec3(.29,.48,.44),vec3(.086,.25,.27),depth);
+		pools=mix(pools,vec3(.52,.57,.38),shoal*.56);
+		pools=mix(pools,vec3(.62,.56,.36),lip*.48);
+		ALBEDO=mix(pools,reflected,.27)+vec3(.19,.21,.18)*(foam+.70*streak+.47*light);
+	}
 }

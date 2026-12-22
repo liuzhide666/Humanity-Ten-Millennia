@@ -4,6 +4,8 @@ extends Node3D
 
 const PACK_ROOT := "res://assets/packs/valley_012/models/"
 const HYSTERESIS_BAND := 2.5
+const Craft := preload("res://view/valley_craft.gd")
+var architecture := {}
 
 enum LodTier {
 	MACRO,    # Far strategic zoom (>= 72)
@@ -27,16 +29,21 @@ const WIND:=preload("res://view/bank_breeze.gdshader")
 
 # Local offsets are measured on the same dry terraces as the stock proxies.
 # Each radius includes eaves and is reserved even when a tier is hidden.
-const LANDMARKS := {
-	"101": [["longhouse",0,0,0.18,0.66,1.65],["palisade_fence",0,-2.7,0,0.68,0.86]],
-	"102": [["semi_subterranean",0,0,0.3,0.90,1.50],["field_terrace",-2.8,0,0.1,0.68,1.10]],
-	"103": [["granary_shed",0,0,-0.3,0.94,1.38],["palisade_fence",0,-2.5,0,0.7,0.9]],
-	"104": [["workshop",0,0,-0.4,0.92,1.49],["rock_ledge",-2.7,0,0.3,0.63,1.04]],
-	"105": [["threshing_floor",0,0,0,0.73,1.65],["granary_shed",-2.9,0,0.7,0.76,1.12]],
-	"106": [["round_house",0,0,1.2,0.93,1.4],["threshing_floor",-2.8,0,0,0.56,1.26]],
+const MOTIFS := {
+	"101": ["net_loft",0.17], "102": ["earth_lodge",0.28], "103": ["pile_house",-0.26],
+	"104": ["stone_terrace",-0.24], "105": ["grain_racks",0.14], "106": ["shelter_yard",-0.15]
+}
+const SITE_RADIUS := 1.81
+const OUTBUILDINGS := {
+	"101": [["longhouse",-3.7,-3.3,0.18,0.66,1.65],["palisade_fence",0,-3.1,0,0.68,0.86]],
+	"102": [["semi_subterranean",-3.7,-3.3,0.3,0.90,1.50],["field_terrace",-3.2,0,0.1,0.68,1.10]],
+	"103": [["granary_shed",-3.7,-3.3,-0.3,0.94,1.38],["palisade_fence",0,-3.1,0,0.7,0.9]],
+	"104": [["workshop",-3.7,-3.3,-0.4,0.92,1.49],["rock_ledge",-3.1,0,0.3,0.63,1.04]],
+	"105": [["threshing_floor",-3.7,-3.3,0,0.73,1.65],["granary_shed",-3.1,0,0.7,0.76,1.12]],
+	"106": [["round_house",-3.7,-3.3,1.2,0.93,1.4],["threshing_floor",-3.2,0,0,0.56,1.26]],
 }
 
-func build_props(anchors: Dictionary, height_fn: Callable, river_at_fn: Callable, half_fn: Callable, visual_seed: int, reserve: Callable, bank_reserve:Callable) -> void:
+func build_props(anchors: Dictionary, height_fn: Callable, river_at_fn: Callable, half_fn: Callable, visual_seed: int, reserve: Callable, bank_reserve:Callable, claim: Callable = Callable()) -> void:
 	add_child(macro_group)
 	add_child(regional_group)
 	add_child(micro_group)
@@ -56,14 +63,19 @@ func build_props(anchors: Dictionary, height_fn: Callable, river_at_fn: Callable
 		right+=0.11
 	var middle:=Vector3((left+right)*0.5,-1.07,crossing_z)
 	_place_prop(regional_group,"wooden_bridge",middle,0,1.08,(right-left)/3.6)
+	if anchors.has("101") and claim.is_valid():
+		_build_landing(anchors["101"],height_fn,river_at_fn,claim)
 	for id: String in anchors:
 		var center: Vector3 = anchors[id]
-		for spec: Array in LANDMARKS[id]:
+		if reserve.call(Vector2(center.x,center.z),SITE_RADIUS):
+			var pose := Transform3D(Basis(Vector3.UP,MOTIFS[id][1]),center)
+			architecture[id] = Craft.new().compose(id,pose,SITE_RADIUS,height_fn,macro_group,micro_group)
+			landmarks[id] = MOTIFS[id][0]
+		for spec: Array in OUTBUILDINGS[id]:
 			var point := center + Vector3(spec[1],0,spec[2])
 			point.y=height_fn.call(point.x,point.z)
 			if reserve.call(Vector2(point.x,point.z),spec[5]):
 				_place_prop(regional_group,spec[0],point,spec[3],spec[4])
-				if not landmarks.has(id):landmarks[id]=spec[0]
 				if spec[0]=="workshop":
 					hearth=point+Vector3(-0.55,1.42,0).rotated(Vector3.UP,spec[3])*float(spec[4])
 		var pools := {"101":["tree_willow","grass_tuft"],"102":["rock_scree","shrub_bush"],
@@ -86,6 +98,30 @@ func build_props(anchors: Dictionary, height_fn: Callable, river_at_fn: Callable
 	_commit_batches()
 	_build_smoke()
 	apply_lod_for_zoom(69.0)
+
+# Locate the visible left bank at the river bend instead of assuming that
+# half-width and shoreline coincide. All piles are bedded at sampled heights.
+func _shore(z: float, height: Callable, river: Callable) -> float:
+	var wet := float(river.call(z))
+	var dry := wet-12.0
+	for i in 16:
+		var x := 0.5*(wet+dry)
+		if float(height.call(x,z)) < -0.79:
+			wet = x
+		else:
+			dry = x
+	return 0.5*(wet+dry)
+
+func _build_landing(site: Vector3, height: Callable, river: Callable, claim: Callable) -> void:
+	var z := site.z
+	var bank := Vector2(_shore(z,height,river),z)
+	var dx := _shore(z+0.5,height,river)-_shore(z-0.5,height,river)
+	var yaw := atan(dx)
+	var center := bank+Vector2(cos(yaw),-sin(yaw))*0.64
+	var radius := 1.95
+	if claim.call(center,radius):
+		var pose := Transform3D(Basis(Vector3.UP,yaw),Vector3(center.x,-0.39,center.y))
+		architecture["quay"] = Craft.new().compose("quay",pose,radius,height,macro_group,micro_group)
 
 func apply_lod_for_zoom(zoom: float) -> void:
 	# Apply hysteresis to prevent visual flicker at zoom thresholds

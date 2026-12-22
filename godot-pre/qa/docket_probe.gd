@@ -10,6 +10,12 @@ func check(ok:bool,label:String)->bool:
 	return ok
 
 func press(lab: Control, text: String)->bool:
+	if lab.has_method("group_for"):
+		var section: int = lab.SECTIONS.find(text)
+		if section >= 0:
+			var group: int = lab.group_for(section)
+			if group != lab.group_for(lab.selected):
+				(lab.workstations.get_child(group) as Button).pressed.emit()
 	for b in lab.find_children("*","Button",true,false):
 		if b.text==text and b.is_visible_in_tree() and not b.disabled:
 			b.pressed.emit()

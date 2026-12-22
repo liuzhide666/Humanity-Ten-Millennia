@@ -69,11 +69,14 @@ func reserve(enabled: bool, duration: int = 4) -> bool:
 	if bridge == null or requested_through > version or snapshot.is_empty():
 		return false
 	command_id += 1
-	var proposal := {"world_id": snapshot.world_id, "command_id": str(command_id),
+	return bridge.call("submit", reserve_wire(snapshot, command_id, version, duration, enabled))
+
+static func reserve_wire(frame: Dictionary, id: int, quarter: int, duration: int, enabled: bool) -> String:
+	var proposal := {"world_id": frame.world_id, "command_id": str(id),
 		"command_type":"TOGGLE_PUBLIC_RESERVE", "target":{"scope":"WORLD"},
-		"submitted_quarter":version, "effective_quarter":version, "duration_quarters":duration,
-		"payload":{"enabled":enabled}, "preconditions":{"reserve_enabled":snapshot.public_reserve}}
-	return bridge.call("submit", JSON.stringify(proposal))
+		"submitted_quarter":quarter, "effective_quarter":quarter, "duration_quarters":duration,
+		"payload":{"enabled":enabled}, "preconditions":{"reserve_enabled":frame.public_reserve}}
+	return JSON.stringify(proposal)
 
 func request_audit() -> bool:
 	return bridge != null and bridge.call("audit_view")

@@ -11,6 +11,7 @@ func check(v:bool,key:String)->bool:
 	return v
 
 func press(c:Control,key:String)->void:
+	await process_frame
 	for b in c.find_children("*","Button",true,false):
 		if b.text==key and b.is_visible_in_tree() and not b.disabled:
 			b.pressed.emit()
@@ -35,25 +36,25 @@ func run()->void:
 		lab.player.select(2)
 		lab.scenario.select(1)
 		lab.seed.get_line_edit().text="143337"
-		press(lab,"重新开局")
-		press(lab,"提出连接")
-		press(lab,"自治 +5%")
-		press(lab,"推进 12 季")
+		await press(lab,"重新开局")
+		await press(lab,"提出连接")
+		await press(lab,"自治 +5%")
+		await press(lab,"推进 12 季")
 		var intended=lab.state.hash
-		press(lab,"记下本局")
+		await press(lab,"记下本局")
 		var key=lab.books.get_selected_metadata()
 		check(lab.books.item_count==1 and lab.status.text.contains("已记录"),"verified, listed pointer")
-		press(lab,"记下本局")
+		await press(lab,"记下本局")
 		check(lab.books.item_count==1,"same position does not overwrite")
 		lab.player.select(4)
 		lab.scenario.select(0)
 		lab.seed.get_line_edit().text="2"
-		press(lab,"重新开局")
-		press(lab,"续接记录")
+		await press(lab,"重新开局")
+		await press(lab,"续接记录")
 		check(lab.state.hash==intended and lab.request.commands.size()==2,"independent replay and identity match")
 		print("identity ",lab.player.selected," ",lab.seed.value," ",lab.scenario.selected," seed ",lab.request.seed)
 		check(lab.player.selected==2 and lab.seed.value==143337 and lab.scenario.selected==1,"restored identity")
-		press(lab,"推进 1 季")
+		await press(lab,"推进 1 季")
 		check(lab.state.quarter==15,"can continue after reopening")
 		var before=lab.state.hash
 		lab.run_trial(lab.request.duplicate(true),"0000")
@@ -65,7 +66,7 @@ func run()->void:
 			var out=FileAccess.open(damaged,FileAccess.WRITE)
 			out.store_string("incomplete")
 			out.close()
-			press(lab,"续接记录")
+			await press(lab,"续接记录")
 			check(lab.state.hash==before and lab.status.text.contains("原局"),"damaged input does not replace current session")
 		check(game.model.version==previous,"main scientific world untouched")
 	game._toggle_proto()

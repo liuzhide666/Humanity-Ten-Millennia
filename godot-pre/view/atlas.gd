@@ -61,6 +61,15 @@ var cue_player: AudioStreamPlayer
 func cue(key: String) -> void:
 	audio.play_ui_sfx({"tap":"click_002","choose":"switch_002","done":"confirmation_002","error":"error_001"}[key])
 
+var main_map_visible:=true
+func _map_visibility()->void:
+	if lab.visible:
+		main_map_visible=map_view.visible
+		map_view.hide()
+	else:
+		map_view.visible=main_map_visible
+		map_view.scene_dirty=true
+
 func _toggle_proto() -> void:
 	if drawer.visible or save_wait:
 		return
@@ -70,6 +79,14 @@ func _toggle_proto() -> void:
 	stop_clock()
 	metric_tip.unlock_and_hide()
 	lab.enter()
+
+func _enter_granary() -> void:
+	if drawer.visible or save_wait:
+		return
+	stop_clock()
+	metric_tip.unlock_and_hide()
+	lab.enter(2)
+	if lab.state.get("quarter")==306: lab.toggle_plans()
 
 func _show_metric(food: bool) -> void:
 	if world_frame.is_empty() or lab.visible or landing.visible or drawer.visible:
@@ -108,8 +125,10 @@ func _ready() -> void:
 			if not metric_tip.is_locked: metric_tip.unlock_and_hide())
 	_welcome()
 	add_child(lab)
+	lab.visibility_changed.connect(_map_visibility)
 	lab.dismissed.connect(_toggle_proto)
 	lab.guardrail.connect(func(): audio.play_alert_deduped("proto-pause"))
+	lab.decision_feedback.connect(func(applied: bool): cue("done" if applied else "error"))
 	add_child(drawer)
 	drawer.setup(self)
 	model = Session.new()
@@ -128,13 +147,6 @@ func _ready() -> void:
 		var probe := preload("res://qa/package_probe.gd").new()
 		add_child(probe)
 		probe.run.call_deferred(self)
-
-	for mode: String in ["write","read","corrupt"]:
-		if OS.get_environment("HTM_DESK_PROBE")=="isolated" and "--htm-vault-"+mode in OS.get_cmdline_user_args():
-			landing.hide()
-			var vault_probe := preload("res://qa/vault_probe.gd").new()
-			add_child(vault_probe)
-			vault_probe.run.call_deferred(self,mode)
 
 func _build() -> void:
 	backdrop = ColorRect.new()
@@ -270,7 +282,7 @@ func _build() -> void:
 	var foot=dock(1,1,-284,-70)
 	hot(foot,"layers","六聚落名册",accounts.bind(0))
 	hot(foot,"chronicle","历史 · H",_history)
-	store_button=hot(foot,"save","存档与读取 · F5",drawer.display_slots)
+	store_button=hot(foot,"save","测试候选存档说明 · F5",drawer.display_slots)
 	hot(foot,"info","游玩指南",guide)
 	hot(foot,"contrast","设置与快进 · Esc",settings)
 	var rail:=VBoxContainer.new()
@@ -278,7 +290,7 @@ func _build() -> void:
 	add_child(rail)
 	for i in 4:
 		hot(rail,["granary","people","tools","institution"][i],["聚落概要","人口结构","生产资源","制度组织"][i],inspect_tab.bind(i))
-	options=sheet(1,1,-328,-402,310,314)
+	options=sheet(1,1,-328,-452,310,370)
 	var menu:=VBoxContainer.new()
 	options.add_child(menu)
 	_label(menu,"河谷纪年   /   设置",20,6,"title")
@@ -310,6 +322,14 @@ func _build() -> void:
 		sound_key.icon = look.icon("audio_off" if audio.is_muted("Master") else "audio_on"))
 	mute.name = "MuteChannel"
 	channel.name = "BusChannel"
+	var arrangement:=OptionButton.new()
+	arrangement.name="RiverMusic"
+	var choices=["seasonal","original","sparse","dense"]
+	for title in ["春夏配乐 · 随季节","春夏配乐 · 晨雾","春夏配乐 · 疏奏","春夏配乐 · 合奏"]:
+		arrangement.add_item(title)
+	arrangement.select(choices.find(audio.river_arrangement))
+	arrangement.item_selected.connect(func(i):audio.set_river_arrangement(choices[i]))
+	menu.add_child(arrangement)
 	var timeline:=ProgressBar.new()
 	timeline.name="Horizon"
 	timeline.max_value=2000
@@ -678,6 +698,7 @@ func _toggle_reserve() -> void:
 
 func _receipt(event: Dictionary) -> void:
 	var state := str(event.status)
+	audio.play_receipt(state)
 	var message: String = {"QUEUED":"已排队","APPLIED":"已生效","CANCELLED":"已结束",
 		"REJECTED":"已拒绝","PARTIALLY_APPLIED":"部分生效"}.get(state,state)
 	if event.reason_code == "DURATION_ELAPSED":
@@ -709,6 +730,7 @@ func _history() -> void:
 
 func _export() -> void:
 	var path: String = model.export_journal()
+	if not path.is_empty():audio.play_post_commit_save_chime()
 	notify_player("原始记录已导出" if not path.is_empty() else "未能写入原始记录")
 	header_status.tooltip_text = path
 
@@ -748,11 +770,38 @@ func _switch_audio() -> void:
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if lab.visible and lab.active_book!=null:
+			if event.keycode==KEY_ESCAPE:lab.back()
+			get_viewport().set_input_as_handled()
+			return
+		if lab.visible and lab.planning and event.keycode in [KEY_E,KEY_C,KEY_J,KEY_V,KEY_F6,KEY_Y] and not event.ctrl_pressed:
+			lab.show_book({KEY_E:"Economy",KEY_C:"Store",KEY_J:"History",KEY_V:"Relief",KEY_F6:"Quality",KEY_Y:"Epoch"}[event.keycode])
+			get_viewport().set_input_as_handled()
+			return
+		if event.keycode in [KEY_F1,KEY_F2,KEY_F3] and not options.visible:
+			var target = lab.valley if lab.visible and lab.planning else map_view
+			if not target.is_visible_in_tree() or (lab.visible and not lab.planning): return
+			var slot := int(event.keycode)-int(KEY_F1)+1
+			var ok:bool=target.bookmark(slot,event.ctrl_pressed)
+			var text := ("已记下视角" if event.ctrl_pressed else "返回视角") if ok else "视角不可用"
+			if lab.visible: lab.status.text=text+" · "+str(slot)
+			else: notify_player(text+" · "+str(slot))
+			get_viewport().set_input_as_handled()
+			return
 		if event.keycode == KEY_G:
 			_toggle_proto()
 			return
 		if lab.visible:
-			if event.keycode == KEY_ESCAPE: _toggle_proto()
+			if lab.planning:
+				match event.keycode:
+					KEY_HOME: lab.valley.reset_camera()
+					KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7,KEY_8,KEY_9: lab.valley.set_mode(event.keycode-KEY_1)
+					KEY_0: lab.valley.set_mode(9)
+					KEY_MINUS: lab.valley.set_mode(10)
+					KEY_EQUAL: lab.valley.set_mode(11)
+					KEY_BRACKETLEFT,KEY_BRACKETRIGHT: lab.inspect_site(str(101+posmod(lab.focus_id-1+(1 if event.keycode==KEY_BRACKETRIGHT else -1),6)))
+			if event.keycode == KEY_ESCAPE:
+				lab.back()
 			elif event.keycode == KEY_M: _switch_audio()
 			elif event.keycode == KEY_F11: _switch_fullscreen()
 			return
@@ -993,11 +1042,11 @@ func _welcome() -> void:
 	col.add_theme_constant_override("separation",14)
 	center.add_child(col)
 	_label(col,"H U M A N I T Y     /     T E N   M I L L E N N I A",13,6,"numeric")
-	_label(col,"文明纪元",74,3,"title")
-	_label(col,"人 类 万 年 史     ·     文 明 种 子",21,6,"title")
+	_label(col,"人类纪元",74,3,"title")
+	_label(col,"人 类 万 年 史     ·     河 山 与 岁 时",21,6,"title")
 	_separator(col)
 	_label(col,"一条河流，六个聚落，五百年。",19,3,"title")
-	_label(col,"让时间流动，观察粮食、人口与制度的变化。\n试着改变四季的公共储备，看看谁能度过寒冬。",15,4)
+	_label(col,"从高地草原的粮仓险季开始。按 E 对读民生，\n按 C 试行公仓，按 J 回看文明纪事。",15,4)
 	var row:=HBoxContainer.new()
 	col.add_child(row)
 	_label(row,"世界种子   ",15,4)
@@ -1017,19 +1066,22 @@ func _welcome() -> void:
 		begin.add_theme_stylebox_override(state,look.panel(Color("#dbb776") if state=="normal" else Color("#f1d194"),Color("#edcf98"),4,10))
 		begin.add_theme_color_override("font_color" if state=="normal" else "font_"+state+"_color",Color("#17241f"))
 	begin.add_theme_color_override("font_focus_color",Color("#17241f"))
-	_button(col,"河谷诸邦  ·  隔离研究模拟    G","institution",_toggle_proto,380)
+	var first_case := _button(col,"河谷全景  ·  粮仓险季 Q306","institution",_enter_granary,380)
+	first_case.name = "WelcomeGranary"
+	first_case.custom_minimum_size.y = 44
+	_button(col,"查看其他研究剧本    G","",_toggle_proto,380)
 	var opts:=HBoxContainer.new()
 	col.add_child(opts)
-	_button(opts,"读取存档","archive",drawer.display_slots,153)
+	_button(opts,"存档说明","archive",drawer.display_slots,153)
 	_button(opts,"游玩指南","",guide,129)
 	_button(opts,"退出","",drain_and_quit,98)
-	hint=_label(col,"河谷诸邦   0.1.2 原型    /    手动存档    ·    六聚落实验地图",13,4)
+	hint=_label(col,"河山与岁时 · V2.0 开发预览 A05 · Ctrl+F1–F3 记视角，F1–F3 返回",13,4)
 	hint.custom_minimum_size=Vector2(380,44)
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	exit_dialog=ConfirmationDialog.new()
 	add_child(exit_dialog)
 	exit_dialog.title="退出河谷纪年"
-	exit_dialog.dialog_text="本次试玩仅有手动存档。未保存的变化会丢失。"
+	exit_dialog.dialog_text="测试版不会保存主世界进度；如需保留研究命令，可先在议事厅「记下本局」。"
 	exit_dialog.ok_button_text="直接退出"
 	exit_dialog.cancel_button_text="返回"
 	exit_dialog.confirmed.connect(drain_and_quit)
@@ -1043,10 +1095,12 @@ func _welcome() -> void:
 时间  ·  空格播放或暂停。1×、4×、12× 为目标季数每秒。
 地图  ·  拖动平移，滚轮缩放，Home 复位，1–5 切换图层。
 研究  ·  G 进入独立模拟。悬停人口或粮食，Alt 固定台账。
-记录  ·  H 查看历史，F5 打开三格存档，M 声音，F11 全屏。
+记录  ·  H 查看历史，F5 存档说明，M 声音，F11 全屏。
+本候选停用主世界的存读档；在议事厅用「记下本局」保存透明的研究命令，随后可复演。
 
-试一次对照  ·  先在空位保存，再切换全域公共储备并推进一年。
-记录人口与谷物，读回原档，不变更政策再推进一年，对比结果。
+试一次对照  ·  进入粮仓险季，选择「另开两局：全域储备对照」。
+两个原生世界会在相同的第 306 季起点做四季研究，不用覆盖任何存档。
 这是一组同种子观察，不代表普遍因果结论。
 
-每次退出前请手动保存。地图建筑为表现代理，地形为示意。"""
+议事地图  ·  F6 切换三维画质，V 切换地貌。文字与操作保持原分辨率。
+地图建筑为表现代理，地形为示意。"""
