@@ -29,6 +29,8 @@ TEMPLATE_HASHES = {
     "windows_release_x86_64_console.exe": "52bdcae9068e8d23b840e5c63b0c1798ffe2cb66144e5c4bc7af11fb8c8600df",
 }
 PROBES = {
+    "epochs": ("PASS S6 Q306","PASS verified replay","PASS isolated"),
+    "epoch_paths": ("MISSING []", "ORDERS 32", "PATH "),
     "wire_probe": ("PASS",),
     "council_full": ("PASS full 200 quarters",),
     "docket_probe": ("PASS",),
@@ -179,6 +181,13 @@ def main() -> None:
             output=run_checked([*root,"--script",f"res://qa/{script}.gd"],evidence/(script+".log"),env,timeout=120)
             if not all(needle in output for needle in expected):
                 raise ValueError("missing UI proof: "+script)
+        second = run_checked([*root,"--script","res://qa/epoch_paths.gd"],evidence/"epoch_paths_second.log",env,timeout=180)
+        def traces(raw: str) -> list[list]:
+            return [json.loads(line[5:]) for line in raw.splitlines() if line.startswith("PATH ")]
+        paths = traces(second)
+        if len(paths) != 4 or paths != traces((evidence/"epoch_paths.log").read_text("utf8")):
+            raise ValueError("Independent campaign histories differ")
+        (evidence/"epoch_routes.json").write_text(json.dumps(paths, ensure_ascii=False), encoding="utf8")
         replay(project/runner,evidence,env)
         if not a.export_run:
             return
