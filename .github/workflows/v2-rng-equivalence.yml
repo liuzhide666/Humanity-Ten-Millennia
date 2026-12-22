@@ -1,0 +1,46 @@
+name: RNG V1 / isolated lint proposal and byte comparison
+on:
+  push:
+    branches: ['proposal/v2-rng-equivalence']
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: github.repository == 'liuzhide666/Humanity-Ten-Millennia' && github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            triple: x86_64-pc-windows-msvc
+          - runner: ubuntu-24.04
+            triple: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      NATIVE_SHA: ${{ github.sha }}
+      TRIPLE: ${{ matrix.triple }}
+      PROTO: crates/civ-gameplay-proto/Cargo.toml
+      CARGO_TERM_COLOR: never
+    steps:
+      - name: Checkout one immutable object and identify compiler
+        run: |
+          set -euo pipefail
+          [[ "$NATIVE_SHA" =~ ^[a-f0-9]{64}$ ]]
+          git -c core.autocrlf=false clone --config core.autocrlf=false --no-tags --single-branch --branch proposal/v2-rng-equivalence https://github.com/liuzhide666/Humanity-Ten-Millennia.git .
+          git checkout --detach "$NATIVE_SHA"
+          test "$(git rev-parse HEAD)" = "$NATIVE_SHA"
+          mkdir -p evidence/binaries
+          git log -1 --format='%H %T' | tee evidence/commit.txt
+          sha256sum Cargo.lock crates/civ-gameplay-proto/Cargo.lock | tee evidence/locks.txt
+          rustup toolchain install 1.100.1 --profile minimal --component clippy,rustfmt --target "$TRIPLE"
+          rustc --version --verbose | tee evidence/toolchain.txt
+          grep -F "host: $TRIPLE" evidence/toolchain.txt
+      - name: Compare clean and proposed traces, then lint and test the proposal
+        run: |
+          set -euo pipefail
+          python -B tools/a06_equivalence.py "$TRIPLE"
+          git diff --exit-code -- crates
