@@ -312,5 +312,73 @@ pub fn run_ai_quarter(world: &mut StrategyWorldV2) {
                 },
             );
         }
+
+        // 9. Stage-1 (6000 BCE pre-feudal) decrees: advance society naturally based on personality.
+        if world.quarter_index % 3 == (pid % 3) {
+            use crate::v3_stage1_catalog::all_stage1_actions;
+            use crate::v3_stage1_types::Stage1Domain;
+            let pref_domain = match (famine_urgent, in_war, pol_snap.personality) {
+                (true, _, _) => Stage1Domain::AgriSoil,
+                (_, true, _) => Stage1Domain::MilitaryWar,
+                (_, _, AiPersonality::Agrarian) => Stage1Domain::HydraulicStore,
+                (_, _, AiPersonality::Hegemonic) => Stage1Domain::SlaveryCorvee,
+                (_, _, AiPersonality::Mercantile | AiPersonality::Maritime) => {
+                    Stage1Domain::BarterTrade
+                }
+                (_, _, AiPersonality::Scholarly) => Stage1Domain::RitualCalendar,
+                (_, _, AiPersonality::Nomadic) => Stage1Domain::ForageDomestic,
+                (_, _, AiPersonality::Revolutionary) => Stage1Domain::TribalLaw,
+            };
+            let cap_sid = pol_snap.capital_node;
+            let cap_owned = world
+                .nodes
+                .get(&cap_sid)
+                .is_some_and(|n| n.owner_polity == pid);
+            if cap_owned {
+                let cap_grain_t = world.nodes[&cap_sid].grain_stock_g / 1_000_000;
+                let stock_of = |g: StrategicGood| -> i64 {
+                    pol_snap.market.goods.get(&g).map(|x| x.stock).unwrap_or(0)
+                };
+                let is_eligible = |a: &&crate::v3_stage1_types::Stage1ActionDef| -> bool {
+                    let e = &a.effect;
+                    let need_t = a.treasury_cost.saturating_add((-e.treasury_delta).max(0));
+                    let need_c = a.corvee_cost.saturating_add((-e.corvee_delta).max(0));
+                    let need_g = a.grain_cost_t.saturating_add((-e.grain_delta_t).max(0));
+                    let need_slv = (-e.slave_delta).max(0);
+                    a.phase <= pol_snap.stage1.stage1_phase.saturating_add(1)
+                        && !pol_snap.stage1.cooldowns.contains_key(a.id)
+                        && !pol_snap.stage1.executed_ids.contains(a.id)
+                        && !(e.build_wonder && world.nodes[&cap_sid].has_wonder)
+                        && pol_snap.treasury >= need_t
+                        && pol_snap.stage1.corvee_pool >= need_c
+                        && pol_snap.stage1.slaves_total >= need_slv
+                        && cap_grain_t >= need_g
+                        && stock_of(StrategicGood::Timber) >= (-e.timber_delta).max(0)
+                        && stock_of(StrategicGood::StoneClay) >= (-e.stone_delta).max(0)
+                        && stock_of(StrategicGood::Copper) >= (-e.copper_delta).max(0)
+                        && stock_of(StrategicGood::Tin) >= (-e.tin_delta).max(0)
+                };
+                let target_act = all_stage1_actions()
+                    .iter()
+                    .find(|a| a.domain == pref_domain && is_eligible(a))
+                    .or_else(|| all_stage1_actions().iter().find(is_eligible));
+                if let Some(act) = target_act {
+                    let peer = world
+                        .polities
+                        .keys()
+                        .copied()
+                        .find(|&other| other != pid)
+                        .unwrap_or(1);
+                    let _ = world.apply_command_as(
+                        pid,
+                        CausalCommand::ExecuteStage1Action {
+                            action_id: act.id.to_string(),
+                            settlement_id: cap_sid,
+                            peer_polity: peer,
+                        },
+                    );
+                }
+            }
+        }
     }
 }

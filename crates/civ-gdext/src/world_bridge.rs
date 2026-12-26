@@ -504,6 +504,12 @@ impl HtmWorld {
         }))
     }
 
+    /// Return the authoritative V3.0 Stage-1 catalog (540 pre-feudal actions + 12 domains + chronology note).
+    #[func]
+    fn v2_stage1_catalog(&self) -> GString {
+        serialize(&civ_gameplay_proto::v3_stage1_catalog::stage1_catalog_json())
+    }
+
     /// Read-only deterministic fork preview digest for a candidate `CausalCommand`.
     #[func]
     fn v2_causal_preview(&self, wire: GString, quarters: i64) -> GString {
@@ -714,6 +720,20 @@ fn causal_snapshot_json(
                     })
                 })
             };
+            let stage1_json = serde_json::json!({
+                "slaves": p.stage1.slaves_total,
+                "corvee": p.stage1.corvee_pool,
+                "piety_bps": p.stage1.temple_piety_bps,
+                "cowrie": p.stage1.cowrie_credit,
+                "token_level": p.stage1.clay_token_level,
+                "token_bonus_bps": p.stage1.accounting_control_bonus_bps(),
+                "phase": p.stage1.stage1_phase,
+                "phase_name": civ_gameplay_proto::v3_stage1_types::stage1_phase_name_zh(p.stage1.stage1_phase),
+                "executed_count": p.stage1.executed_ids.len(),
+                "total_execs": p.stage1.total_executions,
+                "executed_ids": p.stage1.executed_ids.iter().cloned().collect::<Vec<_>>(),
+                "cooldowns": p.stage1.cooldowns,
+            });
             serde_json::json!({
                 "id": p.id,
                 "name": p.name_zh,
@@ -751,6 +771,7 @@ fn causal_snapshot_json(
                 "movements": movements,
                 "active_event": active_evt,
                 "rel_to_player": rel_player,
+                "stage1": stage1_json,
             })
         })
         .collect();
@@ -816,6 +837,9 @@ fn causal_snapshot_json(
         "seed": world.seed.to_string(),
         "quarter": world.quarter_index,
         "calendar_zh": format_calendar_zh(world.quarter_index, StepGranularity::Quarter),
+        "stage1_calendar_zh": civ_gameplay_proto::v3_stage1_catalog::stage1_calendar_zh(world.quarter_index),
+        "stage1_action_total": civ_gameplay_proto::v3_stage1_catalog::stage1_action_count(),
+        "stage1_grain_net_g": world.stage1_grain_net_g.to_string(),
         "epoch_index": world.epoch.index(),
         "epoch_title": world.epoch.title_zh(),
         "epoch_audio": world.epoch.audio_slot(),

@@ -47,6 +47,7 @@ PROBES = {
     "reserve_experiment": ("RESERVE_EXPERIMENT ", "PASS both native legs leave the primary world"),
     "v015_vault_guard": ("PASS editor without a portable marker cannot access native saves",),
     "v2_desk_probe": ("PASS V2 desk opened 64-node world", "PASS zero pop and grain conservation error", "PASS V2 desk closed cleanly"),
+    "v3_stage1_probe": ("PASS V3.0 Stage-1 (540 actions, 12 models, 0 conservation error)",),
 }
 BAD = re.compile(r"^(FAIL |SCRIPT ERROR:|ERROR:)|ObjectDB instances were leaked", re.M)
 

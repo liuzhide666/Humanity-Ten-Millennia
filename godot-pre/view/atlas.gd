@@ -148,6 +148,7 @@ func _ready() -> void:
 	add_child(v2_desk)
 	v2_desk.visibility_changed.connect(_map_visibility)
 	v2_desk.epoch_changed.connect(func(slot: String): audio.set_epoch_music(slot))
+	v2_desk.sfx_requested.connect(func(cue_name: String): audio.play_custom_cue(cue_name))
 	add_child(drawer)
 	drawer.setup(self)
 	model = Session.new()
@@ -822,6 +823,16 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if event.keycode == KEY_G:
 			_toggle_proto()
 			return
+		if v2_desk != null and v2_desk.visible:
+			if event.keycode == KEY_ESCAPE:
+				v2_desk.hide()
+				v2_desk.dismissed.emit()
+			elif event.keycode == KEY_M:
+				_switch_audio()
+			elif event.keycode == KEY_F11:
+				_switch_fullscreen()
+			get_viewport().set_input_as_handled()
+			return
 		if lab.visible:
 			if lab.planning:
 				match event.keycode:
@@ -1100,7 +1111,7 @@ func _welcome() -> void:
 	var first_case := _button(col,"河谷全景  ·  粮仓险季 Q306","institution",_enter_granary,380)
 	first_case.name = "WelcomeGranary"
 	first_case.custom_minimum_size.y = 44
-	var v2_btn := _button(col,"开启万年十纪元沙盘 · 64 聚落 (V2.0)","",func():
+	var v2_btn := _button(col,"开启 V3.0 第一阶段沙盘 · 540 项前封建玩法","",func():
 		landing.hide()
 		_toggle_v2_desk(),380)
 	v2_btn.name = "WelcomeV2Millennia"
@@ -1111,7 +1122,7 @@ func _welcome() -> void:
 	_button(opts,"存档说明","archive",drawer.display_slots,153)
 	_button(opts,"游玩指南","",guide,129)
 	_button(opts,"退出","",drain_and_quit,98)
-	hint=_label(col,"《文明纪元：人类万年史》 V2.0 正式版 · Ctrl+F1–F3 记视角，F1–F3 返回",13,4)
+	hint=_label(col,"《文明纪元：人类万年史》 V3.0 正式版 · 第一阶段（6000 BCE 晚石器→早期奴隶城邦） · Ctrl+F1–F3 记视角",13,4)
 	hint.custom_minimum_size=Vector2(380,44)
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	exit_dialog=ConfirmationDialog.new()
@@ -1123,10 +1134,11 @@ func _welcome() -> void:
 	exit_dialog.confirmed.connect(drain_and_quit)
 	guide_dialog=AcceptDialog.new()
 	add_child(guide_dialog)
-	guide_dialog.title="游玩指南  /  文明纪元：人类万年史 V2.0"
+	guide_dialog.title="游玩指南  /  文明纪元：人类万年史 V3.0 第一阶段"
 	guide_dialog.ok_button_text="明白了"
-	guide_dialog.dialog_text="""万年沙盘（V2.0）  ·  点击欢迎页或右下角「万年」，进入 64 聚落大陆（8000 BCE — 2000 CE）。
-支持手动切换「逐季 / 按年 / 五年巡航 / 十年巡航」，并可运行零污染 5 年政策预演对比。
+	guide_dialog.dialog_text="""第一阶段 · 大河初兴（V3.0）  ·  点击欢迎页或右下角「万年」，进入 64 聚落大陆（6000 BCE 启幕，晚石器→早期奴隶城邦，严格前封建）。
+万象政令（540 项）  ·  12 领域 × 45 项独立可执行政令，覆盖采猎驯化、农耕地力、水工仓储、陶石青铜、奴隶徭役、祭祀历法、易物早市、血盟外交与战争掠俘。
+器物建筑 3D 博物  ·  旋转缩放浏览 12 件历史建筑 OBJ 模型（绑定 2K PBR 贴图）及定制历史壁画。
 
 河谷基线（FrozenV251）  ·  点击「推进一年」观察四季粮食与人口变化；保留完整 2,000 季科研检验。
 

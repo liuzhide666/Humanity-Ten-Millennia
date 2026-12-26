@@ -390,6 +390,19 @@ func set_epoch_music(epoch_slot: String, stem_weights: Dictionary = {}) -> bool:
 	set_season_music(season)
 	return false
 
+## Play a named Stage-1 regional/ritual track from custom_audio/manifest.json["stage1_tracks"].
+func play_stage1_track(track_id: String) -> bool:
+	if shutting_down:
+		return false
+	var tracks = custom_manifest.get("stage1_tracks", {})
+	if tracks is Dictionary and tracks.has(track_id):
+		var entry = tracks[track_id]
+		if entry is Dictionary:
+			var stream := _custom_stream(str(entry.get("file", "")))
+			if stream:
+				return _play_custom_music_loop(track_id, stream)
+	return false
+
 func _try_play_stems(epoch_slot: String, stems: Dictionary, weights: Dictionary) -> bool:
 	var loaded := 0
 	for k in STEM_KEYS:
@@ -423,6 +436,8 @@ func _play_custom_music_loop(track_id: String, stream: AudioStream) -> bool:
 	return true
 
 func play_custom_cue(cue_id: String, fallback_sfx: String = "") -> bool:
+	if shutting_down or sfx_player == null:
+		return false
 	var cues = custom_manifest.get("cues", {})
 	if cues is Dictionary and cues.has(cue_id):
 		var stream := _custom_stream(str(cues[cue_id]))

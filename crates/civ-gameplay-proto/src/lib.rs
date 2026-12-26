@@ -23,6 +23,12 @@ pub mod rng;
 pub mod situation;
 pub mod topology;
 pub mod v2_mechanics;
+pub mod v3_s1_group_a;
+pub mod v3_s1_group_b;
+pub mod v3_s1_group_c;
+pub mod v3_s1_group_d;
+pub mod v3_stage1_catalog;
+pub mod v3_stage1_types;
 pub mod world_gen_v2;
 
 use crate::ai_planner::{FrozenSettlementSnapshot, FrozenWorldView};
