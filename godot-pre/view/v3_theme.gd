@@ -41,7 +41,7 @@ static func badge(bg: Color, edge: Color) -> StyleBoxFlat:
 	return box(bg, edge, 4, 6, 2, 1, false)
 
 static func apply_to(control: Control) -> Theme:
-	var t := _get_app().make_theme()
+	var t: Theme = _get_app().make_theme()
 	# Root panel frame
 	t.set_stylebox("panel", "PanelContainer", box(BG_OBSIDIAN, GOLD_EDGE, 8, 12, 10, 2, true))
 	# TabContainer & TabBar styling (antique bronze tabs with warm gold active underline)
