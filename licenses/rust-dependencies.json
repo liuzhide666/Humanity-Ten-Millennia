@@ -1,0 +1,193 @@
+[
+  {
+    "name": "gdextension-api",
+    "version": "0.5.1",
+    "license": "MPL-2.0",
+    "repository": "https://github.com/godot-rust/gdext",
+    "notices": []
+  },
+  {
+    "name": "glam",
+    "version": "0.32.1",
+    "license": "MIT OR Apache-2.0",
+    "repository": "https://github.com/bitshifter/glam-rs",
+    "notices": [
+      {
+        "file": "crates/glam-0.32.1/LICENSE-APACHE",
+        "sha256": "be33ddb87a30fd321ab100e2d922cba512e50ec7a63d8e62e5bfc0798dd4b585"
+      },
+      {
+        "file": "crates/glam-0.32.1/LICENSE-MIT",
+        "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+      }
+    ]
+  },
+  {
+    "name": "godot",
+    "version": "0.5.6",
+    "license": "MPL-2.0",
+    "repository": "https://github.com/godot-rust/gdext",
+    "notices": []
+  },
+  {
+    "name": "godot-bindings",
+    "version": "0.5.6",
+    "license": "MPL-2.0",
+    "repository": "https://github.com/godot-rust/gdext",
+    "notices": []
+  },
+  {
+    "name": "godot-cell",
+    "version": "0.5.6",
+    "license": "MPL-2.0",
+    "repository": "https://github.com/godot-rust/gdext",
+    "notices": []
+  },
+  {
+    "name": "godot-codegen",
+    "version": "0.5.6",
+    "license": "MPL-2.0",
+    "repository": "https://github.com/godot-rust/gdext",
+    "notices": []
+  },
+  {
+    "name": "godot-core",
+    "version": "0.5.6",
+    "license": "MPL-2.0",
+    "repository": "https://github.com/godot-rust/gdext",
+    "notices": []
+  },
+  {
+    "name": "godot-ffi",
+    "version": "0.5.6",
+    "license": "MPL-2.0",
+    "repository": "https://github.com/godot-rust/gdext",
+    "notices": []
+  },
+  {
+    "name": "godot-macros",
+    "version": "0.5.6",
+    "license": "MPL-2.0",
+    "repository": "https://github.com/godot-rust/gdext",
+    "notices": []
+  },
+  {
+    "name": "heck",
+    "version": "0.5.0",
+    "license": "MIT OR Apache-2.0",
+    "repository": "https://github.com/withoutboats/heck",
+    "notices": [
+      {
+        "file": "crates/heck-0.5.0/LICENSE-APACHE",
+        "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+      },
+      {
+        "file": "crates/heck-0.5.0/LICENSE-MIT",
+        "sha256": "7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0"
+      }
+    ]
+  },
+  {
+    "name": "libc",
+    "version": "0.2.191",
+    "license": "MIT OR Apache-2.0",
+    "repository": "https://github.com/rust-lang/libc",
+    "notices": [
+      {
+        "file": "crates/libc-0.2.191/LICENSE-APACHE",
+        "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+      },
+      {
+        "file": "crates/libc-0.2.191/LICENSE-MIT",
+        "sha256": "123a331b5dbf04c30097fa43b8f858bc85df671fe776de498d01f3d6b7c1f69e"
+      }
+    ]
+  },
+  {
+    "name": "nanoserde",
+    "version": "0.2.1",
+    "license": "MIT OR Apache-2.0",
+    "repository": "https://github.com/not-fl3/nanoserde",
+    "notices": [
+      {
+        "file": "crates/nanoserde-0.2.1/LICENSE-APACHE",
+        "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+      },
+      {
+        "file": "crates/nanoserde-0.2.1/LICENSE-MIT",
+        "sha256": "7ba57659687d080189c3f520bc032919d62f45270cbb84977560fa7ab6b24eee"
+      }
+    ]
+  },
+  {
+    "name": "nanoserde-derive",
+    "version": "0.2.1",
+    "license": "MIT",
+    "repository": null,
+    "notices": []
+  },
+  {
+    "name": "proc-macro2",
+    "version": "1.0.107",
+    "license": "MIT OR Apache-2.0",
+    "repository": "https://github.com/dtolnay/proc-macro2",
+    "notices": [
+      {
+        "file": "crates/proc-macro2-1.0.107/LICENSE-APACHE",
+        "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+      },
+      {
+        "file": "crates/proc-macro2-1.0.107/LICENSE-MIT",
+        "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+      }
+    ]
+  },
+  {
+    "name": "quote",
+    "version": "1.0.47",
+    "license": "MIT OR Apache-2.0",
+    "repository": "https://github.com/dtolnay/quote",
+    "notices": [
+      {
+        "file": "crates/quote-1.0.47/LICENSE-APACHE",
+        "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+      },
+      {
+        "file": "crates/quote-1.0.47/LICENSE-MIT",
+        "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+      }
+    ]
+  },
+  {
+    "name": "unicode-ident",
+    "version": "1.0.27",
+    "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
+    "repository": "https://github.com/dtolnay/unicode-ident",
+    "notices": [
+      {
+        "file": "crates/unicode-ident-1.0.27/LICENSE-APACHE",
+        "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+      },
+      {
+        "file": "crates/unicode-ident-1.0.27/LICENSE-MIT",
+        "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+      },
+      {
+        "file": "crates/unicode-ident-1.0.27/LICENSE-UNICODE",
+        "sha256": "f7db81051789b729fea528a63ec4c938fdcb93d9d61d97dc8cc2e9df6d47f2a1"
+      }
+    ]
+  },
+  {
+    "name": "venial",
+    "version": "0.6.1",
+    "license": "MIT",
+    "repository": "https://github.com/PoignardAzur/venial",
+    "notices": [
+      {
+        "file": "crates/venial-0.6.1/LICENSE",
+        "sha256": "c307673606c3635bcbc4e03a52a06eb9e04c7fd8ffa1649d715388da6ce5512a"
+      }
+    ]
+  }
+]

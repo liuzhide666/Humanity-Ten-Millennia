@@ -1,0 +1,16 @@
+[package]
+name = "civ-probe-gdext"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+civ-probe = { path = "../rust" }
+godot = { version = "=0.5.6", default-features = false, features = ["api-4-7"] }
+
+[profile.release]
+overflow-checks = true

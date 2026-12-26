@@ -1,0 +1,35 @@
+{
+  "schema": "htm-custom-audio-manifest-v1",
+  "target_lufs": -16.0,
+  "crisis_attenuation_db": -10.0,
+  "crisis_attenuation_sec": 24.0,
+  "fallback_pack": "valley_012",
+  "epochs": {
+    "e01_neolithic": { "title": "新石器黎明", "file": "", "stems": { "ambient": "", "economy": "", "tension": "", "war": "" } },
+    "e02_pottery": { "title": "陶作与定居潮", "file": "", "stems": { "ambient": "", "economy": "", "tension": "", "war": "" } },
+    "e03_hydraulic": { "title": "大河公议与水工", "file": "", "stems": { "ambient": "", "economy": "", "tension": "", "war": "" } },
+    "e04_bronze": { "title": "青铜与盟誓城邑", "file": "", "stems": { "ambient": "", "economy": "", "tension": "", "war": "" } },
+    "e05_polity_codes": { "title": "邦国法典与礼乐", "file": "", "stems": { "ambient": "", "economy": "", "tension": "", "war": "" } },
+    "e06_iron_axial": { "title": "铁器与轴心百家", "file": "", "stems": { "ambient": "", "economy": "", "tension": "", "war": "" } },
+    "e07_classical_silk": { "title": "古典帝国与丝路", "file": "", "stems": { "ambient": "", "economy": "", "tension": "", "war": "" } },
+    "e08_feudal_maritime": { "title": "封建庄园与海陆网", "file": "", "stems": { "ambient": "", "economy": "", "tension": "", "war": "" } },
+    "e09_age_of_sail": { "title": "大航海与早期近代", "file": "", "stems": { "ambient": "", "economy": "", "tension": "", "war": "" } },
+    "e10_industrial": { "title": "工业革命与现代纪元", "file": "", "stems": { "ambient": "", "economy": "", "tension": "", "war": "" } }
+  },
+  "biomes": {
+    "amb_river": "",
+    "amb_wind": "",
+    "amb_forest": "",
+    "amb_steppe": "",
+    "amb_coast": "",
+    "amb_city": ""
+  },
+  "cues": {
+    "sfx_epoch_advance": "",
+    "sfx_crisis_alert": "",
+    "sfx_decree_seal": "",
+    "sfx_treaty_signed": "",
+    "sfx_battle_horn": "",
+    "sfx_step_year": ""
+  }
+}

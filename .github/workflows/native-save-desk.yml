@@ -1,0 +1,262 @@
+name: Desktop save and recovery proof
+on:
+  push:
+    branches: ['prototype/native-save-desk']
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout candidate and confirm source identity
+        shell: bash
+        env:
+          NATIVE_SHA: ${{ github.sha }}
+          NATIVE_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$NATIVE_SHA" =~ ^([a-f0-9]{40}|[a-f0-9]{64})$ ]]
+          [[ "$NATIVE_REPOSITORY" =~ ^[a-zA-Z0-9_-]+/[a-zA-Z0-9_.-]+$ ]]
+          git clone --no-tags --single-branch --branch prototype/native-save-desk "$GITHUB_SERVER_URL/$NATIVE_REPOSITORY.git" .
+          git checkout --detach "$NATIVE_SHA"
+          test "$(git rev-parse HEAD)" = "$NATIVE_SHA"
+          mkdir -p evidence
+          {
+            git log -1 --format='%H %T'
+            git ls-files --eol Cargo.lock crates/civ-protocol/data qa/native-fixtures
+            for asset in Cargo.lock crates/civ-protocol/data/*.json qa/native-fixtures/*.json qa/t1/*; do
+              test "$(git hash-object --no-filters "$asset")" = "$(git rev-parse "HEAD:$asset")"
+              sha256sum "$asset"
+            done
+          } | tee evidence/checkout.txt
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.11.2'
+      - name: Build locked native workspace and retain binaries
+        id: build
+        shell: bash
+        env:
+          NATIVE_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          rustup show
+          rustup target add "$NATIVE_TARGET"
+          rustc -vV | tee evidence/rustc.txt
+          cargo fmt --all -- --check
+          python -B tools/check_module_graph.py
+          cargo build --workspace --locked --release --target "$NATIVE_TARGET" 2>&1 | tee evidence/cargo-build.log
+          mkdir evidence/binaries
+          target="target/$NATIVE_TARGET/release"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cp "$target/civ-vault.exe" "$target/civ-headless.exe" "$target/civ_gdext.dll" "$target/civ-math-probe.exe" evidence/binaries/
+          else
+            cp "$target/civ-vault" "$target/civ-headless" "$target/libciv_gdext.so" "$target/civ-math-probe" evidence/binaries/
+          fi
+          (cd evidence/binaries && sha256sum *) | tee evidence/native-binaries.sha256
+      - name: Compare log1p and exp to the frozen FMA reference
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe=evidence/binaries/civ-math-probe
+          if [[ "$RUNNER_OS" == Windows ]]; then probe="$probe.exe"; fi
+          python -B tools/t1_log1p_corpus.py --binary "$probe" --out evidence/log1p
+          python -B tools/t1_exp_corpus.py --binary "$probe" --out evidence/exp
+      - name: Test locked native workspace
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        env:
+          NATIVE_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          export HTM_STORE_EVIDENCE="$(python -c 'import os;print(os.path.abspath("evidence/store"))')"
+          cargo test --workspace --locked --release --target "$NATIVE_TARGET" 2>&1 | tee evidence/cargo-test.log
+      - name: Run the offline store as separate native processes
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          vault=evidence/binaries/civ-vault
+          if [[ "$RUNNER_OS" == Windows ]]; then vault="$vault.exe"; fi
+          {
+            "$vault" evidence/play new 1 2026120601
+            "$vault" evidence/play advance 1 4
+            "$vault" evidence/play fork 1 2
+            "$vault" evidence/play reserve 2 1 4 4 false
+            "$vault" evidence/play run 2 16 4
+            "$vault" evidence/play advance 1 16
+            "$vault" evidence/play list
+            "$vault" evidence/play export 2 evidence/branch-2-history.json
+            "$vault" evidence/play backup evidence/backup
+            "$vault" evidence/backup show 2
+          } | tee evidence/play.log
+      - name: Verify native science
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        env:
+          NATIVE_TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          bin="evidence/binaries/civ-headless"
+          if [[ "$RUNNER_OS" == Windows ]]; then bin="$bin.exe"; fi
+          python -B tools/verify_release_contract.py --binary "$bin" --out evidence/science
+      - name: Verify the observed QA-H1 RNG vectors
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin=evidence/binaries/civ-headless
+          if [[ "$RUNNER_OS" == Windows ]]; then bin="$bin.exe"; fi
+          python -B tools/verify_h1_rng.py --binary "$bin" --out evidence/h1-rng
+      - name: Verify complete state, random streams and snapshots for ten trajectories
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin=evidence/binaries/civ-headless
+          if [[ "$RUNNER_OS" == Windows ]]; then bin="$bin.exe"; fi
+          python -B tools/t1_conformance.py exact --binary "$bin" --out evidence/full-trajectories
+      - name: Verify registry and workload identity
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="evidence/binaries/civ-headless"
+          if [[ "$RUNNER_OS" == Windows ]]; then bin="$bin.exe"; fi
+          python -B tools/check_registry_contract.py --binary "$bin" --fixtures qa/native-fixtures \
+            --registry crates/civ-protocol/data/registry-v251.json --out evidence/admission
+      - name: Identify the Windows runner and installed compiler
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        run: |
+          Get-ComputerInfo -Property OsName,OsVersion,OsBuildNumber | Out-File evidence/windows-runner.txt
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $visualStudio = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $defaultToolset = (Get-Content (Join-Path $visualStudio 'VC/Auxiliary/Build/Microsoft.VCToolsVersion.default.txt') -Raw).Trim()
+          $cl = Join-Path $visualStudio "VC/Tools/MSVC/$defaultToolset/bin/Hostx64/x64/cl.exe"
+          $sdkRoot = (Get-ItemProperty 'HKLM:/SOFTWARE/Microsoft/Windows Kits/Installed Roots').KitsRoot10
+          [ordered]@{
+            visual_studio = $visualStudio
+            default_msvc_toolset = $defaultToolset
+            cl_file_version = (Get-Item $cl).VersionInfo.FileVersion
+            cl_sha256 = (Get-FileHash $cl).Hash.ToLowerInvariant()
+            installed_sdk_include_versions = @(Get-ChildItem (Join-Path $sdkRoot 'Include') -Directory | Select-Object -ExpandProperty Name)
+            runner_image = $env:ImageOS
+            runner_image_version = $env:ImageVersion
+          } | ConvertTo-Json | Tee-Object evidence/windows-compiler-inventory.json
+      - name: Verify upstream Godot binaries and import the licensed package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item evidence/preview,godot-pre/bin -ItemType Directory -Force | Out-Null
+          Copy-Item 'evidence/binaries/civ_gdext.dll' 'godot-pre/bin/'
+          $base = 'https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable'
+          $editor = Join-Path $env:RUNNER_TEMP 'godot.zip'
+          $templates = Join-Path $env:RUNNER_TEMP 'templates.tpz'
+          $bin = Join-Path $env:RUNNER_TEMP 'editor'
+          $tpl = Join-Path $env:APPDATA 'Godot/export_templates/4.7.2.stable'
+          New-Item $tpl -ItemType Directory -Force | Out-Null
+          curl.exe -fsSL --retry 3 "$base/Godot_v4.7.2-stable_win64.exe.zip" -o $editor
+          if ((Get-FileHash $editor).Hash.ToLowerInvariant() -ne '731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953') { throw 'editor hash' }
+          Expand-Archive $editor $bin
+          curl.exe -fsSL --retry 3 "$base/Godot_v4.7.2-stable_export_templates.tpz" -o $templates
+          if ((Get-FileHash $templates).Hash.ToLowerInvariant() -ne 'f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011') { throw 'templates hash' }
+          $archive=[IO.Compression.ZipFile]::OpenRead($templates)
+          try {
+            foreach($entry in $archive.Entries) {
+              if ($entry.Name -in @('windows_release_x86_64.exe','windows_release_x86_64_console.exe')) {
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,(Join-Path $tpl $entry.Name),$true)
+              }
+            }
+          } finally { $archive.Dispose() }
+          Get-FileHash $templates,$editor,(Join-Path $tpl 'windows_release_x86_64.exe') | ConvertTo-Json | Out-File evidence/templates.json
+          # An export performs the asset import. Load the extension before the
+          # first scan, and wait on the editor itself, not the Windows shim.
+          $app=@(Get-ChildItem $bin -Filter '*win64.exe' -Recurse)
+          if ($app.Count -ne 1) {throw 'unexpected editor archive'}
+          $stage=Join-Path $env:RUNNER_TEMP 'offline-src'
+          Copy-Item godot-pre $stage -Recurse
+          New-Item (Join-Path $stage '.godot') -ItemType Directory -Force | Out-Null
+          Set-Content (Join-Path $stage '.godot/extension_list.cfg') 'res://science.gdextension' -Encoding ascii
+          $exe=Join-Path $PWD 'evidence/preview/Humanity.exe'
+          $log=Join-Path $PWD 'evidence/export.log'
+          $proc=Start-Process $app[0].FullName -ArgumentList "--headless --verbose --log-file `"$log`" --path `"$stage`" --export-release `"Windows Desktop`" `"$exe`"" -PassThru
+          if (!$proc.WaitForExit(180000)) {$proc.Kill();throw 'export timeout'}
+          if (Test-Path $log) {Get-Content $log -Tail 16}
+          if ($proc.ExitCode -ne 0) {throw "editor exit $($proc.ExitCode)"}
+          foreach ($target in @('Humanity.exe','Humanity.pck','civ_gdext.dll')){
+            if (!(Test-Path "evidence/preview/$target")){throw "missing $target"}
+          }
+          Copy-Item licenses evidence/preview/licenses -Recurse
+          Copy-Item godot-pre/assets/packs/neolithic_v01/fonts/Noto-CJK-NOTICE.txt evidence/preview/licenses/
+          Copy-Item THIRD-PARTY.md evidence/preview/
+          Get-ChildItem evidence/preview -File | Get-FileHash | ConvertTo-Json | Out-File evidence/binaries.json
+      - name: Launch the exported EXE and check its journal, command and RNG
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $roaming=[Environment]::GetFolderPath('ApplicationData')
+          $env:APPDATA=Join-Path $env:RUNNER_TEMP 'offline-qa'
+          New-Item $env:APPDATA -ItemType Directory -Force | Out-Null
+          $exe=Join-Path $PWD 'evidence/preview/Humanity.exe'
+          $log=Join-Path $PWD 'evidence/runtime.log'
+          $child=Start-Process $exe -ArgumentList "--headless --log-file `"$log`" -- --htm-qa-export" -WorkingDirectory (Split-Path $exe) -PassThru
+          if (!$child.WaitForExit(140000)) { $child.Kill(); throw 'EXE timed out' }
+          $smoke=@(Get-ChildItem $env:APPDATA -Filter 'offline-smoke.json' -Recurse)
+          if (Test-Path $log) {Get-Content $log -Tail 12}
+          if ($smoke.Count -eq 0) {
+            $smoke=@(Get-ChildItem (Join-Path $roaming 'Godot/app_userdata') -Filter 'offline-smoke.json' -Recurse -ErrorAction SilentlyContinue)
+          }
+          if ($smoke.Count -ne 1) { throw "missing receipt exit=$($child.ExitCode)" }
+          Copy-Item $smoke[0].FullName evidence/smoke.json
+          $r=Get-Content evidence/smoke.json -Raw | ConvertFrom-Json
+          if ($child.ExitCode -ne 0 -or !$r.pass -or $r.is_editor -or !$r.native_loaded -or $r.platform -ne 'Windows' -or $r.received -ne 2000) { throw 'native export proof failed' }
+          $r | ConvertTo-Json -Depth 6
+      - name: Save in the exported EXE, close, reload, compare, then reject a truncated copy
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:HTM_DESK_PROBE='isolated'
+          $stage=Join-Path $env:RUNNER_TEMP 'save-proof'
+          Copy-Item evidence/preview $stage -Recurse
+          New-Item (Join-Path $stage '.portable') -ItemType File | Out-Null
+          $exe=Join-Path $stage 'Humanity.exe'
+          $expected=$null
+          foreach ($mode in @('write','read','corrupt')) {
+            if ($mode -eq 'corrupt') {
+              $files=@(Get-ChildItem (Join-Path $stage 'userdata') -Recurse -Filter '*.ctmsnap')
+              if ($files.Count -ne 1) {throw 'unexpected generation count'}
+              Copy-Item $files[0].FullName evidence/original.ctmsnap
+              $stream=[System.IO.File]::OpenWrite($files[0].FullName)
+              try { $stream.SetLength(23) } finally { $stream.Dispose() }
+            }
+            $log=Join-Path $PWD "evidence/desk-$mode.log"
+            $child=Start-Process $exe -ArgumentList "--headless --log-file `"$log`" -- --htm-vault-$mode" -WorkingDirectory $stage -PassThru
+            if (!$child.WaitForExit(120000)) { $child.Kill(); throw 'EXE timed out' }
+            $lines=@(Get-Content $log | Where-Object { $_ -match '^DESK_QA ' })
+            if ($child.ExitCode -ne 0 -or $lines.Count -ne 1) { Get-Content $log -Tail 16; throw "invalid $mode result $($child.ExitCode)" }
+            $r=$lines[0].Substring(8) | ConvertFrom-Json
+            if (!$r.pass -or $r.mode -ne $mode) { throw "failed $mode" }
+            if ($mode -eq 'write') { $expected=$r.initial.hashes.H_snapshot }
+            if ($mode -eq 'read' -and ($r.initial.hashes.H_snapshot -ne $expected -or $r.received -ne 2000 -or $r.events -ne 3 -or $r.is_editor)) {throw 'reload mismatch'}
+            $r | ConvertTo-Json -Depth 6
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: desktop-save-${{ matrix.target }}
+          path: evidence
+          retention-days: 14

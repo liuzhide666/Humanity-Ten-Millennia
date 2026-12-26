@@ -1,0 +1,15 @@
+/build*/
+/target/
+**/.godot/
+**/obj/
+**/bin/
+!crates/civ-headless/src/bin/
+!crates/civ-headless/src/bin/*.rs
+**/__pycache__/
+
+!crates/*/src/bin/
+!crates/*/src/bin/*.rs
+**/target/
+
+/godot-pre/civ-proto-sim
+/godot-pre/civ-proto-sim.exe

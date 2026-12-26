@@ -1,0 +1,393 @@
+{
+  "status": "OBSERVED_SUPPLEMENTAL_NOT_PINNED_ENVIRONMENT",
+  "environment": {
+    "python": "3.13.5",
+    "numpy": "2.3.5",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41"
+  },
+  "seed_input": {
+    "world_seed": "2026120601",
+    "stream_id": 2,
+    "quarter": 0,
+    "entity_id": 101
+  },
+  "derived_seed_128": "44661104129655868946473514177617888254",
+  "pcg64_initial_state": {
+    "bit_generator": "PCG64",
+    "state": {
+      "state": "209852732807697649551287910993821721419",
+      "inc": "76967642769173921389280071386253292943"
+    },
+    "has_uint32": 0,
+    "uinteger": 0
+  },
+  "raw_u64_decimal": [
+    "16512599581776031923",
+    "10507890084816670348",
+    "10999502060002060923",
+    "17029567899807197414",
+    "1472176047746210003",
+    "10583747790007693656",
+    "11684543726930567641",
+    "10120621609669612687"
+  ],
+  "raw_state_after": {
+    "bit_generator": "PCG64",
+    "state": {
+      "state": "271010019353537198812614561386245976307",
+      "inc": "76967642769173921389280071386253292943"
+    },
+    "has_uint32": 0,
+    "uinteger": 0
+  },
+  "cases": [
+    {
+      "case": "normal_scalar",
+      "output": [
+        "0x1.2eda1910b39d0p-5",
+        "0x1.baeedb9a72ab4p-4",
+        "0x1.1c3fea9d8dc59p-3",
+        "0x1.d85c7b25cccfdp-4"
+      ],
+      "state_after": {
+        "bit_generator": "PCG64",
+        "state": {
+          "state": "183047673553976163206587219886878233279",
+          "inc": "76967642769173921389280071386253292943"
+        },
+        "has_uint32": 0,
+        "uinteger": 0
+      }
+    },
+    {
+      "case": "binomial_vector",
+      "output": [
+        0,
+        4,
+        63,
+        908
+      ],
+      "state_after": {
+        "bit_generator": "PCG64",
+        "state": {
+          "state": "271010019353537198812614561386245976307",
+          "inc": "76967642769173921389280071386253292943"
+        },
+        "has_uint32": 0,
+        "uinteger": 0
+      }
+    },
+    {
+      "case": "poisson_scalar",
+      "output": [
+        0,
+        6,
+        16,
+        91
+      ],
+      "state_after": {
+        "bit_generator": "PCG64",
+        "state": {
+          "state": "18469051172810003192286527914810107581",
+          "inc": "76967642769173921389280071386253292943"
+        },
+        "has_uint32": 0,
+        "uinteger": 0
+      }
+    }
+  ],
+  "combined": {
+    "normal_hex": "0x1.2eda1910b39d0p-5",
+    "binomial": [
+      0,
+      4,
+      68,
+      905
+    ],
+    "poisson": 14,
+    "state_after": {
+      "bit_generator": "PCG64",
+      "state": {
+        "state": "262862469932809777541917288833016479318",
+        "inc": "76967642769173921389280071386253292943"
+      },
+      "has_uint32": 0,
+      "uinteger": 0
+    }
+  },
+  "tie_101_hex": "ca4c2087c2d750093f75c683f6644707",
+  "fixed_climate_q0_to_q12": [
+    {
+      "tick": 0,
+      "hashes": {
+        "H_X": "52c7eb35d94f320fe08272bbf0796882f0463c6077bfdf0d2bbe06b0117dc78a",
+        "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+        "H_snapshot": "ff61879e7b61946dc9c1b429da65abc4fdca610071a640e4d31c9df9d8e6a5bf"
+      }
+    },
+    {
+      "tick": 1,
+      "hashes": {
+        "H_X": "b3e5a7fd2ae009cc08e2110cba9f8d13bc6582bccae71c80549faf3634024cdc",
+        "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+        "H_snapshot": "24b24332a7ef36f30c2881da9a2766a7fa4d1521d05e3ac71eaa48196736527c"
+      },
+      "row": {
+        "quarter": 0,
+        "year_offset": 0.0,
+        "season": 0,
+        "total_pop": 1210,
+        "births": 18,
+        "deaths": 8,
+        "pop_err": 0,
+        "total_grain_kg": 139187.141,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.740818,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      }
+    },
+    {
+      "tick": 2,
+      "hashes": {
+        "H_X": "891682bed96f169ee7dac3a135695ce4d4e2d6f68bbeea5978000fde8a91a878",
+        "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+        "H_snapshot": "b77b4fd4c56794952ef0a29b4412672815c5f9b5798d6b7ea39bb7c680d452c4"
+      },
+      "row": {
+        "quarter": 1,
+        "year_offset": 0.25,
+        "season": 1,
+        "total_pop": 1217,
+        "births": 18,
+        "deaths": 11,
+        "pop_err": 0,
+        "total_grain_kg": 81111.044,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.548812,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      }
+    },
+    {
+      "tick": 3,
+      "hashes": {
+        "H_X": "9b771ba22b7fec6f26a2f50bfa68c0aaef9e9e9bd5cc2744ace63e047bc524dc",
+        "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+        "H_snapshot": "2a8530fabf180d95e50d79a1da00d3f2c47f27b6ca84c85808c6fbdb860e6c54"
+      },
+      "row": {
+        "quarter": 2,
+        "year_offset": 0.5,
+        "season": 2,
+        "total_pop": 1225,
+        "births": 16,
+        "deaths": 8,
+        "pop_err": 0,
+        "total_grain_kg": 379685.102,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.40657,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      }
+    },
+    {
+      "tick": 4,
+      "hashes": {
+        "H_X": "888358c6cef5a75c6e9368e60551dc7a888c67a0f14b46b6d4854d7d76d9ea65",
+        "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+        "H_snapshot": "12dd77c9af27faaa536a1b2da1674be6a32d7a941e9438f2dde1576cae32d038"
+      },
+      "row": {
+        "quarter": 3,
+        "year_offset": 0.75,
+        "season": 3,
+        "total_pop": 1234,
+        "births": 18,
+        "deaths": 9,
+        "pop_err": 0,
+        "total_grain_kg": 312912.962,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.301194,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      }
+    },
+    {
+      "tick": 5,
+      "hashes": {
+        "H_X": "3f5ecbce393d32dd9985a70ce8c0086e96a6e14c1556312ad740e210247cde42",
+        "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+        "H_snapshot": "8466c4875f789773895f6bb744934e8b5376564be67a8af2c8a9975f0d54945d"
+      },
+      "row": {
+        "quarter": 4,
+        "year_offset": 1.0,
+        "season": 0,
+        "total_pop": 1246,
+        "births": 18,
+        "deaths": 6,
+        "pop_err": 0,
+        "total_grain_kg": 247574.846,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.229925,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      }
+    },
+    {
+      "tick": 6,
+      "hashes": {
+        "H_X": "8ea04df3b5c7d3134f49ff9a1dd6084a820412b87c926da2de5380199ac678f3",
+        "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+        "H_snapshot": "ebfb88ba303f4908bc642cf2a4a40bd099c21475cd8326400a6d662b9607fc58"
+      },
+      "row": {
+        "quarter": 5,
+        "year_offset": 1.25,
+        "season": 1,
+        "total_pop": 1259,
+        "births": 20,
+        "deaths": 7,
+        "pop_err": 0,
+        "total_grain_kg": 183640.232,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.182775,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      }
+    },
+    {
+      "tick": 7,
+      "hashes": {
+        "H_X": "1eb4a6c4e353ed2ec6d416791e132e616ebdc67566545c62ea1de5fd2c62b483",
+        "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+        "H_snapshot": "3f453c0206d33325da6a3cb88bd8ee2cc019b57887a45893176d7f367a13b727"
+      },
+      "row": {
+        "quarter": 6,
+        "year_offset": 1.5,
+        "season": 2,
+        "total_pop": 1279,
+        "births": 27,
+        "deaths": 7,
+        "pop_err": 0,
+        "total_grain_kg": 430955.726,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.150382,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      }
+    },
+    {
+      "tick": 8,
+      "hashes": {
+        "H_X": "dd3ad4af3d264e1498fdfa8fc3fadbbc7dae074cdaac1246e3f78bcae9a80836",
+        "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+        "H_snapshot": "7297cdc114de6f68aa88f210da9f6aa8fbf4c95736608049fda052fcb38ba499"
+      },
+      "row": {
+        "quarter": 7,
+        "year_offset": 1.75,
+        "season": 3,
+        "total_pop": 1279,
+        "births": 16,
+        "deaths": 16,
+        "pop_err": 0,
+        "total_grain_kg": 359383.324,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.15,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      }
+    },
+    {
+      "tick": 9,
+      "hashes": {
+        "H_X": "0b6b535e0ad3fea32ea49bf91f1d652a62f9baed21d057fe2e47bbe7370296c7",
+        "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+        "H_snapshot": "db0955e5a4cd73e506cc44ead646eceb951b72c5aed7c264f102b1f2db50369b"
+      },
+      "row": {
+        "quarter": 8,
+        "year_offset": 2.0,
+        "season": 0,
+        "total_pop": 1284,
+        "births": 17,
+        "deaths": 12,
+        "pop_err": 0,
+        "total_grain_kg": 290527.658,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.15,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      }
+    },
+    {
+      "tick": 10,
+      "hashes": {
+        "H_X": "85e1fab58d2929042938ef2a021f6761959cb65ff9e464b02570c4de867be802",
+        "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+        "H_snapshot": "f3d79868f727cf422d46d4913c41506c0910d815255962dd9e53238754cc27c0"
+      },
+      "row": {
+        "quarter": 9,
+        "year_offset": 2.25,
+        "season": 1,
+        "total_pop": 1293,
+        "births": 15,
+        "deaths": 6,
+        "pop_err": 0,
+        "total_grain_kg": 223348.417,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.15,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      }
+    },
+    {
+      "tick": 11,
+      "hashes": {
+        "H_X": "944f19eca162ba781bbb85d21df0400391be4f02634992091159aa72de82ab4d",
+        "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+        "H_snapshot": "b70eca3417d9de3f090c9164408960fb85205e522f3e1aa34307d78a054ee105"
+      },
+      "row": {
+        "quarter": 10,
+        "year_offset": 2.5,
+        "season": 2,
+        "total_pop": 1285,
+        "births": 10,
+        "deaths": 18,
+        "pop_err": 0,
+        "total_grain_kg": 475749.895,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.15,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      }
+    },
+    {
+      "tick": 12,
+      "hashes": {
+        "H_X": "fd39fe4e7fed73d5d11e15a916f21e5e77e807bd08f3325887d61d9f37487945",
+        "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+        "H_snapshot": "bf756b5aa8c3ffed9b9de4bd01a679c3fb79139e7346a80e7d96c36d23e7810f"
+      },
+      "row": {
+        "quarter": 11,
+        "year_offset": 2.75,
+        "season": 3,
+        "total_pop": 1293,
+        "births": 20,
+        "deaths": 12,
+        "pop_err": 0,
+        "total_grain_kg": 402044.473,
+        "grain_err_g": 0,
+        "grain_scarcity_index": 0.15,
+        "pop_weighted_kcal_day": 2050.0,
+        "distinct_archetypes_count": 4
+      }
+    }
+  ]
+}

@@ -1,0 +1,978 @@
+[
+  {
+    "name": "arrayref",
+    "version": "0.3.9",
+    "license": "BSD-2-Clause",
+    "source": "https://github.com/droundy/arrayref",
+    "license_files": {
+      "crates/arrayref-0.3.9/LICENSE": "1bc7e6f475b3ec99b7e2643411950ae2368c250dd4c5c325f80f9811362a94a1"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "arrayvec",
+    "version": "0.7.9",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/bluss/arrayvec",
+    "license_files": {
+      "crates/arrayvec-0.7.9/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "crates/arrayvec-0.7.9/LICENSE-MIT": "4da95ec4ecb65b738d470b7d762894ad9c97da93e6cbfb18b570fc2c96f4b871"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "bitflags",
+    "version": "2.13.2",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/bitflags/bitflags",
+    "license_files": {
+      "crates/bitflags-2.13.2/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "crates/bitflags-2.13.2/LICENSE-MIT": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "blake2b_simd",
+    "version": "1.0.4",
+    "license": "MIT",
+    "source": "https://github.com/oconnor663/blake2_simd",
+    "license_files": {
+      "crates/blake2b_simd-1.0.4/LICENSE-upstream.txt": "27e0387973d6b8507cb15f825f6f26e0278d4d5857082c1f56b49a7b39a90183"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ],
+    "license_text_source": "https://raw.githubusercontent.com/oconnor663/blake2_simd/6a94ae2e18985c7c35bada8a4d438bfe9ab0d0c0/LICENSE"
+  },
+  {
+    "name": "block-buffer",
+    "version": "0.10.4",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/RustCrypto/utils",
+    "license_files": {
+      "crates/block-buffer-0.10.4/LICENSE-APACHE": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5",
+      "crates/block-buffer-0.10.4/LICENSE-MIT": "d5c22aa3118d240e877ad41c5d9fa232f9c77d757d4aac0c2f943afc0a95e0ef"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "cc",
+    "version": "1.13.0",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/rust-lang/cc-rs",
+    "license_files": {
+      "crates/cc-1.13.0/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "crates/cc-1.13.0/LICENSE-MIT": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "cfg-if",
+    "version": "1.0.5",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/rust-lang/cfg-if",
+    "license_files": {
+      "crates/cfg-if-1.0.5/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "crates/cfg-if-1.0.5/LICENSE-MIT": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "constant_time_eq",
+    "version": "0.4.2",
+    "license": "CC0-1.0 OR MIT-0 OR Apache-2.0",
+    "source": "https://github.com/cesarb/constant_time_eq",
+    "license_files": {
+      "crates/constant_time_eq-0.4.2/LICENSE-CC0": "a2010f343487d3f7618affe54f789f5487602331c0a8d03f49e9a7c547cf0499",
+      "crates/constant_time_eq-0.4.2/LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+      "crates/constant_time_eq-0.4.2/LICENSE-MIT0": "9a3aeb3f63659c4c6302d315e1d98784d1e8559858a47ff9562e091bb922d28d"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "cpufeatures",
+    "version": "0.2.17",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/RustCrypto/utils",
+    "license_files": {
+      "crates/cpufeatures-0.2.17/LICENSE-APACHE": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5",
+      "crates/cpufeatures-0.2.17/LICENSE-MIT": "ae9baa7beea910273c2f384c2a6b721fb7bd02bda3436074a1072e4ee689f985"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "crossbeam-deque",
+    "version": "0.8.8",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/crossbeam-rs/crossbeam",
+    "license_files": {
+      "crates/crossbeam-deque-0.8.8/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "crates/crossbeam-deque-0.8.8/LICENSE-MIT": "5734ed989dfca1f625b40281ee9f4530f91b2411ec01cb748223e7eb87e201ab"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "crossbeam-epoch",
+    "version": "0.9.21",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/crossbeam-rs/crossbeam",
+    "license_files": {
+      "crates/crossbeam-epoch-0.9.21/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "crates/crossbeam-epoch-0.9.21/LICENSE-MIT": "5734ed989dfca1f625b40281ee9f4530f91b2411ec01cb748223e7eb87e201ab"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "crossbeam-utils",
+    "version": "0.8.23",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/crossbeam-rs/crossbeam",
+    "license_files": {
+      "crates/crossbeam-utils-0.8.23/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "crates/crossbeam-utils-0.8.23/LICENSE-MIT": "5734ed989dfca1f625b40281ee9f4530f91b2411ec01cb748223e7eb87e201ab"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "crypto-common",
+    "version": "0.1.7",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/RustCrypto/traits",
+    "license_files": {
+      "crates/crypto-common-0.1.7/LICENSE-APACHE": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5",
+      "crates/crypto-common-0.1.7/LICENSE-MIT": "3521672491a3479422d5fe1aca6645dd2984090f85da6e5205abfb18fb7a6897"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "digest",
+    "version": "0.10.7",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/RustCrypto/traits",
+    "license_files": {
+      "crates/digest-0.10.7/LICENSE-APACHE": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5",
+      "crates/digest-0.10.7/LICENSE-MIT": "9e0dfd2dd4173a530e238cb6adb37aa78c34c6bc7444e0e10c1ab5d8881f63ba"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "either",
+    "version": "1.19.0",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/rayon-rs/either",
+    "license_files": {
+      "crates/either-1.19.0/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "crates/either-1.19.0/LICENSE-MIT": "7576269ea71f767b99297934c0b2367532690f8c4badc695edf8e04ab6a1e545"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "fallible-iterator",
+    "version": "0.3.0",
+    "license": "MIT/Apache-2.0",
+    "source": "https://github.com/sfackler/rust-fallible-iterator",
+    "license_files": {
+      "crates/fallible-iterator-0.3.0/LICENSE-APACHE": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08",
+      "crates/fallible-iterator-0.3.0/LICENSE-MIT": "0816e154b159ba255c563f7c8c7df5bbb8cc5fc96f5ab8cf9f4743b4f41fe7eb"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "fallible-streaming-iterator",
+    "version": "0.1.9",
+    "license": "MIT/Apache-2.0",
+    "source": "https://github.com/sfackler/fallible-streaming-iterator",
+    "license_files": {
+      "crates/fallible-streaming-iterator-0.1.9/LICENSE-APACHE": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08",
+      "crates/fallible-streaming-iterator-0.1.9/LICENSE-MIT": "8dcec5569a9be5b0e086c80faed6f1aefa670af0ec29cecc2f714303096887e0"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "find-msvc-tools",
+    "version": "0.1.17",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/rust-lang/cc-rs",
+    "license_files": {
+      "crates/find-msvc-tools-0.1.17/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "crates/find-msvc-tools-0.1.17/LICENSE-MIT": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "foldhash",
+    "version": "0.1.5",
+    "license": "Zlib",
+    "source": "https://github.com/orlp/foldhash",
+    "license_files": {
+      "crates/foldhash-0.1.5/LICENSE": "b1181a40b2a7b25cf66fd01481713bc1005df082c53ef73e851e55071b102744"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "gdextension-api",
+    "version": "0.5.1",
+    "license": "MPL-2.0",
+    "source": "https://github.com/godot-rust/gdext",
+    "license_files": {
+      "crates/gdextension-api-0.5.1/LICENSE-upstream.txt": "66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu"
+    ],
+    "license_text_source": "https://raw.githubusercontent.com/godot-rust/gdext/a139167c33195f2e002dc29defb4a5b3216b74d8/License.txt"
+  },
+  {
+    "name": "generic-array",
+    "version": "0.14.7",
+    "license": "MIT",
+    "source": "https://github.com/fizyk20/generic-array.git",
+    "license_files": {
+      "crates/generic-array-0.14.7/LICENSE": "c09aae9d3c77b531f56351a9947bc7446511d6b025b3255312d3e3442a9a7583"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "getrandom",
+    "version": "0.4.4",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/rust-random/getrandom",
+    "license_files": {
+      "crates/getrandom-0.4.4/LICENSE-APACHE": "aaff376532ea30a0cd5330b9502ad4a4c8bf769c539c87ffe78819d188a18ebf",
+      "crates/getrandom-0.4.4/LICENSE-MIT": "523a42c25d245dde9c015f882cec7f4555aad883382a6cf19b4b7d9b2cd5419b"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-x86_64-pc-windows-gnullvm"
+    ]
+  },
+  {
+    "name": "glam",
+    "version": "0.32.1",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/bitshifter/glam-rs",
+    "license_files": {
+      "crates/glam-0.32.1/LICENSE-APACHE": "be33ddb87a30fd321ab100e2d922cba512e50ec7a63d8e62e5bfc0798dd4b585",
+      "crates/glam-0.32.1/LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "godot",
+    "version": "0.5.6",
+    "license": "MPL-2.0",
+    "source": "https://github.com/godot-rust/gdext",
+    "license_files": {
+      "crates/godot-0.5.6/LICENSE-upstream.txt": "66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu"
+    ],
+    "license_text_source": "https://raw.githubusercontent.com/godot-rust/gdext/a139167c33195f2e002dc29defb4a5b3216b74d8/License.txt"
+  },
+  {
+    "name": "godot-bindings",
+    "version": "0.5.6",
+    "license": "MPL-2.0",
+    "source": "https://github.com/godot-rust/gdext",
+    "license_files": {
+      "crates/godot-bindings-0.5.6/LICENSE-upstream.txt": "66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu"
+    ],
+    "license_text_source": "https://raw.githubusercontent.com/godot-rust/gdext/a139167c33195f2e002dc29defb4a5b3216b74d8/License.txt"
+  },
+  {
+    "name": "godot-cell",
+    "version": "0.5.6",
+    "license": "MPL-2.0",
+    "source": "https://github.com/godot-rust/gdext",
+    "license_files": {
+      "crates/godot-cell-0.5.6/LICENSE-upstream.txt": "66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu"
+    ],
+    "license_text_source": "https://raw.githubusercontent.com/godot-rust/gdext/a139167c33195f2e002dc29defb4a5b3216b74d8/License.txt"
+  },
+  {
+    "name": "godot-codegen",
+    "version": "0.5.6",
+    "license": "MPL-2.0",
+    "source": "https://github.com/godot-rust/gdext",
+    "license_files": {
+      "crates/godot-codegen-0.5.6/LICENSE-upstream.txt": "66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu"
+    ],
+    "license_text_source": "https://raw.githubusercontent.com/godot-rust/gdext/a139167c33195f2e002dc29defb4a5b3216b74d8/License.txt"
+  },
+  {
+    "name": "godot-core",
+    "version": "0.5.6",
+    "license": "MPL-2.0",
+    "source": "https://github.com/godot-rust/gdext",
+    "license_files": {
+      "crates/godot-core-0.5.6/LICENSE-upstream.txt": "66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu"
+    ],
+    "license_text_source": "https://raw.githubusercontent.com/godot-rust/gdext/a139167c33195f2e002dc29defb4a5b3216b74d8/License.txt"
+  },
+  {
+    "name": "godot-ffi",
+    "version": "0.5.6",
+    "license": "MPL-2.0",
+    "source": "https://github.com/godot-rust/gdext",
+    "license_files": {
+      "crates/godot-ffi-0.5.6/LICENSE-upstream.txt": "66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu"
+    ],
+    "license_text_source": "https://raw.githubusercontent.com/godot-rust/gdext/a139167c33195f2e002dc29defb4a5b3216b74d8/License.txt"
+  },
+  {
+    "name": "godot-macros",
+    "version": "0.5.6",
+    "license": "MPL-2.0",
+    "source": "https://github.com/godot-rust/gdext",
+    "license_files": {
+      "crates/godot-macros-0.5.6/LICENSE-upstream.txt": "66a3107d5ad6a058aab753eaac2047ccb2ed0e39465dd0fe5844da3e300d5172"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu"
+    ],
+    "license_text_source": "https://raw.githubusercontent.com/godot-rust/gdext/a139167c33195f2e002dc29defb4a5b3216b74d8/License.txt"
+  },
+  {
+    "name": "hashbrown",
+    "version": "0.15.5",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/rust-lang/hashbrown",
+    "license_files": {
+      "crates/hashbrown-0.15.5/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "crates/hashbrown-0.15.5/LICENSE-MIT": "ff8f68cb076caf8cefe7a6430d4ac086ce6af2ca8ce2c4e5a2004d4552ef52a2"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "hashlink",
+    "version": "0.10.0",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/kyren/hashlink",
+    "license_files": {
+      "crates/hashlink-0.10.0/LICENSE-APACHE": "c144680885b29e4719e2a51f0aab5439a1e02d980692b5aaf086cae12727f28b",
+      "crates/hashlink-0.10.0/LICENSE-MIT": "e915669a595b11a200873df8286561881b0e04932f6412a585db6297ba0bc97c"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "heck",
+    "version": "0.5.0",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/withoutboats/heck",
+    "license_files": {
+      "crates/heck-0.5.0/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "crates/heck-0.5.0/LICENSE-MIT": "7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "itoa",
+    "version": "1.0.19",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/dtolnay/itoa",
+    "license_files": {
+      "crates/itoa-1.0.19/LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+      "crates/itoa-1.0.19/LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "jobserver",
+    "version": "0.1.35",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/rust-lang/jobserver-rs",
+    "license_files": {
+      "crates/jobserver-0.1.35/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "crates/jobserver-0.1.35/LICENSE-MIT": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "libc",
+    "version": "0.2.191",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/rust-lang/libc",
+    "license_files": {
+      "crates/libc-0.2.191/LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+      "crates/libc-0.2.191/LICENSE-MIT": "123a331b5dbf04c30097fa43b8f858bc85df671fe776de498d01f3d6b7c1f69e"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "libsqlite3-sys",
+    "version": "0.35.0",
+    "license": "MIT",
+    "source": "https://github.com/rusqlite/rusqlite",
+    "license_files": {
+      "crates/libsqlite3-sys-0.35.0/SQLITE-PUBLIC-DOMAIN.txt": "cae940d5a73971621c9f53c87199f8b9079b3f812236dcc81294d9de5db2a1cb",
+      "crates/libsqlite3-sys-0.35.0/LICENSE": "c10c1f27337546471e5f7e4e97fdd398b35b9d4e126115dcd22de8d8e65abf6f"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "memchr",
+    "version": "2.8.4",
+    "license": "Unlicense OR MIT",
+    "source": "https://github.com/BurntSushi/memchr",
+    "license_files": {
+      "crates/memchr-2.8.4/LICENSE-MIT": "0f96a83840e146e43c0ec96a22ec1f392e0680e6c1226e6f3ba87e0740af850f",
+      "crates/memchr-2.8.4/COPYING": "01c266bced4a434da0051174d6bee16a4c82cf634e2679b6155d40d75012390f"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "nanoserde",
+    "version": "0.2.1",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/not-fl3/nanoserde",
+    "license_files": {
+      "crates/nanoserde-0.2.1/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "crates/nanoserde-0.2.1/LICENSE-MIT": "7ba57659687d080189c3f520bc032919d62f45270cbb84977560fa7ab6b24eee"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "nanoserde-derive",
+    "version": "0.2.1",
+    "license": "MIT",
+    "source": null,
+    "license_files": {
+      "crates/nanoserde-derive-0.2.1/LICENSE-upstream.txt": "7ba57659687d080189c3f520bc032919d62f45270cbb84977560fa7ab6b24eee"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu"
+    ],
+    "license_text_source": "https://raw.githubusercontent.com/not-fl3/nanoserde/85623c43b0876c23797c6046c8dea18dafa4e7ae/LICENSE-MIT"
+  },
+  {
+    "name": "pkg-config",
+    "version": "0.3.34",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/rust-lang/pkg-config-rs",
+    "license_files": {
+      "crates/pkg-config-0.3.34/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "crates/pkg-config-0.3.34/LICENSE-MIT": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "proc-macro2",
+    "version": "1.0.107",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/dtolnay/proc-macro2",
+    "license_files": {
+      "crates/proc-macro2-1.0.107/LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+      "crates/proc-macro2-1.0.107/LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "quote",
+    "version": "1.0.47",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/dtolnay/quote",
+    "license_files": {
+      "crates/quote-1.0.47/LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+      "crates/quote-1.0.47/LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "rayon",
+    "version": "1.11.0",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/rayon-rs/rayon",
+    "license_files": {
+      "crates/rayon-1.11.0/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "crates/rayon-1.11.0/LICENSE-MIT": "0621878e61f0d0fda054bcbe02df75192c28bde1ecc8289cbd86aeba2dd72720"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "rayon-core",
+    "version": "1.13.0",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/rayon-rs/rayon",
+    "license_files": {
+      "crates/rayon-core-1.13.0/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "crates/rayon-core-1.13.0/LICENSE-MIT": "0621878e61f0d0fda054bcbe02df75192c28bde1ecc8289cbd86aeba2dd72720"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "rusqlite",
+    "version": "0.37.0",
+    "license": "MIT",
+    "source": "https://github.com/rusqlite/rusqlite",
+    "license_files": {
+      "crates/rusqlite-0.37.0/LICENSE": "c10c1f27337546471e5f7e4e97fdd398b35b9d4e126115dcd22de8d8e65abf6f"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "serde",
+    "version": "1.0.228",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/serde-rs/serde",
+    "license_files": {
+      "crates/serde-1.0.228/LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+      "crates/serde-1.0.228/LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "serde_core",
+    "version": "1.0.228",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/serde-rs/serde",
+    "license_files": {
+      "crates/serde_core-1.0.228/LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+      "crates/serde_core-1.0.228/LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "serde_derive",
+    "version": "1.0.228",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/serde-rs/serde",
+    "license_files": {
+      "crates/serde_derive-1.0.228/LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+      "crates/serde_derive-1.0.228/LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "serde_json",
+    "version": "1.0.149",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/serde-rs/json",
+    "license_files": {
+      "crates/serde_json-1.0.149/LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+      "crates/serde_json-1.0.149/LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "sha2",
+    "version": "0.10.9",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/RustCrypto/hashes",
+    "license_files": {
+      "crates/sha2-0.10.9/LICENSE-APACHE": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5",
+      "crates/sha2-0.10.9/LICENSE-MIT": "b4eb00df6e2a4d22518fcaa6a2b4646f249b3a3c9814509b22bd2091f1392ff1"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "shlex",
+    "version": "2.0.1",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/comex/rust-shlex",
+    "license_files": {
+      "crates/shlex-2.0.1/LICENSE-APACHE": "553fffcd9b1cb158bc3e9edc35da85ca5c3b3d7d2e61c883ebcfa8a65814b583",
+      "crates/shlex-2.0.1/LICENSE-MIT": "4455bf75a91154108304cb283e0fea9948c14f13e20d60887cf2552449dea3b1"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "smallvec",
+    "version": "1.16.6",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/smallvec/smallvec",
+    "license_files": {
+      "crates/smallvec-1.16.6/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "crates/smallvec-1.16.6/LICENSE-MIT": "0b28172679e0009b655da42797c03fd163a3379d5cfa67ba1f1655e974a2a1a9"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "syn",
+    "version": "2.0.119",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/dtolnay/syn",
+    "license_files": {
+      "crates/syn-2.0.119/LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+      "crates/syn-2.0.119/LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "typenum",
+    "version": "1.20.1",
+    "license": "MIT OR Apache-2.0",
+    "source": "https://github.com/paholg/typenum",
+    "license_files": {
+      "crates/typenum-1.20.1/LICENSE": "db11fec9946737df39ca3898d9cd8c10ec6f6c3a884a6802b0ad0b81b4e8f23a",
+      "crates/typenum-1.20.1/LICENSE-APACHE": "516b24e051bf5630880ebbd55c40a25ce9552ebaf8970a53e8976eb70e522406",
+      "crates/typenum-1.20.1/LICENSE-MIT": "a825bd853ab71619a4923d7b4311221427848070ff44d990da39b0b274c1683f"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "unicode-ident",
+    "version": "1.0.27",
+    "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
+    "source": "https://github.com/dtolnay/unicode-ident",
+    "license_files": {
+      "crates/unicode-ident-1.0.27/LICENSE-APACHE": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a",
+      "crates/unicode-ident-1.0.27/LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
+      "crates/unicode-ident-1.0.27/LICENSE-UNICODE": "f7db81051789b729fea528a63ec4c938fdcb93d9d61d97dc8cc2e9df6d47f2a1"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "vcpkg",
+    "version": "0.2.15",
+    "license": "MIT/Apache-2.0",
+    "source": "https://github.com/mcgoo/vcpkg-rs",
+    "license_files": {
+      "crates/vcpkg-0.2.15/LICENSE-APACHE": "60c93a31f490375aadf64098b75f10715010379541021e00261045d7800611d3",
+      "crates/vcpkg-0.2.15/LICENSE-MIT": "016d20f335060a70e79d9fcf8dfaa6201114d65d592211f4bdfb8ae9ca2bc1dc"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "venial",
+    "version": "0.6.1",
+    "license": "MIT",
+    "source": "https://github.com/PoignardAzur/venial",
+    "license_files": {
+      "crates/venial-0.6.1/LICENSE": "c307673606c3635bcbc4e03a52a06eb9e04c7fd8ffa1649d715388da6ce5512a"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "version_check",
+    "version": "0.9.5",
+    "license": "MIT/Apache-2.0",
+    "source": "https://github.com/SergioBenitez/version_check",
+    "license_files": {
+      "crates/version_check-0.9.5/LICENSE-APACHE": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+      "crates/version_check-0.9.5/LICENSE-MIT": "b7e650f3fce5c53249d1cdc608b54df156a97edd636cf9d23498d0cfe7aec63e"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "zmij",
+    "version": "1.0.23",
+    "license": "MIT",
+    "source": "https://github.com/dtolnay/zmij",
+    "license_files": {
+      "crates/zmij-1.0.23/LICENSE-MIT": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "zstd",
+    "version": "0.13.3",
+    "license": "MIT",
+    "source": "https://github.com/gyscos/zstd-rs",
+    "license_files": {
+      "crates/zstd-0.13.3/LICENSE": "129e8edef29e9abcd2ebabe252f4ef1b1289cdca356bf0040284a2fbccfb96c8"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "zstd-safe",
+    "version": "7.4.2",
+    "license": "BSD-3-Clause",
+    "source": "https://github.com/gyscos/zstd-rs",
+    "license_files": {
+      "crates/zstd-safe-7.4.2/LICENSE": "ce4868c8e4ebe47a7d4b3c93dbf6b802033e5ae2fa7638098173f80836daac60"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  },
+  {
+    "name": "zstd-sys",
+    "version": "2.2.0+zstd.1.6.0",
+    "license": "BSD-3-Clause AND BSD-2-Clause",
+    "source": "https://github.com/gyscos/zstd-rs",
+    "license_files": {
+      "crates/zstd-sys-2.2.0+zstd.1.6.0/LICENSE": "ce4868c8e4ebe47a7d4b3c93dbf6b802033e5ae2fa7638098173f80836daac60",
+      "crates/zstd-sys-2.2.0+zstd.1.6.0/LICENSE.BSD-3-Clause": "bf7017a73a95ea63bf3716b13ec2bcd79c92942356e3408c6fb66332bad6d977",
+      "crates/zstd-sys-2.2.0+zstd.1.6.0/LICENSE.BSD-2-Clause": "982cd76c8a6b5c597aa999be672c4f16b953eb6d074fe29c0a931d7aae2c8fc2",
+      "crates/zstd-sys-2.2.0+zstd.1.6.0/zstd/LICENSE": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8",
+      "crates/zstd-sys-2.2.0+zstd.1.6.0/zstd/COPYING": "f9c375a1be4a41f7b70301dd83c91cb89e41567478859b77eef375a52d782505"
+    },
+    "resolved_for": [
+      "science-bridge-x86_64-pc-windows-gnullvm",
+      "science-bridge-x86_64-unknown-linux-gnu",
+      "science-x86_64-pc-windows-gnullvm",
+      "science-x86_64-unknown-linux-gnu"
+    ]
+  }
+]

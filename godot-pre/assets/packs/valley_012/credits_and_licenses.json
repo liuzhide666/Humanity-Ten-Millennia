@@ -1,0 +1,8 @@
+{
+  "pack": "valley_012",
+  "license": "CC0-1.0",
+  "author": "HTM V0.1.2 Local Procedural Pipeline (editable Python source)",
+  "source_script": "res://assets/packs/valley_012/src/generate_valley_assets.py",
+  "third_party_assets": [],
+  "compliance_note": "100% original procedural glTF 2.0 (.glb) assets; zero proprietary/ripped assets; editable source archived alongside compiled binaries."
+}

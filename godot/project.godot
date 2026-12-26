@@ -1,0 +1,19 @@
+config_version=5
+
+[application]
+config/name="Civilization Seed — N01 Prototype"
+run/main_scene="res://main.tscn"
+run/max_fps=60
+
+[display]
+window/size/viewport_width=1040
+window/size/viewport_height=690
+window/stretch/mode="canvas_items"
+window/vsync/vsync_mode=0
+
+[dotnet]
+project/assembly_name="HtmProbeGodot"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+textures/default_filters/use_nearest_mipmap_filter=false
