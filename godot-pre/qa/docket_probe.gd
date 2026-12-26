@@ -19,6 +19,7 @@ func press(lab: Control, text: String)->bool:
 	for b in lab.find_children("*","Button",true,false):
 		if b.text==text and b.is_visible_in_tree() and not b.disabled:
 			b.pressed.emit()
+			await process_frame
 			return true
 	return check(false,"missing action: "+text)
 
@@ -38,7 +39,7 @@ func run():
 	var d=lab.docket
 	check(d.bar.get_child_count()==11,"daily lane plus ten systems")
 	for i in range(1,11):
-		press(d,d.SECTIONS[i])
+		await press(d,d.SECTIONS[i])
 		check(d.selected==i and d.tip.text!="","section visible %d"%i)
 		await process_frame
 		if i==7:
@@ -46,51 +47,51 @@ func run():
 			for option in d.actions.find_children("*","Button",true,false):
 				count+=int(option.disabled)
 			check(count==4,"diplomacy is not simulated")
-	press(d,"营建")
-	press(d,"渡口案 · 4 点")
+	await press(d,"营建")
+	await press(d,"渡口案 · 4 点")
 	check(lab.state.receipts[-1].reason=="RequiresRoadPlan" and lab.history.text.contains("先审道路"),"missing predecessor, human-readable explanation")
-	press(d,"道路案 · 3 点")
+	await press(d,"道路案 · 3 点")
 	check(lab.state.polities[0].council.active.work==0,"pass is not completion")
-	press(lab,"推进 4 季")
+	await press(lab,"推进 4 季")
 	check(lab.state.polities[0].council.completed.has("Road"),"timed review completed")
-	press(d,"渡口案 · 4 点")
-	press(lab,"推进 12 季")
-	press(d,"交换")
+	await press(d,"渡口案 · 4 点")
+	await press(lab,"推进 12 季")
+	await press(d,"交换")
 	d.destination.select(2)
 	d.percentage.value=58
-	press(d,"提交路线权重")
+	await press(d,"提交路线权重")
 	check(lab.state.polities[0].route_priority_bps.get("3")==5800 and lab.state.polities[0].council.assessment.exchange_ready,"route priority and transport readiness")
-	press(d,"农事")
+	await press(d,"农事")
 	d.labor.select(5)
 	d.percentage.value=14
-	press(d,"重排劳作")
+	await press(d,"重排劳作")
 	check(lab.state.polities[0].council.labor_bps[5]==1400,"sector reallocation")
-	press(d,"文明")
-	press(d,"提交研究方向")
-	press(d,"知识优先")
-	press(lab,"推进 12 季")
+	await press(d,"文明")
+	await press(d,"提交研究方向")
+	await press(d,"知识优先")
+	await press(lab,"推进 12 季")
 	check(lab.state.polities[0].council.knowledge[0]>=24,"research milestone")
-	press(d,"地方")
-	press(d,"提交职责")
-	press(d,"议政")
-	press(d,"提交议事办法")
-	press(d,"居民")
-	press(d,"提交定居方针")
+	await press(d,"地方")
+	await press(d,"提交职责")
+	await press(d,"议政")
+	await press(d,"提交议事办法")
+	await press(d,"居民")
+	await press(d,"提交定居方针")
 	var policy=lab.state.polities[0].council
 	check(policy.office==1 and policy.assembly==1 and policy.settlement_policy==1,"three visible civic choices")
-	press(d,"委托")
+	await press(d,"委托")
 	d.domain.select(1)
 	d.tier.select(2)
 	d.threshold.value=99
-	press(d,"确认分域授权")
-	press(lab,"推进 4 季")
+	await press(d,"确认分域授权")
+	await press(lab,"推进 4 季")
 	check(lab.state.paused and lab.resume_button.visible,"gate request confirmed, no extra tick")
 	var held_quarter:int=lab.state.quarter
 	var held_science:String=lab.state.science_hash
-	press(d,"人工接管")
+	await press(d,"人工接管")
 	check(not lab.state.paused and lab.state.polities[0].mandates.is_empty(),"revocation and recovery")
 	check(lab.state.quarter==held_quarter and lab.state.science_hash==held_science and lab.state.receipts[-1].status=="TakeoverApplied","docket uses the same current-quarter takeover")
-	press(lab,"推进 1 季")
+	await press(lab,"推进 1 季")
 	check(lab.state.quarter==held_quarter+1,"a separate time decision resumes play")
 	var digest=lab.state.hash
 	lab.run_trial(lab.request.duplicate(true))
