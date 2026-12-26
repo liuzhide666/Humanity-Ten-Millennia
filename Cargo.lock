@@ -87,6 +87,7 @@ name = "civ-gdext"
 version = "0.1.0"
 dependencies = [
  "civ-core",
+ "civ-gameplay-proto",
  "civ-protocol",
  "civ-storage",
  "godot",

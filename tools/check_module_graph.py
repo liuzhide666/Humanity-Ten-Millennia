@@ -21,7 +21,7 @@ def main():
         "civ-storage": {"civ-protocol"},
         "civ-lab": {"civ-core", "civ-protocol"},
         "civ-headless": {"civ-core", "civ-protocol", "civ-storage", "civ-lab"},
-        "civ-gdext": {"civ-core", "civ-protocol", "civ-storage"},
+        "civ-gdext": {"civ-core", "civ-gameplay-proto", "civ-protocol", "civ-storage"},
     }
     assert crates.keys() == expected.keys(), sorted(crates)
     for name, package in sorted(crates.items()):

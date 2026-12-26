@@ -529,27 +529,17 @@ func resume_run()->void:
 	run_trial(entry.trial,entry.expected)
 
 func run_trial(trial: Dictionary,expected: String="") -> void:
-	var exe := "civ-proto-sim" + (".exe" if OS.get_name() == "Windows" else "")
-	var path := ProjectSettings.globalize_path("res://" + exe) if OS.has_feature("editor") else OS.get_executable_path().get_base_dir().path_join(exe)
-	var output := []
 	var serialized := JSON.stringify(trial)
-	var args: PackedStringArray
-	var tmp: FileAccess
-	# A full 200-command session can exceed the Windows command line limit.
-	if serialized.to_utf8_buffer().size()>12000:
-		tmp = FileAccess.create_temp(FileAccess.READ_WRITE, "htm-council", "json", false)
-		if not tmp:
-			status.text = "未更新 · 无法建立本次命令缓冲。"
-			return
-		tmp.store_string(serialized)
-		tmp.flush()
-		args = ["--ui-request", tmp.get_path_absolute()]
-	else:
-		args = ["hex:" + serialized.to_utf8_buffer().hex_encode()]
-	var code := OS.execute(path, args, output) if FileAccess.file_exists(path) else -1
-	var reply: Variant = JSON.parse_string("".join(output)) if not output.is_empty() and not str(output[0]).is_empty() else null
-	if code != 0 or not reply is Dictionary or not reply.has("polities") or reply.polities.size() != 6 or not reply.has("schedule") or reply.protocol!="HTM-PROTO-REPLAY-V5-ISOLATED":
-		status.text = "未更新 · " + (str(reply.error) if reply is Dictionary and reply.has("error") else "请检查独立模拟程序 " + exe + " 与 V5 协议")
+	var raw_reply := ""
+	if ClassDB.class_exists("HtmWorld"):
+		if not has_meta("_strategy_bridge"):
+			set_meta("_strategy_bridge", ClassDB.instantiate("HtmWorld"))
+		var bridge: Object = get_meta("_strategy_bridge")
+		if bridge != null:
+			raw_reply = bridge.call("run_strategy_trial", serialized)
+	var reply: Variant = JSON.parse_string(raw_reply) if not raw_reply.is_empty() else null
+	if not reply is Dictionary or not reply.has("polities") or reply.polities.size() != 6 or not reply.has("schedule") or reply.protocol!="HTM-PROTO-REPLAY-V5-ISOLATED":
+		status.text = "未更新 · " + (str(reply.error) if reply is Dictionary and reply.has("error") else "内存策略桥不可用，请检查 HtmWorld 原生扩展")
 		set_council_view()
 		return
 	var setup:=Cases.case_for(trial.scenario)

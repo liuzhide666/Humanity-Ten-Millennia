@@ -4,6 +4,7 @@ const Appearance := preload("res://view/appearance.gd")
 const Session := preload("res://view/session.gd")
 const MapView := preload("res://view/map_view.gd")
 const Chart := preload("res://view/chart.gd")
+const TimeScale := preload("res://view/time_scale_control.gd")
 const SEASONS := ["春","夏","秋","冬"]
 const SEASON_ICONS := ["spring","summer","autumn","winter"]
 const LABOR := ["农业","采集","工艺","建设","公共事务","知识"]
@@ -279,6 +280,18 @@ func _build() -> void:
 	speed.tooltip_text="连续播放目标速度 · 每秒 1 / 4 / 12 季"
 	speed.custom_minimum_size.x=72
 	controls.add_child(speed)
+	var gran_picker := OptionButton.new()
+	for entry in TimeScale.MODES:
+		gran_picker.add_item(entry["short"], entry["id"])
+	gran_picker.tooltip_text = "手动切换时间推进粒度（逐季/按年/五年/十年）"
+	gran_picker.custom_minimum_size.x = 76
+	gran_picker.item_selected.connect(func(idx: int):
+		var gid := gran_picker.get_item_id(idx)
+		set_meta("granularity_id", gid)
+		var q := int(model.version) if model != null and model.version >= 0 else 0
+		date.text = TimeScale.format_calendar_zh(q, gid))
+	set_meta("granularity_id", 0)
+	controls.add_child(gran_picker)
 	var foot=dock(1,1,-284,-70)
 	hot(foot,"layers","六聚落名册",accounts.bind(0))
 	hot(foot,"chronicle","历史 · H",_history)

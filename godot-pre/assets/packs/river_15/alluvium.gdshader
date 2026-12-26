@@ -8,6 +8,9 @@ uniform sampler2D bank : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec4 season : source_color = vec4(1.0);
 uniform bool valley_ink=true;
 uniform float close_view=0.0;
+uniform bool cruise_mode=false;
+uniform float decade_aridity=0.0;
+uniform float soil_salinity=0.0;
 varying vec3 land;
 varying float grade;
 void vertex() {
@@ -49,7 +52,10 @@ void fragment() {
     float grit=dot(soil_grain,vec3(0.32,0.5,0.18));
     float relief=close_view*0.52*(1.0-bank_damp*0.5);
     NORMAL=normalize(NORMAL + vec3(-dFdx(grit),-dFdy(grit),0.0)*relief);
-    ALBEDO = mix(color,color*vec3(0.62,0.72,0.81),riparian) * season.rgb;
+    vec3 effective_season = cruise_mode ? vec3(1.03, 0.99, 0.91) : season.rgb;
+    float aridity = clamp(decade_aridity, 0.0, 1.0);
+    float salt = clamp(soil_salinity, 0.0, 1.0);
+    ALBEDO = mix(color,color*vec3(0.62,0.72,0.81),riparian) * effective_season;
     // Mineral wash. Light grazes the ridges, a cooler inner bank remains dark.
     if (valley_ink) {
         float gleam=dot(color,vec3(.26,.64,.10));
@@ -68,7 +74,10 @@ void fragment() {
         float cut=abs(fract((land.y+.15*grit)*.5)-.5);
         float pen=1.0-smoothstep(.0,.038+fwidth(cut),cut);
         base*=1.0-.145*pen*foothill*(1.0-close_view);
-        ALBEDO=base*season.rgb;
+        ALBEDO=base*effective_season;
     }
-    ROUGHNESS = clamp(0.91-0.24*riparian-0.16*bank_damp-0.18*marsh+grit*0.1,0.3,1.0);
+    ALBEDO = mix(ALBEDO, ALBEDO * vec3(1.12, 0.96, 0.74), aridity * 0.45);
+    float alkali_mask = smoothstep(0.35, 0.75, soil_grain.r + 0.35 * sin(p.x * 0.25 + p.y * 0.19)) * (1.0 - steep);
+    ALBEDO = mix(ALBEDO, vec3(0.76, 0.74, 0.66), salt * alkali_mask * 0.55);
+    ROUGHNESS = clamp(0.91-0.24*riparian-0.16*bank_damp-0.18*marsh+grit*0.1+salt*0.08,0.3,1.0);
 }

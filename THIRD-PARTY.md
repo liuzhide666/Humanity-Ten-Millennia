@@ -22,3 +22,12 @@ Poly Haven textures by Rob Tuytel, four Kenney CC0 UI sounds, and selected
 MIT Tabler icons. See godot-pre/assets/packs/river_15/credits.json for the
 original URLs, hashes, changes and individual authors. Retain Tabler.txt,
 Kenney.txt and credits.json with each experimental distribution.
+
+## V2.0 Custom Audio Slot
+
+Custom music, biome ambience, and event cues placed under
+`godot-pre/assets/packs/custom_audio/` are governed by the license and
+attribution supplied with each user-provided audio asset listed in
+`manifest.json`. Empty or missing slots fall back automatically to the built-in
+`valley_012` and `river_a04` packs.
+

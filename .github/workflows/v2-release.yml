@@ -1,0 +1,57 @@
+name: V2.0 Official Playtest Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v2.0.*"
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-and-verify:
+    name: Build & Verify (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux_x64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            ext: ""
+          - platform: Windows_x64
+            os: windows-2025
+            target: x86_64-pc-windows-msvc
+            ext: ".exe"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust 1.100.1
+        uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          targets: ${{ matrix.target }}
+          components: rustfmt, clippy
+      - name: Dependency graph check
+        run: python -B tools/check_module_graph.py
+      - name: Format & zero-waiver Clippy
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --locked --release --all-targets --target ${{ matrix.target }} -- -D warnings
+      - name: Full release test suite
+        run: cargo test --workspace --locked --release --target ${{ matrix.target }}
+      - name: Build portable package artifact
+        shell: bash
+        run: |
+          mkdir -p dist/HTM_V2_Official_Playtest_${{ matrix.platform }}
+          cp target/${{ matrix.target }}/release/civ-headless${{ matrix.ext }} dist/HTM_V2_Official_Playtest_${{ matrix.platform }}/ || true
+          cp target/${{ matrix.target }}/release/civ-proto-sim${{ matrix.ext }} dist/HTM_V2_Official_Playtest_${{ matrix.platform }}/ || true
+          cp THIRD-PARTY.md dist/HTM_V2_Official_Playtest_${{ matrix.platform }}/
+          (cd dist && zip -r HTM_V2_Official_Playtest_${{ matrix.platform }}.zip HTM_V2_Official_Playtest_${{ matrix.platform }})
+          (cd dist && sha256sum HTM_V2_Official_Playtest_${{ matrix.platform }}.zip > HTM_V2_Official_Playtest_${{ matrix.platform }}.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HTM_V2_Official_Playtest_${{ matrix.platform }}
+          path: |
+            dist/HTM_V2_Official_Playtest_${{ matrix.platform }}.zip
+            dist/HTM_V2_Official_Playtest_${{ matrix.platform }}.sha256

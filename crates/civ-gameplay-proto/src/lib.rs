@@ -5,8 +5,10 @@
 pub mod ai_planner;
 pub mod automation;
 mod briefing;
+pub mod causal_world;
 pub mod council;
 pub mod decision;
+pub mod epoch_campaign;
 mod grants;
 pub mod ledger;
 pub mod polity;
@@ -14,6 +16,7 @@ pub mod replay;
 pub mod rng;
 pub mod situation;
 pub mod topology;
+pub mod v2_mechanics;
 pub mod world_gen_v2;
 
 use crate::ai_planner::{FrozenSettlementSnapshot, FrozenWorldView};

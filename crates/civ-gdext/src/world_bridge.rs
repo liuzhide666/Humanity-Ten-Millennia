@@ -1,8 +1,14 @@
 use civ_core::{
+    millennia,
     runtime::World,
     worker::{Action, Ticket, Worker},
 };
-use civ_protocol::command::PlayerCommand;
+use civ_gameplay_proto::epoch_campaign::EpochState;
+use civ_protocol::{
+    command::PlayerCommand,
+    model::{Config, CoreState},
+    v2::{StepGranularity, format_calendar_zh},
+};
 use godot::prelude::*;
 use std::collections::VecDeque;
 use std::sync::mpsc::TryRecvError;
@@ -13,6 +19,9 @@ struct HtmWorld {
     worker: Option<Worker>,
     replies: VecDeque<Ticket>,
     disk: Option<crate::desktop_store::Task>,
+    v2_state: Option<CoreState>,
+    v2_config: Option<Config>,
+    v2_granularity: u8,
 }
 
 impl Drop for HtmWorld {
@@ -200,6 +209,161 @@ impl HtmWorld {
                     ),
                 }
             }
+        }
+    }
+
+    /// Execute a strategy trial directly in memory without spawning `civ-proto-sim`.
+    #[func]
+    fn run_strategy_trial(&self, wire: GString) -> GString {
+        let raw = wire.to_string();
+        if raw.len() > 4 * 1024 * 1024 {
+            return serialize(&serde_json::json!({"error": "request exceeds 4 MiB"}));
+        }
+        let input: civ_gameplay_proto::runtime::Input = match serde_json::from_str(&raw) {
+            Ok(parsed) => parsed,
+            Err(err) => return serialize(&serde_json::json!({"error": err.to_string()})),
+        };
+        match civ_gameplay_proto::runtime::run(&input) {
+            Ok(mut value) => {
+                if let Some(obj) = value.as_object_mut() {
+                    obj.remove("trace");
+                    obj.remove("audit");
+                }
+                serialize(&value)
+            }
+            Err(err) => serialize(&serde_json::json!({"error": err})),
+        }
+    }
+
+    /// Open a 64-settlement `Ruleset::MillenniaV20` world in memory.
+    #[func]
+    fn v2_open(&mut self, seed_wire: GString) -> bool {
+        let raw = seed_wire.to_string();
+        let Ok(seed) = raw.parse::<u64>() else {
+            return false;
+        };
+        match millennia::create_64_settlement_world(seed) {
+            Ok((state, config)) => {
+                self.v2_state = Some(state);
+                self.v2_config = Some(config);
+                self.v2_granularity = 0;
+                true
+            }
+            Err(err) => {
+                godot_error!("V2 world creation failed: {err}");
+                false
+            }
+        }
+    }
+
+    /// Set manual advancement granularity: 0=Quarter, 1=Year, 2=FiveYears, 3=Decade.
+    #[func]
+    fn v2_set_granularity(&mut self, granularity_id: i64) -> bool {
+        let Ok(id) = u8::try_from(granularity_id) else {
+            return false;
+        };
+        if StepGranularity::from_id(id).is_none() {
+            return false;
+        }
+        self.v2_granularity = id;
+        true
+    }
+
+    #[func]
+    fn v2_calendar_zh(&self, quarter_index: i64, granularity_id: i64) -> GString {
+        let Ok(q) = u64::try_from(quarter_index) else {
+            return GString::new();
+        };
+        let gran = u8::try_from(granularity_id)
+            .ok()
+            .and_then(StepGranularity::from_id)
+            .unwrap_or(StepGranularity::Quarter);
+        GString::from(&format_calendar_zh(q, gran))
+    }
+
+    /// Step the in-memory 64-settlement V2.0 world by the requested granularity.
+    #[func]
+    fn v2_step_granularity(&mut self, granularity_id: i64) -> GString {
+        let (Some(state), Some(config)) = (&self.v2_state, &self.v2_config) else {
+            return serialize(&serde_json::json!({"error": "V2 world not initialized"}));
+        };
+        let gran = u8::try_from(granularity_id)
+            .ok()
+            .and_then(StepGranularity::from_id)
+            .unwrap_or(StepGranularity::Quarter);
+        match millennia::cruise_step_v2(state, config, gran, None, |_| false) {
+            Ok((next_state, outcomes, stopped)) => {
+                self.v2_state = Some(next_state);
+                self.v2_granularity = gran.as_id();
+                serialize(&serde_json::json!({
+                    "ok": true,
+                    "granularity": gran,
+                    "stopped_by_guardrail": stopped,
+                    "outcomes": outcomes,
+                }))
+            }
+            Err(err) => serialize(&serde_json::json!({"error": err})),
+        }
+    }
+
+    /// Deterministic read-only policy preview fork over the current V2.0 world.
+    #[func]
+    fn v2_preview_fork(&self, steps: i64, granary_reserve: bool) -> GString {
+        let (Some(state), Some(config)) = (&self.v2_state, &self.v2_config) else {
+            return serialize(&serde_json::json!({"error": "V2 world not initialized"}));
+        };
+        let count = usize::try_from(steps.clamp(1, 10)).unwrap_or(1);
+        let mut forked = state.clone();
+        let mut forked_cfg = config.clone();
+        forked_cfg.factor_granary_reserve = granary_reserve;
+        let mut deltas = Vec::with_capacity(count);
+        for _ in 0..count {
+            match millennia::annual_step_v2(&forked, &forked_cfg, None) {
+                Ok(out) => {
+                    deltas.push(out.outcome);
+                    forked = out.state;
+                }
+                Err(err) => return serialize(&serde_json::json!({"error": err})),
+            }
+        }
+        serialize(&serde_json::json!({
+            "ok": true,
+            "preview_only": true,
+            "granary_reserve": granary_reserve,
+            "outcomes": deltas,
+        }))
+    }
+
+    #[func]
+    fn v2_epoch_open(&self, q: i64, actor: i64, site: i64) -> GString {
+        let (Ok(q), Ok(actor), Ok(site)) =
+            (u64::try_from(q), u64::try_from(actor), u64::try_from(site))
+        else {
+            return serialize(&serde_json::json!({"error": "invalid epoch open args"}));
+        };
+        match EpochState::open(q, actor, site) {
+            Some(state) => serialize(&state),
+            None => serialize(&serde_json::json!({"error": "actor/site out of bounds"})),
+        }
+    }
+
+    #[func]
+    fn v2_epoch_step(&self, state_json: GString, plan_json: GString) -> GString {
+        let state: EpochState = match serde_json::from_str(&state_json.to_string()) {
+            Ok(s) => s,
+            Err(err) => return serialize(&serde_json::json!({"error": err.to_string()})),
+        };
+        let plan: Vec<String> = match serde_json::from_str(&plan_json.to_string()) {
+            Ok(p) => p,
+            Err(err) => return serialize(&serde_json::json!({"error": err.to_string()})),
+        };
+        let refs: Vec<&str> = plan.iter().map(String::as_str).collect();
+        if let Some(reason) = state.reason(&refs) {
+            return serialize(&serde_json::json!({"error": reason}));
+        }
+        match state.step(&refs) {
+            Some(next) => serialize(&next),
+            None => serialize(&serde_json::json!({"error": "epoch step failed"})),
         }
     }
 }

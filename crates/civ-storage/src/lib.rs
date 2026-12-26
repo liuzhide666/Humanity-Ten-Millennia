@@ -1,6 +1,7 @@
 //! Native SAVE V2 storage plus the isolated benchmark transaction.
 pub mod frame;
 pub mod location;
+pub mod save_v3;
 pub mod vault;
 
 use civ_protocol::numeric::sha256;

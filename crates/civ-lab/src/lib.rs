@@ -1,5 +1,7 @@
 //! Deterministic scheduling for the approved benchmark branches.
 
+pub mod millennia_audit;
+
 use civ_core::simulation::{RunState, run_branch};
 use civ_protocol::{Checked, workload::Workload};
 use rayon::prelude::*;

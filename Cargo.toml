@@ -13,6 +13,7 @@ publish = false
 civ-math = { path = "crates/civ-math" }
 civ-protocol = { path = "crates/civ-protocol" }
 civ-core = { path = "crates/civ-core" }
+civ-gameplay-proto = { path = "crates/civ-gameplay-proto" }
 civ-lab = { path = "crates/civ-lab" }
 civ-storage = { path = "crates/civ-storage" }
 rayon = "=1.11.0"
