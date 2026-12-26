@@ -64,6 +64,7 @@ func _ready() -> void:
 	pottery_player = _player("UI")
 	sfx_player = _player("UI")
 	alert_player = _player("Alerts")
+	_load_custom_manifest()
 
 ## Release queued streams before tearing down the audio device. Child players stop
 ## during scene removal as well, but a same-frame engine exit races the mixer.

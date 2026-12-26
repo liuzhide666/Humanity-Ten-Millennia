@@ -115,6 +115,11 @@ impl GovernanceTopology {
     }
 
     #[must_use]
+    pub fn all_edges(&self) -> Vec<&TopologyEdge> {
+        self.adjacency.values().flat_map(|v| v.iter()).collect()
+    }
+
+    #[must_use]
     pub fn is_neighbor(&self, from: SettlementId, to: SettlementId) -> bool {
         self.adjacency
             .get(&from)

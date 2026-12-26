@@ -1,22 +1,41 @@
-//! Unified causal V2.0 strategy world (`MillenniaV20`).
+//! Unified causal V2.5 multi-polity grand strategy world (`MillenniaV20`).
 //!
-//! Replaces `ShadowApplied` stubs with real, zero-error conserved causal coupling:
-//! every player decree mutates actual `grain_stock_g`, `age_quarters`,
-//! `local_estate_wealth_g`, `StrategicInventory`, roads, canals, and armies.
+//! Combines:
+//! - Victoria 3 dynamic 8-good market, MAPI local pricing, shortage cascade, tariffs & trade routes
+//! - Victoria 3 Interest Groups, political movements, radicalism & 3-phase law enactment
+//! - Hearts of Iron 4 35-node National Focus Tree DAG with mutual exclusion & AI selection
+//! - Victoria 3 Diplomatic Plays (escalation, maneuvers, sway, back down)
+//! - Frontline battles, sieges, war exhaustion, warscore & multi-clause peace treaties
+//! - Civ 6 loyalty pressure, city flipping & dynamic secessionist/rebel polities
+//! - Civ 6/7 Era Score, Dark/Normal/Golden/Heroic Ages, dedications, traditions & historical events
+//! - Autonomous AI controller for every non-player polity (including rebel states)
+//!
+//! Strict zero-error conservation: every gram of grain and every citizen (including war casualties)
+//! is accounted for with integer `i64`/`i128` bps math and deterministic `BTreeMap` iteration.
 
+use crate::ai_empires::run_ai_quarter;
+use crate::diplomacy_war_secession::{
+    ActiveWar, AiPersonality, BattleCtx, DiplomaticPlay, PeaceTerms, PlayDemand, PolityState,
+    SwayOffer, WarPosture, ai_peace_acceptance, compute_loyalty_delta_bps, resolve_battle_exchange,
+};
+use crate::events_epochs_civ::{EVENT_LIBRARY, age_loyalty_mult_bps, age_name_zh, find_event};
+use crate::focus_tree_hoi4::FocusBranch;
+use crate::market_vic3::{TradeRoute, base_price_of, local_price_coins, market_price_coins};
+use crate::politics_vic3::law_slot_name_zh;
+use crate::topology::SettlementId;
 use crate::v2_mechanics::{
     ArmyCohort, BilateralRelation, LawSlot, LegislativeStage, LivestockLedger, ProductionLine,
-    RoadTier, SocialStrata, TransportMode, apply_transit_loss, clamp_bps,
-    collect_tax_with_estate_leakage, control_cap_bps, mapi_market_spread_bps, mul_bps,
+    RoadTier, SocialStrata, StratumKind, TraditionTree, TransportMode, apply_transit_loss,
+    clamp_bps, collect_tax_with_estate_leakage, control_cap_bps, mapi_market_spread_bps, mul_bps,
     pottery_spoilage_rate_bps, soil_step_bps,
 };
 use crate::world_gen_v2::{WorldMapV2, generate_continent_v2};
 use civ_protocol::numeric::sha256;
 use civ_protocol::v2::{BPS_SCALE, EpochId, StrategicGood, calendar_year_season};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CausalCommand {
     /// "修渠高仓稳控": invest labor into irrigation canal, granary expansion, and steady control.
     IrrigateAndFortifyGranary { settlement_id: u64 },
@@ -24,10 +43,60 @@ pub enum CausalCommand {
     AggressiveLevyNeglect { settlement_id: u64 },
     /// Upgrade road tier for a settlement's corridor.
     UpgradeRoad { settlement_id: u64 },
-    /// Propose one of the 8 core laws.
+    /// Build defensive stone fort on a settlement.
+    BuildFort { settlement_id: u64 },
+    /// Construct a monument / wonder on a settlement for major Era Score.
+    BuildWonder { settlement_id: u64 },
+    /// Legacy quick law step (kept compatible with V2.0 probes).
     ProposeLaw { slot: LawSlot },
+    /// Vic3 3-phase law enactment proposal.
+    StartLawEnactment { slot: LawSlot, target_tier: u8 },
+    /// Cancel active enactment (2-year / 8-quarter cooldown).
+    CancelLawEnactment,
+    /// Grant privilege to an Interest Group (`+1500 bps` clout).
+    GrantPrivilege { stratum: StratumKind },
+    /// Suppress a restless political movement.
+    SuppressMovement { stratum: StratumKind },
+    /// HoI4 National Focus selection.
+    SelectFocus { focus_id: String },
+    /// Set tariff / subvention rate (`-2500..=5000 bps`) on a strategic good.
+    SetTariff {
+        good: StrategicGood,
+        tariff_bps: i64,
+    },
+    /// Establish bilateral trade route.
+    EstablishTradeRoute {
+        peer_polity: u64,
+        good: StrategicGood,
+    },
+    /// Toggle trade embargo against peer polity.
+    ToggleEmbargo { peer_polity: u64 },
     /// Send bilateral famine relief (2.5x trust multiplier).
     SendFamineRelief { peer_polity: u64, grain_g: i64 },
+    /// Sign alliance or defensive pact (requires trust >= 5000 or friendly).
+    SignAlliance { peer_polity: u64 },
+    /// Initiate a Vic3-style Diplomatic Play.
+    StartDiplomaticPlay {
+        target_polity: u64,
+        demand: PlayDemand,
+    },
+    /// Sway a third-party polity in an active Diplomatic Play.
+    SwayInPlay {
+        play_id: u64,
+        third_party: u64,
+        offer: SwayOffer,
+    },
+    /// Back down from an active Diplomatic Play, conceding the demand to avoid war.
+    BackDownPlay { play_id: u64 },
+    /// Directly declare war over a contested claim (high AE).
+    DeclareWar {
+        target_polity: u64,
+        demand: PlayDemand,
+    },
+    /// Set theater posture in an active war.
+    SetWarPosture { war_id: u64, posture: WarPosture },
+    /// Offer peace treaty terms in an active war.
+    OfferPeace { war_id: u64, terms: PeaceTerms },
     /// Raise real conscripts from `age_quarters[72..140]`.
     MobilizeCohort { settlement_id: u64, troops: i64 },
     /// Demobilize surviving cohort back into exact age buckets.
@@ -38,6 +107,16 @@ pub enum CausalCommand {
         pm_id: u16,
         family_id: u8,
     },
+    /// Resolve active historical event.
+    ResolveEvent { event_id: String, choice_idx: usize },
+    /// Unlock one of the 7 Tradition Trees.
+    UnlockTradition { tree: TraditionTree },
+    /// Select active Age Dedication.
+    PickDedication { dedication_id: String },
+    /// Switch active player-controlled polity.
+    SwitchPlayerPolity { polity_id: u64 },
+    /// Toggle AI assistance on the player polity.
+    ToggleAutoPlay,
 }
 
 mod age_serde {
@@ -57,6 +136,7 @@ mod age_serde {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NodeCausalState {
     pub settlement_id: u64,
+    pub owner_polity: u64,
     #[serde(with = "age_serde")]
     pub age_quarters: [i64; 400],
     pub grain_stock_g: i64,
@@ -66,9 +146,14 @@ pub struct NodeCausalState {
     pub salinity_bps: i64,
     pub control_bps: i64,
     pub proximity_bps: i64,
+    /// Civ 6-style loyalty in `0..=10_000 bps` (`0` = rebels/flips!).
+    pub loyalty_bps: i64,
+    pub local_grain_price_coins: i64,
     pub has_canal: bool,
     pub has_drainage: bool,
     pub has_pottery: bool,
+    pub has_wonder: bool,
+    pub fort_level: u8,
     pub road_tier: RoadTier,
     pub market_access_bps: Option<i64>,
     pub line: ProductionLine,
@@ -84,36 +169,61 @@ impl NodeCausalState {
     }
 }
 
+fn mix64(mut x: u64) -> u64 {
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct StrategyWorldV2 {
     pub seed: u64,
     pub quarter_index: u64,
     pub epoch: EpochId,
+    pub player_polity_id: u64,
     pub legitimacy_bps: i64,
     pub unity_bps: i64,
     pub map: WorldMapV2,
     pub nodes: BTreeMap<u64, NodeCausalState>,
+    pub polities: BTreeMap<u64, PolityState>,
     pub strata: SocialStrata,
     pub laws: BTreeMap<LawSlot, LegislativeStage>,
+    /// Legacy player-centric relations view (kept synced with bilateral matrix).
     pub relations: BTreeMap<u64, BilateralRelation>,
+    /// Symmetric-keyed `(min_id, max_id)` bilateral relations matrix for all polities.
+    pub pairwise_relations: BTreeMap<(u64, u64), BilateralRelation>,
+    pub embargoes: BTreeSet<(u64, u64)>,
+    pub trade_routes: Vec<TradeRoute>,
+    pub diplomatic_plays: Vec<DiplomaticPlay>,
+    pub wars: Vec<ActiveWar>,
+    pub chronicle: Vec<String>,
     pub total_transit_loss_g: i64,
+    pub total_war_casualties: i64,
+    pub total_secessions: u32,
+    pub total_wars_fought: u32,
+    pub next_entity_id: u64,
     pub command_count: u64,
+    pub ai_commands_executed: u64,
 }
 
 impl StrategyWorldV2 {
     pub fn create(seed: u64) -> Result<Self, String> {
         let map = generate_continent_v2(seed).map_err(|e| format!("{e:?}"))?;
+        let polities = PolityState::default_six();
         let mut nodes = BTreeMap::new();
         for (&sid, meta) in &map.nodes {
             let mut age_quarters = [0i64; 400];
-            // Seed balanced demographic pyramid (300 citizens per node).
             for (slot, bucket) in age_quarters.iter_mut().enumerate().take(200) {
                 *bucket = if slot < 100 { 2 } else { 1 };
             }
-            let dist_from_cap = (meta.x + 260).abs() + (meta.y + 80).abs();
+            let owner = meta.initial_polity_id.clamp(1, 6);
+            let cap_id = polities[&owner].capital_node;
+            let cap_meta = map.nodes.get(&SettlementId(cap_id)).unwrap_or(meta);
+            let dist_from_cap = (meta.x - cap_meta.x).abs() + (meta.y - cap_meta.y).abs();
             let proximity_bps =
-                clamp_bps(BPS_SCALE - i64::from(dist_from_cap) * 8, 1200, BPS_SCALE);
-            let control_bps = control_cap_bps(proximity_bps, sid.0 <= 112, 500, 1500);
+                clamp_bps(BPS_SCALE - i64::from(dist_from_cap) * 8, 2200, BPS_SCALE);
+            let is_core = sid.0 == cap_id || dist_from_cap < 130;
+            let control_bps = control_cap_bps(proximity_bps, is_core, 500, 1200);
             let mut goods = BTreeMap::new();
             goods.insert(StrategicGood::Timber, 120);
             goods.insert(StrategicGood::StoneClay, 80);
@@ -121,6 +231,7 @@ impl StrategyWorldV2 {
                 sid.0,
                 NodeCausalState {
                     settlement_id: sid.0,
+                    owner_polity: owner,
                     age_quarters,
                     grain_stock_g: 22_000_000,
                     granary_cap_g: 30_000_000,
@@ -129,11 +240,19 @@ impl StrategyWorldV2 {
                     salinity_bps: 0,
                     control_bps,
                     proximity_bps,
-                    has_canal: false,
+                    loyalty_bps: BPS_SCALE,
+                    local_grain_price_coins: base_price_of(StrategicGood::Grain),
+                    has_canal: sid.0 == cap_id,
                     has_drainage: false,
                     has_pottery: false,
-                    road_tier: RoadTier::Trail,
-                    market_access_bps: Some(clamp_bps(proximity_bps, 2000, BPS_SCALE)),
+                    has_wonder: false,
+                    fort_level: if sid.0 == cap_id { 1 } else { 0 },
+                    road_tier: if sid.0 == cap_id {
+                        RoadTier::PackedEarth
+                    } else {
+                        RoadTier::Trail
+                    },
+                    market_access_bps: Some(clamp_bps(proximity_bps, 3000, BPS_SCALE)),
                     line: ProductionLine {
                         active_pm_id: 1,
                         family_id: 1,
@@ -151,22 +270,62 @@ impl StrategyWorldV2 {
             );
         }
         let mut relations = BTreeMap::new();
-        for peer in 2..=6u64 {
-            relations.insert(peer, BilateralRelation::default());
+        let mut pairwise_relations = BTreeMap::new();
+        for a in 1..=6u64 {
+            for b in (a + 1)..=6u64 {
+                pairwise_relations.insert((a, b), BilateralRelation::default());
+            }
+            if a > 1 {
+                relations.insert(a, BilateralRelation::default());
+            }
         }
-        Ok(Self {
+        let mut world = Self {
             seed,
             quarter_index: 0,
             epoch: EpochId::E01NeolithicDawn,
-            legitimacy_bps: 6500,
-            unity_bps: 6200,
+            player_polity_id: 1,
+            legitimacy_bps: 6600,
+            unity_bps: 6400,
             map,
             nodes,
+            polities,
             strata: SocialStrata::default(),
             laws: BTreeMap::new(),
             relations,
+            pairwise_relations,
+            embargoes: BTreeSet::new(),
+            trade_routes: Vec::new(),
+            diplomatic_plays: Vec::new(),
+            wars: Vec::new(),
+            chronicle: vec!["公元前 8000 年：六大流域邦国在大陆初立，万年史诗启幕。".to_string()],
             total_transit_loss_g: 0,
+            total_war_casualties: 0,
+            total_secessions: 0,
+            total_wars_fought: 0,
+            next_entity_id: 100,
             command_count: 0,
+            ai_commands_executed: 0,
+        };
+        world.refresh_all_markets();
+        Ok(world)
+    }
+
+    fn rel_key(a: u64, b: u64) -> (u64, u64) {
+        if a <= b { (a, b) } else { (b, a) }
+    }
+
+    #[must_use]
+    pub fn are_allied(&self, a: u64, b: u64) -> bool {
+        self.pairwise_relations
+            .get(&Self::rel_key(a, b))
+            .is_some_and(|r| r.allied)
+    }
+
+    #[must_use]
+    pub fn are_at_war(&self, a: u64, b: u64) -> bool {
+        self.wars.iter().any(|w| {
+            (w.attackers.contains(&a) && w.defenders.contains(&b))
+                || (w.attackers.contains(&b) && w.defenders.contains(&a))
         })
     }
 
@@ -183,8 +342,70 @@ impl StrategyWorldV2 {
             .sum()
     }
 
-    /// Execute a real causal player command — never `ShadowApplied`.
+    fn log_chronicle(&mut self, msg: String) {
+        let (yr, season) = calendar_year_season(self.quarter_index);
+        let yr_txt = if yr < 0 {
+            format!("前{}年", -yr)
+        } else {
+            format!("{}年", yr)
+        };
+        self.chronicle.push(format!("[{yr_txt}·{season}] {msg}"));
+        if self.chronicle.len() > 80 {
+            self.chronicle.remove(0);
+        }
+    }
+
+    fn polity_name(&self, pid: u64) -> String {
+        self.polities
+            .get(&pid)
+            .map(|p| p.name_zh.clone())
+            .unwrap_or_else(|| format!("邦国#{pid}"))
+    }
+
+    fn sync_player_mirrors(&mut self) {
+        let pid = self.player_polity_id;
+        if let Some(p) = self.polities.get(&pid) {
+            self.legitimacy_bps = p.legitimacy_bps;
+            self.unity_bps = p.unity_bps;
+            self.strata = p.politics.strata.clone();
+            self.laws.clear();
+            for (&slot, &tier) in &p.politics.enacted_tiers {
+                if tier == 1 {
+                    self.laws.insert(slot, LegislativeStage::Debate);
+                } else if tier >= 2 {
+                    self.laws.insert(slot, LegislativeStage::Enacted);
+                }
+            }
+            if let Some(ref act) = p.politics.active_enactment {
+                self.laws.insert(act.slot, LegislativeStage::Proposed);
+            }
+        }
+        self.relations.clear();
+        for &other in self.polities.keys() {
+            if other != pid {
+                let rel = self
+                    .pairwise_relations
+                    .get(&Self::rel_key(pid, other))
+                    .copied()
+                    .unwrap_or_default();
+                self.relations.insert(other, rel);
+            }
+        }
+    }
+
+    /// Execute a player command acting as `self.player_polity_id`.
     pub fn apply_command(&mut self, cmd: CausalCommand) -> Result<(), String> {
+        let pid = self.player_polity_id;
+        self.apply_command_as(pid, cmd)
+    }
+
+    /// Execute a real causal command on behalf of any polity (player or AI).
+    pub fn apply_command_as(&mut self, actor: u64, cmd: CausalCommand) -> Result<(), String> {
+        if !self.polities.contains_key(&actor)
+            && !matches!(cmd, CausalCommand::SwitchPlayerPolity { .. })
+        {
+            return Err(format!("unknown actor polity {actor}"));
+        }
         match cmd {
             CausalCommand::IrrigateAndFortifyGranary { settlement_id } => {
                 let node = self
@@ -196,15 +417,19 @@ impl StrategyWorldV2 {
                 node.has_pottery = true;
                 node.granary_cap_g = node.granary_cap_g.saturating_add(18_000_000);
                 node.control_bps = clamp_bps(node.control_bps + 800, 0, BPS_SCALE);
-                self.legitimacy_bps = clamp_bps(self.legitimacy_bps + 350, 0, BPS_SCALE);
-                self.unity_bps = clamp_bps(self.unity_bps + 300, 0, BPS_SCALE);
+                node.loyalty_bps = clamp_bps(node.loyalty_bps + 500, 0, BPS_SCALE);
+                if let Some(p) = self.polities.get_mut(&actor) {
+                    p.treasury = (p.treasury - 60).max(0);
+                    p.legitimacy_bps = clamp_bps(p.legitimacy_bps + 350, 0, BPS_SCALE);
+                    p.unity_bps = clamp_bps(p.unity_bps + 300, 0, BPS_SCALE);
+                    p.civ.era_score += 2;
+                }
             }
             CausalCommand::AggressiveLevyNeglect { settlement_id } => {
                 let node = self
                     .nodes
                     .get_mut(&settlement_id)
                     .ok_or_else(|| format!("unknown settlement {settlement_id}"))?;
-                // Forced levy drains granary immediately into local estate / waste risk and erodes control.
                 let levied = mul_bps(node.grain_stock_g, 2800);
                 let (state_part, estate_part) = collect_tax_with_estate_leakage(levied, 3500);
                 node.grain_stock_g -= estate_part;
@@ -213,9 +438,14 @@ impl StrategyWorldV2 {
                 node.grain_stock_g = node.grain_stock_g - state_part + delivered;
                 self.total_transit_loss_g += loss;
                 node.control_bps = clamp_bps(node.control_bps - 1200, 0, BPS_SCALE);
+                node.loyalty_bps = clamp_bps(node.loyalty_bps - 900, 0, BPS_SCALE);
                 node.soil_fertility_bps = clamp_bps(node.soil_fertility_bps - 900, 2000, 12_000);
-                self.legitimacy_bps = clamp_bps(self.legitimacy_bps - 900, 0, BPS_SCALE);
-                self.unity_bps = clamp_bps(self.unity_bps - 800, 0, BPS_SCALE);
+                if let Some(p) = self.polities.get_mut(&actor) {
+                    p.legitimacy_bps = clamp_bps(p.legitimacy_bps - 900, 0, BPS_SCALE);
+                    p.unity_bps = clamp_bps(p.unity_bps - 800, 0, BPS_SCALE);
+                    p.politics.radicals_bps =
+                        clamp_bps(p.politics.radicals_bps + 600, 0, BPS_SCALE);
+                }
             }
             CausalCommand::UpgradeRoad { settlement_id } => {
                 let node = self
@@ -229,35 +459,155 @@ impl StrategyWorldV2 {
                     RoadTier::ImperialHighway | RoadTier::RailCorridor => RoadTier::RailCorridor,
                 };
                 node.proximity_bps = clamp_bps(node.proximity_bps + 900, 0, BPS_SCALE);
-                node.control_bps =
-                    control_cap_bps(node.proximity_bps, settlement_id <= 112, 500, 1000);
+                node.control_bps = control_cap_bps(node.proximity_bps, true, 500, 1000);
+                if let Some(p) = self.polities.get_mut(&actor) {
+                    p.treasury = (p.treasury - 55).max(0);
+                    p.civ.era_score += 2;
+                }
+            }
+            CausalCommand::BuildFort { settlement_id } => {
+                let node = self
+                    .nodes
+                    .get_mut(&settlement_id)
+                    .ok_or_else(|| format!("unknown settlement {settlement_id}"))?;
+                node.fort_level = (node.fort_level + 1).min(3);
+                node.loyalty_bps = clamp_bps(node.loyalty_bps + 400, 0, BPS_SCALE);
+                if let Some(p) = self.polities.get_mut(&actor) {
+                    p.treasury = (p.treasury - 80).max(0);
+                }
+            }
+            CausalCommand::BuildWonder { settlement_id } => {
+                let node = self
+                    .nodes
+                    .get_mut(&settlement_id)
+                    .ok_or_else(|| format!("unknown settlement {settlement_id}"))?;
+                if node.has_wonder {
+                    return Err("wonder already built in this settlement".to_string());
+                }
+                let pname = self.polity_name(actor);
+                let nname = self.map.nodes[&SettlementId(settlement_id)].name_zh.clone();
+                if let Some(p) = self.polities.get_mut(&actor) {
+                    if p.treasury < 220 {
+                        return Err("need 220 treasury to build wonder".to_string());
+                    }
+                    p.treasury -= 220;
+                    p.civ.era_score += 24;
+                    p.civ.wonders_built += 1;
+                    p.legitimacy_bps = clamp_bps(p.legitimacy_bps + 500, 0, BPS_SCALE);
+                }
+                let node = self.nodes.get_mut(&settlement_id).expect("checked");
+                node.has_wonder = true;
+                node.loyalty_bps = BPS_SCALE;
+                self.log_chronicle(format!("{pname}于「{nname}」落成不朽奇观，时代分暴涨！"));
             }
             CausalCommand::ProposeLaw { slot } => {
-                let stage = match self.laws.get(&slot).copied() {
-                    None => LegislativeStage::Proposed,
-                    Some(LegislativeStage::Proposed) => LegislativeStage::Debate,
-                    Some(LegislativeStage::Debate) => LegislativeStage::Review,
-                    Some(LegislativeStage::Review | LegislativeStage::Enacted) => {
-                        LegislativeStage::Enacted
+                let leg = self.polities[&actor].legitimacy_bps;
+                let p = self.polities.get_mut(&actor).expect("checked");
+                let cur = p.politics.tier_of(slot);
+                let target = (cur + 1).min(2);
+                if cur < 2 {
+                    if p.politics.active_enactment.is_none() && p.politics.cancel_cooldown_q == 0 {
+                        let _ = p.politics.start_enactment(slot, target, leg);
+                    } else {
+                        p.politics.enacted_tiers.insert(slot, target);
                     }
+                }
+            }
+            CausalCommand::StartLawEnactment { slot, target_tier } => {
+                let leg = self.polities[&actor].legitimacy_bps;
+                let pname = self.polity_name(actor);
+                let p = self.polities.get_mut(&actor).expect("checked");
+                p.politics.start_enactment(slot, target_tier, leg)?;
+                if actor == self.player_polity_id {
+                    self.log_chronicle(format!(
+                        "{pname}开启法典议案：{} -> 第{}阶。",
+                        law_slot_name_zh(slot),
+                        target_tier + 1
+                    ));
+                }
+            }
+            CausalCommand::CancelLawEnactment => {
+                let p = self.polities.get_mut(&actor).expect("checked");
+                p.politics.cancel_enactment();
+            }
+            CausalCommand::GrantPrivilege { stratum } => {
+                let p = self.polities.get_mut(&actor).expect("checked");
+                p.politics.grant_privilege(stratum);
+            }
+            CausalCommand::SuppressMovement { stratum } => {
+                let p = self.polities.get_mut(&actor).expect("checked");
+                p.politics.suppress_movement(stratum);
+                p.legitimacy_bps = clamp_bps(p.legitimacy_bps - 250, 0, BPS_SCALE);
+            }
+            CausalCommand::SelectFocus { focus_id } => {
+                let pname = self.polity_name(actor);
+                let def = {
+                    let p = self.polities.get_mut(&actor).expect("checked");
+                    p.focus.start(&focus_id)?
                 };
-                self.laws.insert(slot, stage);
+                if actor == self.player_polity_id {
+                    self.log_chronicle(format!(
+                        "{pname}启动国策「{}」（{} 季）。",
+                        def.title_zh, def.duration_q
+                    ));
+                }
+            }
+            CausalCommand::SetTariff { good, tariff_bps } => {
+                let p = self.polities.get_mut(&actor).expect("checked");
+                p.market.set_tariff(good, tariff_bps);
+            }
+            CausalCommand::EstablishTradeRoute { peer_polity, good } => {
+                if actor == peer_polity || !self.polities.contains_key(&peer_polity) {
+                    return Err("invalid trade partner".to_string());
+                }
+                if self.embargoes.contains(&Self::rel_key(actor, peer_polity)) {
+                    return Err("trade blocked by embargo".to_string());
+                }
+                let id = self.next_entity_id;
+                self.next_entity_id += 1;
+                self.trade_routes.push(TradeRoute {
+                    id,
+                    from_polity: peer_polity,
+                    to_polity: actor,
+                    good,
+                    volume: 25,
+                    mode: TransportMode::River,
+                    active: true,
+                });
+            }
+            CausalCommand::ToggleEmbargo { peer_polity } => {
+                let key = Self::rel_key(actor, peer_polity);
+                if !self.embargoes.remove(&key) {
+                    self.embargoes.insert(key);
+                }
+                for route in &mut self.trade_routes {
+                    if Self::rel_key(route.from_polity, route.to_polity) == key {
+                        route.active = !self.embargoes.contains(&key);
+                    }
+                }
             }
             CausalCommand::SendFamineRelief {
                 peer_polity,
                 grain_g,
             } => {
-                let ids: Vec<u64> = self.nodes.keys().copied().collect();
-                let cap_id = *ids.first().ok_or_else(|| "no settlements".to_string())?;
-                let peer_id = ids
-                    .get((peer_polity as usize) % 6)
-                    .copied()
+                let cap_id = self
+                    .polities
+                    .get(&actor)
+                    .map(|p| p.capital_node)
+                    .filter(|id| self.nodes.contains_key(id))
+                    .or_else(|| self.nodes.keys().next().copied())
+                    .ok_or_else(|| "no settlements".to_string())?;
+                let peer_id = self
+                    .polities
+                    .get(&peer_polity)
+                    .map(|p| p.capital_node)
+                    .filter(|id| self.nodes.contains_key(id))
                     .unwrap_or(cap_id);
+                if cap_id == peer_id {
+                    return Ok(());
+                }
                 let sent = {
-                    let cap_node = self
-                        .nodes
-                        .get_mut(&cap_id)
-                        .ok_or_else(|| "missing capital".to_string())?;
+                    let cap_node = self.nodes.get_mut(&cap_id).expect("checked");
                     let s = grain_g.max(0).min(cap_node.grain_stock_g);
                     cap_node.grain_stock_g -= s;
                     s
@@ -267,9 +617,228 @@ impl StrategyWorldV2 {
                 if let Some(peer_node) = self.nodes.get_mut(&peer_id) {
                     peer_node.grain_stock_g += delivered;
                 }
-                if let Some(rel) = self.relations.get_mut(&peer_polity) {
-                    rel.apply_famine_relief(600);
+                let rel = self
+                    .pairwise_relations
+                    .entry(Self::rel_key(actor, peer_polity))
+                    .or_default();
+                rel.apply_famine_relief(600);
+            }
+            CausalCommand::SignAlliance { peer_polity } => {
+                if actor == peer_polity || !self.polities.contains_key(&peer_polity) {
+                    return Err("invalid alliance partner".to_string());
                 }
+                let rel = self
+                    .pairwise_relations
+                    .entry(Self::rel_key(actor, peer_polity))
+                    .or_default();
+                if rel.trust_bps < 4200 {
+                    return Err("trust too low for alliance (need >= 42%)".to_string());
+                }
+                rel.allied = true;
+                let a = self.polity_name(actor);
+                let b = self.polity_name(peer_polity);
+                self.log_chronicle(format!("{a}与{b}缔结同盟誓约！"));
+            }
+            CausalCommand::StartDiplomaticPlay {
+                target_polity,
+                demand,
+            } => {
+                if actor == target_polity || !self.polities.contains_key(&target_polity) {
+                    return Err("invalid target polity".to_string());
+                }
+                if self.are_at_war(actor, target_polity) {
+                    return Err("already at war".to_string());
+                }
+                let id = self.next_entity_id;
+                self.next_entity_id += 1;
+                let mut init_side = BTreeSet::new();
+                init_side.insert(actor);
+                let mut targ_side = BTreeSet::new();
+                targ_side.insert(target_polity);
+                // Raise AE on diplomatic play initiator.
+                for &other in self.polities.keys() {
+                    if other != actor {
+                        let rel = self
+                            .pairwise_relations
+                            .entry(Self::rel_key(actor, other))
+                            .or_default();
+                        rel.ae_bps = clamp_bps(rel.ae_bps + 800, 0, BPS_SCALE);
+                    }
+                }
+                let a = self.polity_name(actor);
+                let b = self.polity_name(target_polity);
+                self.diplomatic_plays.push(DiplomaticPlay {
+                    id,
+                    initiator: actor,
+                    target: target_polity,
+                    demand,
+                    escalation: 20,
+                    initiator_maneuvers: 100,
+                    target_maneuvers: 100,
+                    initiator_side: init_side,
+                    target_side: targ_side,
+                    resolved: false,
+                    resolution_note: String::new(),
+                });
+                self.log_chronicle(format!(
+                    "外交博弈：{a}向{b}提出「{}」，紧张度升至 20！",
+                    demand.label_zh()
+                ));
+            }
+            CausalCommand::SwayInPlay {
+                play_id,
+                third_party,
+                offer,
+            } => {
+                let Some(play) = self
+                    .diplomatic_plays
+                    .iter_mut()
+                    .find(|p| p.id == play_id && !p.resolved)
+                else {
+                    return Err("active play not found".to_string());
+                };
+                if play.initiator_side.contains(&third_party)
+                    || play.target_side.contains(&third_party)
+                {
+                    return Err("third party already committed".to_string());
+                }
+                let cost = match offer {
+                    SwayOffer::CallAlly => 20,
+                    SwayOffer::OfferTribute => 30,
+                    SwayOffer::OfferCustomsUnion => 25,
+                };
+                if play.initiator_side.contains(&actor) && play.initiator_maneuvers >= cost {
+                    play.initiator_maneuvers -= cost;
+                    play.initiator_side.insert(third_party);
+                } else if play.target_side.contains(&actor) && play.target_maneuvers >= cost {
+                    play.target_maneuvers -= cost;
+                    play.target_side.insert(third_party);
+                } else {
+                    return Err("insufficient maneuvers or not a participant".to_string());
+                }
+            }
+            CausalCommand::BackDownPlay { play_id } => {
+                let Some(idx) = self
+                    .diplomatic_plays
+                    .iter()
+                    .position(|p| p.id == play_id && !p.resolved)
+                else {
+                    return Err("active play not found".to_string());
+                };
+                let play = self.diplomatic_plays[idx].clone();
+                if actor != play.target {
+                    return Err("only target can back down".to_string());
+                }
+                self.enforce_demand(play.initiator, play.target, play.demand);
+                self.diplomatic_plays[idx].resolved = true;
+                self.diplomatic_plays[idx].resolution_note = "目标屈服妥协".to_string();
+                let a = self.polity_name(play.initiator);
+                let b = self.polity_name(play.target);
+                self.log_chronicle(format!("{b}在外交博弈中向{a}屈服，避免战争。"));
+            }
+            CausalCommand::DeclareWar {
+                target_polity,
+                demand,
+            } => {
+                if actor == target_polity || !self.polities.contains_key(&target_polity) {
+                    return Err("invalid war target".to_string());
+                }
+                if self.are_at_war(actor, target_polity) {
+                    return Err("already at war".to_string());
+                }
+                let mut att = BTreeSet::new();
+                att.insert(actor);
+                let mut def = BTreeSet::new();
+                def.insert(target_polity);
+                self.spawn_war(att, def, demand);
+            }
+            CausalCommand::SetWarPosture { war_id, posture } => {
+                let Some(war) = self.wars.iter_mut().find(|w| w.id == war_id) else {
+                    return Err("war not found".to_string());
+                };
+                if war.attackers.contains(&actor) {
+                    war.attacker_posture = posture;
+                } else if war.defenders.contains(&actor) {
+                    war.defender_posture = posture;
+                }
+            }
+            CausalCommand::OfferPeace { war_id, terms } => {
+                let Some(idx) = self.wars.iter().position(|w| w.id == war_id) else {
+                    return Err("war not found".to_string());
+                };
+                let war = self.wars[idx].clone();
+                let is_att = war.attackers.contains(&actor);
+                let is_def = war.defenders.contains(&actor);
+                if !is_att && !is_def {
+                    return Err("not a belligerent".to_string());
+                }
+                let offerer_ws = if is_att {
+                    war.warscore_bps
+                } else {
+                    -war.warscore_bps
+                };
+                let opp_ex = if is_att {
+                    war.defender_exhaustion_bps
+                } else {
+                    war.attacker_exhaustion_bps
+                };
+                let my_ex = if is_att {
+                    war.attacker_exhaustion_bps
+                } else {
+                    war.defender_exhaustion_bps
+                };
+                if ai_peace_acceptance(offerer_ws, opp_ex, terms) < 0 && my_ex < 7500 {
+                    return Err(
+                        "enemy refuses peace terms (need higher warscore or exhaustion)"
+                            .to_string(),
+                    );
+                }
+                let winner = if is_att {
+                    *war.attackers.iter().next().unwrap_or(&actor)
+                } else {
+                    *war.defenders.iter().next().unwrap_or(&actor)
+                };
+                let loser = if is_att {
+                    *war.defenders.iter().next().unwrap_or(&actor)
+                } else {
+                    *war.attackers.iter().next().unwrap_or(&actor)
+                };
+                match terms {
+                    PeaceTerms::AnnexOccupied => {
+                        self.transfer_frontier_node(winner, loser);
+                        if let Some(node_id) = war.contested_node
+                            && self
+                                .nodes
+                                .get(&node_id)
+                                .is_some_and(|n| n.owner_polity == loser)
+                        {
+                            self.transfer_node(node_id, winner);
+                        }
+                    }
+                    PeaceTerms::WarReparations => {
+                        if let Some(lp) = self.polities.get_mut(&loser) {
+                            let pay = 200.min(lp.treasury.max(0));
+                            lp.treasury -= pay;
+                            if let Some(wp) = self.polities.get_mut(&winner) {
+                                wp.treasury += pay;
+                            }
+                        }
+                    }
+                    PeaceTerms::OpenMarketPeace => {
+                        self.embargoes.remove(&Self::rel_key(winner, loser));
+                        if let Some(wp) = self.polities.get_mut(&winner) {
+                            wp.treasury += 120;
+                        }
+                    }
+                    PeaceTerms::WhitePeace => {}
+                }
+                self.wars.remove(idx);
+                let wn = self.polity_name(winner);
+                let ln = self.polity_name(loser);
+                self.log_chronicle(format!(
+                    "战和缔约：{wn}与{ln}签署「{}」。",
+                    terms.label_zh()
+                ));
             }
             CausalCommand::MobilizeCohort {
                 settlement_id,
@@ -299,21 +868,327 @@ impl StrategyWorldV2 {
                     .ok_or_else(|| format!("unknown settlement {settlement_id}"))?;
                 node.line.switch_pm(pm_id, family_id);
             }
+            CausalCommand::ResolveEvent {
+                event_id,
+                choice_idx,
+            } => {
+                let evt = find_event(&event_id).ok_or_else(|| "unknown event".to_string())?;
+                let choice = evt
+                    .choices
+                    .get(choice_idx)
+                    .ok_or_else(|| "invalid choice".to_string())?;
+                let cap_id = self.polities[&actor].capital_node;
+                if let Some(p) = self.polities.get_mut(&actor) {
+                    p.treasury = (p.treasury + choice.treasury).max(0);
+                    p.legitimacy_bps =
+                        clamp_bps(p.legitimacy_bps + choice.legitimacy_bps, 0, BPS_SCALE);
+                    p.unity_bps = clamp_bps(p.unity_bps + choice.unity_bps, 0, BPS_SCALE);
+                    p.politics.radicals_bps =
+                        clamp_bps(p.politics.radicals_bps + choice.radicals_bps, 0, BPS_SCALE);
+                    p.civ.era_score += choice.era_score;
+                    p.civ.civic_points += 4;
+                    p.active_event_id = None;
+                }
+                if let Some(node) = self.nodes.get_mut(&cap_id) {
+                    if choice.canal_capital {
+                        node.has_canal = true;
+                        node.has_drainage = true;
+                    }
+                    if choice.upgrade_capital_road {
+                        node.road_tier = RoadTier::StonePaved;
+                    }
+                }
+                if actor == self.player_polity_id {
+                    self.log_chronicle(format!(
+                        "事件抉择「{}」：{}。",
+                        evt.title_zh, choice.label_zh
+                    ));
+                }
+            }
+            CausalCommand::UnlockTradition { tree } => {
+                let p = self.polities.get_mut(&actor).expect("checked");
+                p.civ.unlock_tradition(tree)?;
+            }
+            CausalCommand::PickDedication { dedication_id } => {
+                let p = self.polities.get_mut(&actor).expect("checked");
+                p.civ.active_dedication = Some(dedication_id);
+            }
+            CausalCommand::SwitchPlayerPolity { polity_id } => {
+                if !self.polities.contains_key(&polity_id) {
+                    return Err("unknown polity".to_string());
+                }
+                if let Some(old) = self.polities.get_mut(&self.player_polity_id) {
+                    old.ai_enabled = true;
+                }
+                self.player_polity_id = polity_id;
+                if let Some(newp) = self.polities.get_mut(&polity_id) {
+                    newp.ai_enabled = false;
+                }
+                self.sync_player_mirrors();
+            }
+            CausalCommand::ToggleAutoPlay => {
+                if let Some(p) = self.polities.get_mut(&self.player_polity_id) {
+                    p.ai_enabled = !p.ai_enabled;
+                }
+            }
         }
-        self.command_count += 1;
+        if actor == self.player_polity_id {
+            self.command_count += 1;
+        } else {
+            self.ai_commands_executed += 1;
+        }
+        self.sync_player_mirrors();
         Ok(())
     }
 
-    /// Advance one conserved quarter with real causal coupling to soil, canal, pottery, and tax leakage.
+    fn spawn_war(
+        &mut self,
+        attackers: BTreeSet<u64>,
+        defenders: BTreeSet<u64>,
+        demand: PlayDemand,
+    ) {
+        let id = self.next_entity_id;
+        self.next_entity_id += 1;
+        let contested = defenders.iter().find_map(|&pid| {
+            self.nodes
+                .values()
+                .find(|n| n.owner_polity == pid)
+                .map(|n| n.settlement_id)
+        });
+        // Auto-mobilize initial field armies so war immediately has real troops!
+        for &pid in attackers.iter().chain(defenders.iter()) {
+            let cap = self.polities.get(&pid).map(|p| p.capital_node);
+            if let Some(cid) = cap
+                && let Some(n) = self.nodes.get_mut(&cid)
+                && n.army.total_troops() < 20
+            {
+                n.army.mobilize(&mut n.age_quarters, 35);
+            }
+        }
+        let att_name = attackers
+            .iter()
+            .next()
+            .map(|&p| self.polity_name(p))
+            .unwrap_or_default();
+        let def_name = defenders
+            .iter()
+            .next()
+            .map(|&p| self.polity_name(p))
+            .unwrap_or_default();
+        self.wars.push(ActiveWar {
+            id,
+            attackers,
+            defenders,
+            demand,
+            warscore_bps: 0,
+            attacker_exhaustion_bps: 0,
+            defender_exhaustion_bps: 0,
+            attacker_posture: WarPosture::Advance,
+            defender_posture: WarPosture::Defend,
+            contested_node: contested,
+            siege_progress_bps: 0,
+            quarters_elapsed: 0,
+            total_casualties: 0,
+        });
+        self.total_wars_fought = self.total_wars_fought.saturating_add(1);
+        self.log_chronicle(format!(
+            "战端开启：{att_name}向{def_name}宣战（目标：{}）！",
+            demand.label_zh()
+        ));
+    }
+
+    fn enforce_demand(&mut self, winner: u64, loser: u64, demand: PlayDemand) {
+        match demand {
+            PlayDemand::CedeFrontier | PlayDemand::LiberateSubject => {
+                self.transfer_frontier_node(winner, loser);
+            }
+            PlayDemand::ForceTribute => {
+                if let Some(lp) = self.polities.get_mut(&loser) {
+                    let pay = 150.min(lp.treasury.max(0));
+                    lp.treasury -= pay;
+                    if let Some(wp) = self.polities.get_mut(&winner) {
+                        wp.treasury += pay;
+                    }
+                }
+            }
+            PlayDemand::OpenMarket => {
+                self.embargoes.remove(&Self::rel_key(winner, loser));
+            }
+        }
+    }
+
+    fn transfer_node(&mut self, sid: u64, new_owner: u64) {
+        let Some(node) = self.nodes.get_mut(&sid) else {
+            return;
+        };
+        let old_owner = node.owner_polity;
+        if old_owner == new_owner {
+            return;
+        }
+        node.owner_polity = new_owner;
+        // Civ 6 rule: captured city starts at 50% loyalty.
+        node.loyalty_bps = 5000;
+        node.control_bps = clamp_bps(node.control_bps - 1500, 1500, BPS_SCALE);
+        // Ensure old owner updates capital if lost.
+        let new_old_cap = self
+            .nodes
+            .values()
+            .find(|n| n.owner_polity == old_owner)
+            .map(|n| n.settlement_id);
+        if let Some(old_p) = self.polities.get_mut(&old_owner)
+            && old_p.capital_node == sid
+            && let Some(nc) = new_old_cap
+        {
+            old_p.capital_node = nc;
+        }
+    }
+
+    fn transfer_frontier_node(&mut self, winner: u64, loser: u64) {
+        let loser_nodes: Vec<u64> = self
+            .nodes
+            .values()
+            .filter(|n| n.owner_polity == loser)
+            .map(|n| n.settlement_id)
+            .collect();
+        if loser_nodes.len() <= 1 {
+            return;
+        }
+        let loser_cap = self.polities.get(&loser).map(|p| p.capital_node);
+        if let Some(&sid) = loser_nodes.iter().find(|&&id| Some(id) != loser_cap) {
+            self.transfer_node(sid, winner);
+        }
+    }
+
+    fn spawn_secession(&mut self, origin_polity: u64, rebel_node_id: u64) {
+        let new_id = self.next_entity_id;
+        self.next_entity_id += 1;
+        let origin_name = self.polity_name(origin_polity);
+        let short = origin_name.chars().take(2).collect::<String>();
+        let rebel_name = format!("{short}义军");
+        self.polities.insert(
+            new_id,
+            PolityState {
+                id: new_id,
+                name_zh: rebel_name.clone(),
+                color_hex: "#a82442".to_string(),
+                personality: AiPersonality::Revolutionary,
+                capital_node: rebel_node_id,
+                treasury: 180,
+                legitimacy_bps: 4800,
+                unity_bps: 5600,
+                is_rebel: true,
+                origin_polity: Some(origin_polity),
+                politics: Default::default(),
+                market: Default::default(),
+                focus: Default::default(),
+                civ: Default::default(),
+                active_event_id: None,
+                ai_enabled: true,
+            },
+        );
+        self.transfer_node(rebel_node_id, new_id);
+        if let Some(node) = self.nodes.get_mut(&rebel_node_id) {
+            node.loyalty_bps = 8500;
+            node.army.mobilize(&mut node.age_quarters, 30);
+        }
+        self.total_secessions = self.total_secessions.saturating_add(1);
+        self.log_chronicle(format!(
+            "天下裂变：{origin_name}失控，{rebel_name}据守聚落 #{rebel_node_id} 独立起兵！"
+        ));
+        let mut att = BTreeSet::new();
+        att.insert(new_id);
+        let mut def = BTreeSet::new();
+        def.insert(origin_polity);
+        self.spawn_war(att, def, PlayDemand::LiberateSubject);
+    }
+
+    fn refresh_all_markets(&mut self) {
+        let epoch_idx = self.epoch.index();
+        let pids: Vec<u64> = self.polities.keys().copied().collect();
+        for pid in pids {
+            let mut pop = 0i64;
+            let mut grain_t = 0i64;
+            let mut troops = 0i64;
+            let mut has_iron = false;
+            for n in self.nodes.values() {
+                if n.owner_polity == pid {
+                    pop += n.total_pop();
+                    grain_t += n.grain_stock_g / 1_000_000;
+                    troops += n.army.total_troops();
+                    if n.line.active_pm_id >= 2 {
+                        has_iron = true;
+                    }
+                }
+            }
+            if pop == 0 {
+                continue;
+            }
+            let mapi_bonus = self.polities[&pid].politics.modifiers().mapi_bonus_bps;
+            let p = self.polities.get_mut(&pid).expect("checked");
+            p.market
+                .refresh_orders(pop, grain_t, epoch_idx, has_iron, troops, mapi_bonus);
+            let mkt_grain = p
+                .market
+                .goods
+                .get(&StrategicGood::Grain)
+                .map(|g| g.price_coins)
+                .unwrap_or(20);
+            let mapi = p.market.base_mapi_bps;
+            for n in self.nodes.values_mut() {
+                if n.owner_polity == pid {
+                    let local_supply = (n.grain_stock_g / 1_000_000).max(1);
+                    let local_demand = (n.total_pop() / 12).max(1);
+                    let state_price =
+                        market_price_coins(StrategicGood::Grain, local_demand, local_supply);
+                    n.local_grain_price_coins = local_price_coins(mkt_grain, state_price, mapi);
+                }
+            }
+        }
+    }
+
+    /// Advance one conserved quarter across ALL polities, AI, markets, politics, focuses,
+    /// diplomatic plays, wars, loyalty pressure, secessions, and historical events.
     pub fn step_quarter(&mut self) -> Result<(i64, i64), String> {
+        // 1. Run autonomous AI decisions for all non-player polities BEFORE conservation bracket.
+        run_ai_quarter(self);
+
+        // 2. Conservation bracket starts here.
         let pop_before = self.total_population();
+        let cas_before = self.total_war_casualties;
         let wealth_before = self.total_grain_and_estate_g();
         let mut produced_total: i128 = 0;
         let mut consumed_total: i128 = 0;
         let mut spoiled_total: i128 = 0;
 
         let winter_fallow = (self.quarter_index % 4) == 3;
+        let polity_mods: BTreeMap<u64, (i64, i64, i64, i64)> = self
+            .polities
+            .iter()
+            .map(|(&pid, p)| {
+                let m = p.politics.modifiers();
+                let ded_farm = p
+                    .civ
+                    .active_dedication_def()
+                    .map(|d| d.farm_bonus_bps)
+                    .unwrap_or(0);
+                (
+                    pid,
+                    (
+                        m.farm_yield_bonus_bps + ded_farm,
+                        m.spoilage_reduction_bps,
+                        m.control_bonus_bps,
+                        m.army_org_bonus_bps,
+                    ),
+                )
+            })
+            .collect();
+
+        // 3. Per-settlement agriculture, tax leakage, consumption, spoilage & army supply.
+        let mut polity_tax_income: BTreeMap<u64, i64> = BTreeMap::new();
         for node in self.nodes.values_mut() {
+            let owner = node.owner_polity;
+            let (farm_bonus, spoil_red, ctrl_bonus, _org_bonus) =
+                polity_mods.get(&owner).copied().unwrap_or((0, 0, 0, 0));
             let pop = node.total_pop();
             let (new_fert, new_sal) = soil_step_bps(
                 node.soil_fertility_bps,
@@ -327,28 +1202,40 @@ impl StrategyWorldV2 {
 
             let canal_bonus = if node.has_canal { 2200 } else { 0 };
             let livestock_bonus = node.livestock.draft_bonus_bps();
+            let loyalty_penalty = if node.loyalty_bps < 2500 {
+                -5000
+            } else if node.loyalty_bps < 7500 {
+                -2500
+            } else {
+                0
+            };
             let base_prod_g = 3_600_000_i64;
             let prod_g = mul_bps(
                 base_prod_g,
                 clamp_bps(
-                    node.soil_fertility_bps + canal_bonus + livestock_bonus,
+                    node.soil_fertility_bps
+                        + canal_bonus
+                        + livestock_bonus
+                        + farm_bonus
+                        + loyalty_penalty,
                     2000,
-                    18_000,
+                    22_000,
                 ),
             );
-            // Tax split conserves every gram between state granary and local estate wealth.
-            let (state_grain, estate_grain) =
-                collect_tax_with_estate_leakage(prod_g, node.control_bps);
+            let eff_ctrl = clamp_bps(node.control_bps + ctrl_bonus, 0, BPS_SCALE);
+            let (state_grain, estate_grain) = collect_tax_with_estate_leakage(prod_g, eff_ctrl);
             node.grain_stock_g = node.grain_stock_g.saturating_add(state_grain);
             node.local_estate_wealth_g = node.local_estate_wealth_g.saturating_add(estate_grain);
             produced_total += i128::from(prod_g);
+            *polity_tax_income.entry(owner).or_insert(0) += (state_grain / 180_000).max(1);
 
             let demand_g = pop * 6_500;
             let eaten_g = demand_g.min(node.grain_stock_g);
             node.grain_stock_g -= eaten_g;
             consumed_total += i128::from(eaten_g);
 
-            let spoil_yr_bps = pottery_spoilage_rate_bps(node.has_pottery, false);
+            let spoil_yr_bps =
+                (pottery_spoilage_rate_bps(node.has_pottery, false) - spoil_red).max(100);
             let inside = node.grain_stock_g.min(node.granary_cap_g);
             let outside = (node.grain_stock_g - node.granary_cap_g).max(0);
             let spoiled_g = mul_bps(inside, spoil_yr_bps / 4) + mul_bps(outside, 625);
@@ -360,13 +1247,330 @@ impl StrategyWorldV2 {
             let _ = mapi_market_spread_bps(node.market_access_bps, 400);
         }
 
+        // 4. Advance Trade Routes & Tariffs.
+        for route in &self.trade_routes {
+            if !route.active {
+                continue;
+            }
+            let (delivered, _loss) = route.delivered_and_loss();
+            if let Some(p_to) = self.polities.get_mut(&route.to_polity)
+                && let Some(g) = p_to.market.goods.get_mut(&route.good)
+            {
+                g.stock = g.stock.saturating_add(delivered / 5);
+                let tariff_rev = mul_bps(
+                    delivered * base_price_of(route.good) / 5,
+                    g.tariff_bps.max(0),
+                );
+                p_to.treasury = p_to.treasury.saturating_add(tariff_rev.max(0));
+                p_to.market.tariff_revenue_last_q = tariff_rev.max(0);
+            }
+        }
+
+        // 5. Advance Polity Treasury, Focus Trees, Law Enactments, Era Score & Random Events.
+        let pids: Vec<u64> = self.polities.keys().copied().collect();
+        let mut pending_secessions: Vec<(u64, u64)> = Vec::new();
+        for pid in pids {
+            let roll =
+                mix64(self.seed ^ self.quarter_index.wrapping_mul(17) ^ pid.wrapping_mul(97));
+            let tax = polity_tax_income.get(&pid).copied().unwrap_or(0);
+            let (done_focus, rev_risk, enacted_law, cap_id, age_changed) = {
+                let p = self.polities.get_mut(&pid).expect("checked");
+                p.treasury = p.treasury.saturating_add(tax);
+                p.civ.civic_points = p.civ.civic_points.saturating_add(1);
+                let (enacted, rev) = p.politics.tick_quarter(p.legitimacy_bps, p.unity_bps, roll);
+                let done = p.focus.tick_quarter();
+                if let Some(def) = done {
+                    p.treasury = p.treasury.saturating_add(def.reward.treasury);
+                    p.legitimacy_bps =
+                        clamp_bps(p.legitimacy_bps + def.reward.legitimacy_bps, 0, BPS_SCALE);
+                    p.unity_bps = clamp_bps(p.unity_bps + def.reward.unity_bps, 0, BPS_SCALE);
+                    p.civ.era_score += def.reward.era_score;
+                    if let Some(g) = p.market.goods.get_mut(&StrategicGood::Timber) {
+                        g.stock = g.stock.saturating_add(def.reward.timber);
+                    }
+                    if let Some(g) = p.market.goods.get_mut(&StrategicGood::Iron) {
+                        g.stock = g.stock.saturating_add(def.reward.iron);
+                    }
+                    if let Some(g) = p.market.goods.get_mut(&StrategicGood::Coal) {
+                        g.stock = g.stock.saturating_add(def.reward.coal);
+                    }
+                }
+                // Spawn periodic historical event if none active.
+                if p.active_event_id.is_none() && roll.is_multiple_of(14) {
+                    let candidates: Vec<&str> = EVENT_LIBRARY
+                        .iter()
+                        .filter(|e| e.min_epoch <= self.epoch.index())
+                        .map(|e| e.id)
+                        .collect();
+                    if !candidates.is_empty() {
+                        let pick = candidates[(roll as usize / 13) % candidates.len()];
+                        p.active_event_id = Some(pick.to_string());
+                    }
+                }
+                let age_ch = p.civ.evaluate_epoch_transition(self.epoch);
+                (done, rev, enacted, p.capital_node, age_ch)
+            };
+            if let Some(def) = done_focus {
+                if def.reward.canal_capital
+                    && let Some(n) = self.nodes.get_mut(&cap_id)
+                {
+                    n.has_canal = true;
+                    n.has_drainage = true;
+                }
+                if def.reward.upgrade_roads
+                    && let Some(n) = self.nodes.get_mut(&cap_id)
+                {
+                    n.road_tier = RoadTier::StonePaved;
+                }
+                if def.reward.fort_frontier
+                    && let Some(n) = self.nodes.get_mut(&cap_id)
+                {
+                    n.fort_level = (n.fort_level + 1).min(3);
+                }
+                if pid == self.player_polity_id {
+                    let pn = self.polity_name(pid);
+                    self.log_chronicle(format!("{pn}完成国策「{}」！", def.title_zh));
+                }
+            }
+            if let Some((slot, tier)) = enacted_law
+                && pid == self.player_polity_id
+            {
+                let pn = self.polity_name(pid);
+                self.log_chronicle(format!(
+                    "{pn}颁布新法典：{} 第{}阶生效！",
+                    law_slot_name_zh(slot),
+                    tier + 1
+                ));
+            }
+            if let Some(new_age) = age_changed
+                && pid == self.player_polity_id
+            {
+                self.log_chronicle(format!(
+                    "纪元跃迁：{}进入「{}」！",
+                    self.polity_name(pid),
+                    age_name_zh(new_age)
+                ));
+            }
+            if rev_risk
+                && self.polities.len() < 12
+                && let Some(rebel_sid) = self
+                    .nodes
+                    .values()
+                    .find(|n| n.owner_polity == pid && n.settlement_id != cap_id)
+                    .map(|n| n.settlement_id)
+            {
+                pending_secessions.push((pid, rebel_sid));
+            }
+        }
+
+        // 6. Escalate Vic3 Diplomatic Plays -> War breaks out at escalation >= 100.
+        let mut new_wars = Vec::new();
+        for play in &mut self.diplomatic_plays {
+            if play.resolved {
+                continue;
+            }
+            play.escalation = play.escalation.saturating_add(20);
+            if play.escalation >= 100 {
+                play.resolved = true;
+                play.resolution_note = "谈判破裂，全面开战".to_string();
+                new_wars.push((
+                    play.initiator_side.clone(),
+                    play.target_side.clone(),
+                    play.demand,
+                ));
+            }
+        }
+        for (att, def, demand) in new_wars {
+            self.spawn_war(att, def, demand);
+        }
+
+        // 7. Resolve Active Wars: real frontline battle casualties + siege + warscore!
+        let mut finished_wars = Vec::new();
+        for idx in 0..self.wars.len() {
+            let war = self.wars[idx].clone();
+            let att_id = *war.attackers.iter().next().unwrap_or(&1);
+            let def_id = *war.defenders.iter().next().unwrap_or(&2);
+            let att_node_id = self
+                .nodes
+                .values()
+                .find(|n| n.owner_polity == att_id && n.army.total_troops() > 0)
+                .or_else(|| self.nodes.values().find(|n| n.owner_polity == att_id))
+                .map(|n| n.settlement_id);
+            let def_node_id = war
+                .contested_node
+                .filter(|id| self.nodes.get(id).is_some_and(|n| n.owner_polity == def_id))
+                .or_else(|| {
+                    self.nodes
+                        .values()
+                        .find(|n| n.owner_polity == def_id)
+                        .map(|n| n.settlement_id)
+                });
+            if let (Some(anid), Some(dnid)) = (att_node_id, def_node_id) {
+                let att_troops = self.nodes[&anid].army.total_troops();
+                let def_troops = self.nodes[&dnid].army.total_troops();
+                let att_org = self.nodes[&anid].army.org_bps;
+                let def_org = self.nodes[&dnid].army.org_bps;
+                let fort_lvl = self.nodes[&dnid].fort_level;
+                let (aloss, dloss, aorg_d, dorg_d) = resolve_battle_exchange(BattleCtx {
+                    att_troops,
+                    def_troops,
+                    att_org_bps: att_org,
+                    def_org_bps: def_org,
+                    fort_level: fort_lvl,
+                    river_crossing: false,
+                    att_posture: war.attacker_posture,
+                    def_posture: war.defender_posture,
+                });
+                let real_a = self
+                    .nodes
+                    .get_mut(&anid)
+                    .expect("checked")
+                    .army
+                    .take_casualties(aloss);
+                let real_d = self
+                    .nodes
+                    .get_mut(&dnid)
+                    .expect("checked")
+                    .army
+                    .take_casualties(dloss);
+                self.nodes.get_mut(&anid).expect("checked").army.org_bps =
+                    (att_org - aorg_d).max(0);
+                self.nodes.get_mut(&dnid).expect("checked").army.org_bps =
+                    (def_org - dorg_d).max(0);
+                self.total_war_casualties += real_a + real_d;
+
+                let w = &mut self.wars[idx];
+                w.quarters_elapsed += 1;
+                w.contested_node = Some(dnid);
+                w.total_casualties += real_a + real_d;
+                w.attacker_exhaustion_bps =
+                    clamp_bps(w.attacker_exhaustion_bps + 350 + real_a * 40, 0, BPS_SCALE);
+                w.defender_exhaustion_bps =
+                    clamp_bps(w.defender_exhaustion_bps + 350 + real_d * 40, 0, BPS_SCALE);
+                let ws_shift = (real_d - real_a) * 180
+                    + if w.attacker_posture == WarPosture::Besiege {
+                        650
+                    } else {
+                        250
+                    };
+                w.warscore_bps = clamp_bps(w.warscore_bps + ws_shift, -BPS_SCALE, BPS_SCALE);
+                if w.warscore_bps >= 500 || real_d >= real_a {
+                    w.siege_progress_bps = clamp_bps(w.siege_progress_bps + 2200, 0, BPS_SCALE);
+                }
+                if w.siege_progress_bps >= BPS_SCALE || w.warscore_bps >= 7500 {
+                    finished_wars.push((idx, att_id, def_id, dnid));
+                } else if w.warscore_bps <= -7500 {
+                    finished_wars.push((idx, def_id, att_id, anid));
+                }
+            } else {
+                finished_wars.push((idx, att_id, def_id, 0));
+            }
+        }
+        // Apply conquered wars from back to front so indices stay valid.
+        finished_wars.sort_by_key(|a| std::cmp::Reverse(a.0));
+        for (idx, winner, loser, seized_node) in finished_wars {
+            if idx < self.wars.len() {
+                self.wars.remove(idx);
+                if seized_node > 0 {
+                    self.transfer_node(seized_node, winner);
+                }
+                let wn = self.polity_name(winner);
+                let ln = self.polity_name(loser);
+                self.log_chronicle(format!("{wn}大败{ln}，夺取要邑并终结战事！"));
+            }
+        }
+
+        // 8. Civ 6 Loyalty Pressure tick per node -> Flip / Secede if loyalty reaches 0!
+        if self.quarter_index.is_multiple_of(2) {
+            let pressure_snapshot: Vec<(u64, u64, i32, i32, i64, i64)> = self
+                .nodes
+                .values()
+                .map(|n| {
+                    let meta = &self.map.nodes[&SettlementId(n.settlement_id)];
+                    let age_mult = self
+                        .polities
+                        .get(&n.owner_polity)
+                        .map(|p| age_loyalty_mult_bps(p.civ.age))
+                        .unwrap_or(BPS_SCALE);
+                    let is_cap = self
+                        .polities
+                        .get(&n.owner_polity)
+                        .is_some_and(|p| p.capital_node == n.settlement_id);
+                    let weight = mul_bps(n.total_pop() * if is_cap { 2 } else { 1 }, age_mult);
+                    (
+                        n.settlement_id,
+                        n.owner_polity,
+                        meta.x,
+                        meta.y,
+                        weight,
+                        n.army.total_troops(),
+                    )
+                })
+                .collect();
+
+            for (sid, owner, sx, sy, _w, garrison) in &pressure_snapshot {
+                let mut dom_p = 0i64;
+                let mut foreign_by_owner: BTreeMap<u64, i64> = BTreeMap::new();
+                for (_osid, oowner, ox, oy, oweight, _) in &pressure_snapshot {
+                    let dist = ((sx - ox).abs() + (sy - oy).abs()) / 28;
+                    if dist >= 10 {
+                        continue;
+                    }
+                    let exerted = (oweight * (10 - i64::from(dist))) / 10;
+                    if oowner == owner {
+                        dom_p += exerted;
+                    } else {
+                        *foreign_by_owner.entry(*oowner).or_insert(0) += exerted;
+                    }
+                }
+                let best_foreign = foreign_by_owner.values().copied().max().unwrap_or(0);
+                let (unity, radicals) = self
+                    .polities
+                    .get(owner)
+                    .map(|p| (p.unity_bps, p.politics.radicals_bps))
+                    .unwrap_or((6000, 1000));
+                let delta =
+                    compute_loyalty_delta_bps(dom_p, best_foreign, *garrison, unity, radicals);
+                let node = self.nodes.get_mut(sid).expect("checked");
+                node.loyalty_bps = clamp_bps(node.loyalty_bps + delta, 0, BPS_SCALE);
+                if node.loyalty_bps == 0 && self.polities.len() < 12 {
+                    pending_secessions.push((*owner, *sid));
+                }
+            }
+        }
+
+        pending_secessions.sort();
+        pending_secessions.dedup_by_key(|pair| pair.1);
+        for (origin, sid) in pending_secessions {
+            if self.polities.len() < 12
+                && self
+                    .nodes
+                    .get(&sid)
+                    .is_some_and(|n| n.owner_polity == origin)
+            {
+                let owned_count = self
+                    .nodes
+                    .values()
+                    .filter(|n| n.owner_polity == origin)
+                    .count();
+                if owned_count >= 3 {
+                    self.spawn_secession(origin, sid);
+                }
+            }
+        }
+
+        // 9. Advance clock, refresh markets & sync mirrors.
         self.quarter_index += 1;
         let (year, _) = calendar_year_season(self.quarter_index);
         self.epoch = EpochId::from_year(year);
+        self.refresh_all_markets();
+        self.sync_player_mirrors();
 
+        // 10. Strict zero-error conservation proof!
         let pop_after = self.total_population();
+        let cas_after = self.total_war_casualties;
         let wealth_after = self.total_grain_and_estate_g();
-        let pop_err = pop_after - pop_before;
+        let pop_err = (pop_after + (cas_after - cas_before)) - pop_before;
         let grain_err = (wealth_after
             - (wealth_before + produced_total - consumed_total - spoiled_total))
             as i64;
@@ -382,20 +1586,24 @@ impl StrategyWorldV2 {
     #[must_use]
     pub fn state_digest(&self) -> String {
         let mut buf = format!(
-            "HTM-V2-CAUSAL|{}|{}|{}|{}|{}",
+            "HTM-V2.5-CAUSAL|{}|{}|{}|{}|{}|{}|{}",
             self.seed,
             self.quarter_index,
             self.total_population(),
+            self.total_war_casualties,
             self.total_grain_and_estate_g(),
-            self.total_transit_loss_g
+            self.total_transit_loss_g,
+            self.polities.len()
         );
         for n in self.nodes.values() {
             buf.push_str(&format!(
-                "|{}:{}:{}:{}:{}",
+                "|{}:{}:{}:{}:{}:{}:{}",
                 n.settlement_id,
+                n.owner_polity,
                 n.grain_stock_g,
                 n.local_estate_wealth_g,
                 n.control_bps,
+                n.loyalty_bps,
                 n.has_canal
             ));
         }
@@ -410,6 +1618,14 @@ impl StrategyWorldV2 {
             copy.step_quarter()?;
         }
         Ok(copy.state_digest())
+    }
+
+    #[must_use]
+    pub fn focus_branch_for(&self, polity_id: u64) -> FocusBranch {
+        self.polities
+            .get(&polity_id)
+            .map(|p| p.personality.preferred_focus_branch())
+            .unwrap_or(FocusBranch::Hydraulic)
     }
 }
 
@@ -448,7 +1664,36 @@ mod tests {
         );
         assert!(a_node.local_estate_wealth_g > s_node.local_estate_wealth_g);
         assert_ne!(steady.state_digest(), aggressive.state_digest());
-        assert_eq!(steady.total_population(), aggressive.total_population());
+        assert_eq!(
+            steady.total_population() + steady.total_war_casualties,
+            aggressive.total_population() + aggressive.total_war_casualties
+        );
+    }
+
+    #[test]
+    fn multi_polity_ai_plays_focus_laws_diplomacy_and_wars_with_zero_error() {
+        let mut world = StrategyWorldV2::create(20261226).expect("world");
+        // Drive player stability low to verify secession/revolution trigger can fire cleanly too.
+        if let Some(p) = world.polities.get_mut(&1) {
+            p.unity_bps = 2500;
+            p.politics.radicals_bps = 8200;
+        }
+        for _ in 0..64 {
+            assert_eq!(world.step_quarter().unwrap(), (0, 0));
+        }
+        assert!(
+            world.ai_commands_executed > 20,
+            "AI must actively govern empires"
+        );
+        assert!(
+            world.total_wars_fought >= 1,
+            "AI diplomatic plays must escalate to war"
+        );
+        assert!(
+            world.total_secessions >= 1,
+            "extreme radicals/low unity must trigger secession"
+        );
+        assert!(world.polities.len() >= 7, "rebel state must exist on map");
     }
 
     #[test]

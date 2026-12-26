@@ -2,15 +2,21 @@
 //!
 //! Strictly read-only over frozen `civ-core` (`MODEL V2.5.1` / `RNG V1` / `QA1` / `SAVE V2`).
 
+pub mod ai_empires;
 pub mod ai_planner;
 pub mod automation;
 mod briefing;
 pub mod causal_world;
 pub mod council;
 pub mod decision;
+pub mod diplomacy_war_secession;
 pub mod epoch_campaign;
+pub mod events_epochs_civ;
+pub mod focus_tree_hoi4;
 mod grants;
 pub mod ledger;
+pub mod market_vic3;
+pub mod politics_vic3;
 pub mod polity;
 pub mod replay;
 pub mod rng;

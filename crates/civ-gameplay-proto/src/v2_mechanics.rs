@@ -718,6 +718,32 @@ impl ArmyCohort {
         returned
     }
 
+    /// Deduct battle casualties directly from mobilized age buckets.
+    /// Returns exact number of casualties removed (tracked in `total_war_casualties`).
+    pub fn take_casualties(&mut self, requested: i64) -> i64 {
+        let mut remaining = requested.max(0);
+        let mut removed = 0i64;
+        let keys: Vec<usize> = self.mobilized_by_slot.keys().copied().collect();
+        for slot in keys {
+            if remaining <= 0 {
+                break;
+            }
+            if let Some(count) = self.mobilized_by_slot.get_mut(&slot) {
+                let loss = remaining.min(*count);
+                *count -= loss;
+                remaining -= loss;
+                removed += loss;
+                if *count == 0 {
+                    self.mobilized_by_slot.remove(&slot);
+                }
+            }
+        }
+        if self.total_troops() == 0 {
+            self.org_bps = 0;
+        }
+        removed
+    }
+
     /// M-152: Supply-cut attrition (`-3500 bps` org per quarter).
     pub fn tick_supply(&mut self) {
         if !self.supplied {
