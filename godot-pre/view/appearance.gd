@@ -21,21 +21,31 @@ func color(token: int) -> Color:
 	var contrast := ["100f0e","211d19","392f24","fff7e7","e7ddc9","b99767","ffdb93","ffab9b"]
 	return Color((contrast if high_contrast else normal)[token])
 
+static var _shared_fallbacks := {}
+
 func font(key: String) -> Font:
 	if fonts.has(key):
 		return fonts[key]
 	var kind := "Serif" if key == "title" else "Sans"
 	var path := ROOT + "fonts/HTMValley%s.otf" % kind
-	var builtin := SystemFont.new()
-	builtin.font_names = ["Noto %s CJK SC" % kind, "Microsoft YaHei", "Noto Sans"]
+	var builtin: SystemFont
+	if _shared_fallbacks.has(kind):
+		builtin = _shared_fallbacks[kind]
+	else:
+		builtin = SystemFont.new()
+		builtin.font_names = ["Noto %s CJK SC" % kind, "Microsoft YaHei", "SimSun", "Segoe UI", "Noto Sans", "Arial"]
+		_shared_fallbacks[kind] = builtin
 	var file_font: Font = load(path) if ResourceLoader.exists(path) else builtin
 	if key == "numeric":
+		if file_font != builtin and file_font.fallbacks.is_empty():
+			file_font.fallbacks = [builtin]
 		var numbers := FontVariation.new()
 		numbers.base_font = file_font
 		numbers.opentype_features = {"tnum":1}
 		fonts[key] = numbers
 	else:
-		file_font.fallbacks = [builtin] if file_font != builtin else []
+		if file_font != builtin and file_font.fallbacks.is_empty():
+			file_font.fallbacks = [builtin]
 		fonts[key] = file_font
 	return fonts[key]
 
