@@ -13,7 +13,7 @@ pub const DEMOGRAPHY: u64 = 2;
 
 fn digest(person: &[u8], words: &[u64]) -> [u8; 16] {
     let mut bytes = [0u8; 32];
-    for (word, packed) in words.iter().zip(bytes.chunks_exact_mut(8)) {
+    for (word, packed) in words.iter().zip(bytes.as_chunks_mut::<8>().0.iter_mut()) {
         packed.copy_from_slice(&word.to_le_bytes());
     }
     Params::new()
@@ -361,7 +361,7 @@ fn log_gamma(x: f64) -> f64 {
         -5.952380952380952e-4,
         8.417508417508418e-4,
         -1.917526917526918e-3,
-        6.410256410256410e-3,
+        6.410_256_410_256_41e-3,
         -2.955065359477124e-2,
         1.796443723688307e-1,
         -1.39243221690590,

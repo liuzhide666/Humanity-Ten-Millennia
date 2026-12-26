@@ -13,6 +13,7 @@ func press(lab: Control, label: String) -> bool:
 	for item in lab.find_children("*","Button",true,false):
 		if item.text == label and item.is_visible_in_tree() and not item.disabled:
 			item.pressed.emit()
+			await process_frame
 			return true
 	check(false,"button unavailable "+label)
 	return false
@@ -39,17 +40,17 @@ func run():
 			quit(1)
 			return
 		lab.destination.select(i)
-		press(lab,"提出连接")
+		await press(lab,"提出连接")
 		check(lab.state.receipts[-1].status=="Rejected" and lab.history.text.contains("不能连接自身"),"specific refusal")
 		if i==0:
 			lab.reserve.value=41
-			press(lab,"设储备率")
+			await press(lab,"设储备率")
 		else:
 			lab.destination.select(0)
-			press(lab,"提出连接")
-			press(lab,"自治 +5%")
+			await press(lab,"提出连接")
+			await press(lab,"自治 +5%")
 		for n in 2:
-			press(lab,"推进 12 季")
+			await press(lab,"推进 12 季")
 		await process_frame
 		check(lab.state.outcome.status=="Completed","shadow agenda completed")
 		check(lab.state.history[-1].ledger.reconciled,"ledger reconciled")
@@ -68,12 +69,12 @@ func run():
 		lab.render_log()
 		check(lab.history.text.contains("冷却"),"situations visible")
 		lab.automation.select(2)
-		press(lab,"切换授权")
-		press(lab,"人工接管")
+		await press(lab,"切换授权")
+		await press(lab,"人工接管")
 		check(lab.state.polities[i].automation=="Manual","takeover")
 		check(game.model.version==before,"main science held")
 		for step in 16:
-			press(lab,"推进 12 季")
+			await press(lab,"推进 12 季")
 			if lab.state.quarter==200: break
 		check(lab.state.quarter==200 and lab.state.history.size()==200,"full 200 quarters")
 		var digest=lab.state.hash

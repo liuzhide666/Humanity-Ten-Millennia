@@ -50,7 +50,7 @@ fn coalesced_views_keep_log_order_actual_accounts_and_scientific_hashes() {
             if view.version == to {
                 break;
             }
-            assert!(Instant::now() < timeout && view.version < to as u64);
+            assert!(Instant::now() < timeout && view.version < to);
             std::thread::sleep(Duration::from_millis(1));
         }
         let Reply::Journal(page) = send(
@@ -63,7 +63,7 @@ fn coalesced_views_keep_log_order_actual_accounts_and_scientific_hashes() {
         ) else {
             panic!("journal reply missing");
         };
-        assert_eq!(page.next_quarter, to as u64);
+        assert_eq!(page.next_quarter, to);
         for (q, event) in (from..page.next_quarter).zip(page.quarters) {
             assert_eq!(event.quarter, q);
             let observed = event.observations.unwrap();

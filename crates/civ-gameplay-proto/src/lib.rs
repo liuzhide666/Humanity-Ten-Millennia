@@ -14,6 +14,7 @@ pub mod replay;
 pub mod rng;
 pub mod situation;
 pub mod topology;
+pub mod world_gen_v2;
 
 use crate::ai_planner::{FrozenSettlementSnapshot, FrozenWorldView};
 use crate::topology::SettlementId;

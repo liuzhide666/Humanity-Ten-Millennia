@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/civ-protocol", "crates/civ-math", "crates/civ-core", "crates/civ-headless", "crates/civ-gdext", "crates/civ-lab", "crates/civ-storage"]
+members = ["crates/civ-protocol", "crates/civ-math", "crates/civ-core", "crates/civ-gameplay-proto", "crates/civ-headless", "crates/civ-gdext", "crates/civ-lab", "crates/civ-storage"]
 exclude = ["rust", "rust-bridge"]
 resolver = "3"
 

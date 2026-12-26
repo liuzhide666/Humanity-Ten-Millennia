@@ -2,6 +2,8 @@ extends Node
 ## Mixer preferences are local to the player, independent of simulation saves.
 const AUDIO_ROOT := "res://assets/packs/valley_012/audio/"
 const RIVER_ROOT := "res://assets/packs/river_a04/audio/"
+const CUSTOM_ROOT := "res://assets/packs/custom_audio/"
+const CUSTOM_MANIFEST := "res://assets/packs/custom_audio/manifest.json"
 const RIVER_THEMES := {"original":"music_morning_mist", "sparse":"music_river_reeds", "dense":"music_river_paddles"}
 const RIVER_CUES := ["sfx_queue", "sfx_applied", "sfx_refused", "sfx_pottery"]
 const KENNEY_ROOT := "res://assets/packs/river_15/"
@@ -9,7 +11,14 @@ const BUSES := ["Master", "Music", "Ambience", "UI", "Alerts"]
 const SEASONS := ["music_morning_mist", "music_morning_mist", "music_harvest_work", "music_winter_field"]
 const ALERT_COOLDOWN_SEC := 4.0
 const MUSIC_FADE_SEC := 2.0
+const CRISIS_ATTENUATION_DB := -10.0
+const CRISIS_ATTENUATION_SEC := 24.0
+const STEM_KEYS := ["ambient", "economy", "tension", "war"]
 
+var custom_manifest: Dictionary = {}
+var current_epoch_slot := "e01_neolithic"
+var stem_players: Dictionary = {}
+var crisis_tween: Tween
 var settings_path := "user://valley_mixer.cfg"
 var settings := ConfigFile.new()
 var last_alert_time: Dictionary = {}
@@ -315,3 +324,126 @@ func play_pottery_completed(event_id: String) -> bool:
 ## Call only after durable storage commit succeeds.
 func play_post_commit_save_chime() -> void:
 	play_ui_sfx("sfx_decree_seal")
+
+func _is_safe_audio_filename(filename: String) -> bool:
+	if filename.is_empty() or filename.contains("..") or filename.contains("/") or filename.contains("\\") or filename.contains(":"):
+		return false
+	var lower := filename.to_lower()
+	return lower.ends_with(".ogg") or lower.ends_with(".wav") or lower.ends_with(".mp3")
+
+func _load_custom_manifest() -> void:
+	custom_manifest = {}
+	if not FileAccess.file_exists(CUSTOM_MANIFEST):
+		return
+	var text := FileAccess.get_file_as_string(CUSTOM_MANIFEST)
+	var parsed = JSON.parse_string(text)
+	if parsed is Dictionary and parsed.get("schema", "") == "htm-custom-audio-manifest-v1":
+		custom_manifest = parsed
+
+func _custom_stream(filename: String) -> AudioStream:
+	if not _is_safe_audio_filename(filename):
+		return null
+	var path := CUSTOM_ROOT + filename
+	if ResourceLoader.exists(path):
+		return load(path) as AudioStream
+	if not FileAccess.file_exists(path):
+		return null
+	if source_streams.has(path):
+		return source_streams[path]
+	var lower := filename.to_lower()
+	var stream: AudioStream = null
+	if lower.ends_with(".ogg"):
+		stream = AudioStreamOggVorbis.load_from_file(path)
+	elif lower.ends_with(".mp3"):
+		var f := FileAccess.open(path, FileAccess.READ)
+		if f:
+			var mp3 := AudioStreamMP3.new()
+			mp3.data = f.get_buffer(f.get_length())
+			stream = mp3
+	elif lower.ends_with(".wav"):
+		var f := FileAccess.open(path, FileAccess.READ)
+		if f:
+			var wav := AudioStreamWAV.new()
+			wav.data = f.get_buffer(f.get_length())
+			stream = wav
+	if stream:
+		source_streams[path] = stream
+	return stream
+
+func set_epoch_music(epoch_slot: String, stem_weights: Dictionary = {}) -> bool:
+	if shutting_down:
+		return false
+	current_epoch_slot = epoch_slot
+	var epochs = custom_manifest.get("epochs", {})
+	if epochs is Dictionary and epochs.has(epoch_slot):
+		var entry = epochs[epoch_slot]
+		if entry is Dictionary:
+			var stems = entry.get("stems", {})
+			if stems is Dictionary and _try_play_stems(epoch_slot, stems, stem_weights):
+				return true
+			var single := str(entry.get("file", ""))
+			var custom := _custom_stream(single)
+			if custom:
+				return _play_custom_music_loop(epoch_slot, custom)
+	# Seamless fallback to built-in valley_012 / river_a04.
+	set_season_music(season)
+	return false
+
+func _try_play_stems(epoch_slot: String, stems: Dictionary, weights: Dictionary) -> bool:
+	var loaded := 0
+	for k in STEM_KEYS:
+		var fname := str(stems.get(k, ""))
+		var stream := _custom_stream(fname)
+		if stream:
+			loaded += 1
+			var player: AudioStreamPlayer = stem_players.get(k)
+			if player == null:
+				player = _player("Music")
+				stem_players[k] = player
+			var key := "%s:%s" % [epoch_slot, k]
+			if player.get_meta("track", "") != key:
+				player.stop()
+				player.stream = stream
+				player.set_meta("track", key)
+				player.play()
+			player.volume_linear = clampf(float(weights.get(k, 1.0 if k == "ambient" else 0.0)), 0.0, 1.0)
+	return loaded > 0
+
+func _play_custom_music_loop(track_id: String, stream: AudioStream) -> bool:
+	var incoming := _player("Music")
+	incoming.stream = stream
+	incoming.set_meta("track", track_id)
+	incoming.volume_linear = 0.0
+	incoming.play()
+	var fade := _replace_tween("Music")
+	fade.tween_property(incoming, "volume_linear", 1.0, MUSIC_FADE_SEC)
+	tracks["Music"] = track_id
+	current_track = track_id
+	return true
+
+func play_custom_cue(cue_id: String, fallback_sfx: String = "") -> bool:
+	var cues = custom_manifest.get("cues", {})
+	if cues is Dictionary and cues.has(cue_id):
+		var stream := _custom_stream(str(cues[cue_id]))
+		if stream:
+			sfx_player.stream = stream
+			sfx_player.play()
+			return true
+	if not fallback_sfx.is_empty():
+		return _play(sfx_player, fallback_sfx)
+	return false
+
+## Trigger sustained crisis attenuation (-10 dB over 24s) to prevent listener fatigue.
+func begin_crisis_attenuation() -> void:
+	if shutting_down:
+		return
+	if crisis_tween and crisis_tween.is_valid():
+		crisis_tween.kill()
+	crisis_tween = create_tween().set_ignore_time_scale(true)
+	crisis_tween.tween_method(_set_duck, 0.0, CRISIS_ATTENUATION_DB, CRISIS_ATTENUATION_SEC)
+
+func end_crisis_attenuation() -> void:
+	if crisis_tween and crisis_tween.is_valid():
+		crisis_tween.kill()
+	_set_duck(0.0)
+

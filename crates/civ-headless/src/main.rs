@@ -280,7 +280,7 @@ fn bench(args: &[String], start: Instant, registry: &Registry) -> Result<()> {
     }
     let case = &args[0];
     let mut options = BTreeMap::new();
-    for pair in args[1..].chunks_exact(2) {
+    for pair in args[1..].as_chunks::<2>().0 {
         if options.insert(pair[0].as_str(), pair[1].as_str()).is_some() {
             return Err("duplicate bench option".into());
         }
