@@ -46,6 +46,7 @@ PROBES = {
     "council_sections": ("PASS building desk dispatches the real blueprint and receipt",),
     "reserve_experiment": ("RESERVE_EXPERIMENT ", "PASS both native legs leave the primary world"),
     "v015_vault_guard": ("PASS editor without a portable marker cannot access native saves",),
+    "v2_desk_probe": ("PASS V2 desk opened 64-node world", "PASS zero pop and grain conservation error", "PASS V2 desk closed cleanly"),
 }
 BAD = re.compile(r"^(FAIL |SCRIPT ERROR:|ERROR:)|ObjectDB instances were leaked", re.M)
 
@@ -135,6 +136,8 @@ def main() -> None:
     p.add_argument("--template-archive", type=Path)
     p.add_argument("--export-run", action="store_true",
                    help="export and boot the native executable too; uses official 4.7.2 templates")
+    p.add_argument("--package-out", type=Path,
+                   help="optional directory to copy the verified native export into")
     a = p.parse_args()
     win = os.name == "nt"
     with tempfile.TemporaryDirectory(prefix="htm-godot-ci-") as area:
@@ -220,6 +223,12 @@ def main() -> None:
         row["exe"]=exe.name
         row["files"]={file.name:sha(file) for file in sorted(out.iterdir()) if file.is_file()}
         (evidence/"package-proof.json").write_text(json.dumps(row, indent=2)+"\n",encoding="utf8")
+        if a.package_out is not None:
+            dest = a.package_out.resolve()
+            dest.mkdir(parents=True, exist_ok=True)
+            for item in out.iterdir():
+                if item.is_file():
+                    shutil.copy2(item, dest / item.name)
         print("Real native headless game ran 2,000 science quarters on", row["platform"])
 
 if __name__=="__main__":

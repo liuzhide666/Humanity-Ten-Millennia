@@ -1,4 +1,4 @@
-name: V2.0 Official Playtest Release
+name: V2.0 Formal Release (Linux & Windows)
 
 on:
   workflow_dispatch:
@@ -6,12 +6,15 @@ on:
     tags:
       - "v2.0.*"
 
+permissions:
+  contents: write
+
 env:
-  CARGO_TERM_COLOR: always
+  CARGO_TERM_COLOR: never
 
 jobs:
   build-and-verify:
-    name: Build & Verify (${{ matrix.platform }})
+    name: Build, Verify & Export (${{ matrix.platform }})
     strategy:
       fail-fast: false
       matrix:
@@ -20,38 +23,139 @@ jobs:
             os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             ext: ""
+            dll: "libciv_gdext.so"
           - platform: Windows_x64
             os: windows-2025
             target: x86_64-pc-windows-msvc
             ext: ".exe"
+            dll: "civ_gdext.dll"
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository (SHA-256 git compatible)
+        run: |
+          set -euo pipefail
+          git -c core.autocrlf=false clone --config core.autocrlf=false "https://github.com/${{ github.repository }}.git" .
+          git fetch --tags origin
+          git checkout --detach "${{ github.sha }}"
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+
       - name: Install Rust 1.100.1
         uses: dtolnay/rust-toolchain@1.100.1
         with:
           targets: ${{ matrix.target }}
           components: rustfmt, clippy
-      - name: Dependency graph check
-        run: python -B tools/check_module_graph.py
-      - name: Format & zero-waiver Clippy
-        run: |
-          cargo fmt --all --check
-          cargo clippy --workspace --locked --release --all-targets --target ${{ matrix.target }} -- -D warnings
-      - name: Full release test suite
-        run: cargo test --workspace --locked --release --target ${{ matrix.target }}
-      - name: Build portable package artifact
-        shell: bash
-        run: |
-          mkdir -p dist/HTM_V2_Official_Playtest_${{ matrix.platform }}
-          cp target/${{ matrix.target }}/release/civ-headless${{ matrix.ext }} dist/HTM_V2_Official_Playtest_${{ matrix.platform }}/ || true
-          cp target/${{ matrix.target }}/release/civ-proto-sim${{ matrix.ext }} dist/HTM_V2_Official_Playtest_${{ matrix.platform }}/ || true
-          cp THIRD-PARTY.md dist/HTM_V2_Official_Playtest_${{ matrix.platform }}/
-          (cd dist && zip -r HTM_V2_Official_Playtest_${{ matrix.platform }}.zip HTM_V2_Official_Playtest_${{ matrix.platform }})
-          (cd dist && sha256sum HTM_V2_Official_Playtest_${{ matrix.platform }}.zip > HTM_V2_Official_Playtest_${{ matrix.platform }}.sha256)
-      - uses: actions/upload-artifact@v4
+
+      - name: Cache Cargo artifacts
+        uses: actions/cache@v4
         with:
-          name: HTM_V2_Official_Playtest_${{ matrix.platform }}
           path: |
-            dist/HTM_V2_Official_Playtest_${{ matrix.platform }}.zip
-            dist/HTM_V2_Official_Playtest_${{ matrix.platform }}.sha256
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: v2-rel-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+
+      - name: Module dependency boundary & format check
+        run: |
+          set -euo pipefail
+          python -B tools/check_module_graph.py
+          cargo fmt --all --check
+
+      - name: Zero-waiver Clippy gate
+        run: |
+          set -euo pipefail
+          cargo clippy --workspace --locked --release --all-targets --target ${{ matrix.target }} -- -D warnings
+
+      - name: Build native release binaries
+        run: |
+          set -euo pipefail
+          cargo build --workspace --locked --release --target ${{ matrix.target }}
+          mkdir -p staging/binaries
+          d="target/${{ matrix.target }}/release"
+          cp "$d/${{ matrix.dll }}" "$d/civ-vault${{ matrix.ext }}" "$d/civ-headless${{ matrix.ext }}" "$d/civ-proto-sim${{ matrix.ext }}" staging/binaries/
+          (cd staging/binaries && sha256sum *) | tee staging/binaries.sha256
+
+      - name: Run full release workspace tests (QA1, Millennia SLA, Causal, Epoch, SAVE V3, 100-seed audit)
+        run: |
+          set -euo pipefail
+          cargo test --workspace --locked --release --target ${{ matrix.target }} -- --nocapture
+          cargo run --locked --release --target ${{ matrix.target }} -p civ-gameplay-proto --bin civ-proto-sim
+
+      - name: Verify Godot 4.7.2 client, export native binary, and run 2,000-quarter smoke proof
+        run: |
+          set -euo pipefail
+          pkg="dist/HTM_V2.0_${{ matrix.platform }}"
+          python -B tools/river_ci_client.py godot-pre staging/binaries staging/evidence --export-run --package-out "$pkg"
+          cp staging/binaries/civ-headless${{ matrix.ext }} "$pkg/"
+          cp staging/binaries/civ-vault${{ matrix.ext }} "$pkg/"
+          cp staging/binaries/civ-proto-sim${{ matrix.ext }} "$pkg/"
+          cp THIRD-PARTY.md README_V2_PLAYTEST.md "$pkg/"
+          cp -r licenses "$pkg/"
+          mkdir -p "$pkg/custom_audio"
+          cp godot-pre/assets/packs/custom_audio/manifest.json godot-pre/assets/packs/custom_audio/README.md "$pkg/custom_audio/"
+          python - <<'PY'
+          import hashlib, pathlib, zipfile
+          pkg = pathlib.Path("dist/HTM_V2.0_${{ matrix.platform }}")
+          out = pathlib.Path("dist/HTM_V2.0_${{ matrix.platform }}.zip")
+          with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+              for f in sorted(pkg.rglob("*")):
+                  if f.is_file():
+                      zf.write(f, f.relative_to(pkg.parent))
+          h = hashlib.sha256(out.read_bytes()).hexdigest()
+          pathlib.Path("dist/HTM_V2.0_${{ matrix.platform }}.zip.sha256").write_text(f"{h}  {out.name}\n", encoding="utf-8")
+          print(f"PACKAGED {out.name} ({out.stat().st_size} bytes) sha256={h}")
+          PY
+
+      - name: Upload packaged release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HTM_V2.0_${{ matrix.platform }}
+          path: |
+            dist/HTM_V2.0_${{ matrix.platform }}.zip
+            dist/HTM_V2.0_${{ matrix.platform }}.zip.sha256
+          if-no-files-found: error
+
+      - name: Upload verification evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: v2-release-evidence-${{ matrix.platform }}
+          path: staging/evidence/
+          retention-days: 14
+
+  publish-release:
+    name: Publish GitHub Release (Windows & Linux)
+    if: startsWith(github.ref, 'refs/tags/v2.0.')
+    needs: [build-and-verify]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download Windows & Linux release ZIPs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: HTM_V2.0_*
+          path: release-assets
+          merge-multiple: true
+
+      - name: List & verify downloaded checksums
+        run: |
+          set -euo pipefail
+          cd release-assets
+          ls -lh
+          sha256sum -c HTM_V2.0_Linux_x64.zip.sha256
+          sha256sum -c HTM_V2.0_Windows_x64.zip.sha256
+
+      - name: Create GitHub Release with both V2.0 deliverables
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "${{ github.ref_name }}" \
+            release-assets/HTM_V2.0_Windows_x64.zip \
+            release-assets/HTM_V2.0_Windows_x64.zip.sha256 \
+            release-assets/HTM_V2.0_Linux_x64.zip \
+            release-assets/HTM_V2.0_Linux_x64.zip.sha256 \
+            --title "《文明纪元：人类万年史》 V2.0 正式版 (${{ github.ref_name }})" \
+            --notes "正式发布 V2.0 双端原生完整客户端（Windows x64 + Linux x64）。包含 Godot 4.7.2 原生客户端、civ-gdext 内存直连内核、64 聚落大陆万年十纪元沙盘、手动四档时间步长、真实因果闭环、SAVE V3 分段检查点、自定义音频接入槽位及离线校验工具。"

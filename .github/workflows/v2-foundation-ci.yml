@@ -22,8 +22,17 @@ jobs:
           - os: windows-2025
             target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository (SHA-256 git compatible)
+        run: |
+          set -euo pipefail
+          git -c core.autocrlf=false clone --config core.autocrlf=false "https://github.com/${{ github.repository }}.git" .
+          git fetch origin "${{ github.ref }}" || true
+          git checkout --detach "${{ github.sha }}"
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
       - name: Install Rust 1.100.1
         uses: dtolnay/rust-toolchain@1.100.1
         with:

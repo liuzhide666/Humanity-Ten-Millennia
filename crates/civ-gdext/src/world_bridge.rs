@@ -3,7 +3,10 @@ use civ_core::{
     runtime::World,
     worker::{Action, Ticket, Worker},
 };
-use civ_gameplay_proto::epoch_campaign::EpochState;
+use civ_gameplay_proto::{
+    causal_world::{CausalCommand, StrategyWorldV2},
+    epoch_campaign::EpochState,
+};
 use civ_protocol::{
     command::PlayerCommand,
     model::{Config, CoreState},
@@ -22,6 +25,7 @@ struct HtmWorld {
     v2_state: Option<CoreState>,
     v2_config: Option<Config>,
     v2_granularity: u8,
+    v2_causal: Option<StrategyWorldV2>,
 }
 
 impl Drop for HtmWorld {
@@ -366,6 +370,146 @@ impl HtmWorld {
             None => serialize(&serde_json::json!({"error": "epoch step failed"})),
         }
     }
+
+    /// Open a 64-node `StrategyWorldV2` causal sandbox in memory.
+    #[func]
+    fn v2_causal_open(&mut self, seed_wire: GString) -> GString {
+        let Ok(seed) = seed_wire.to_string().parse::<u64>() else {
+            return serialize(&serde_json::json!({"error": "invalid seed"}));
+        };
+        match StrategyWorldV2::create(seed) {
+            Ok(world) => {
+                let out = causal_snapshot_json(&world, (0, 0), None);
+                self.v2_causal = Some(world);
+                serialize(&out)
+            }
+            Err(err) => serialize(&serde_json::json!({"error": err})),
+        }
+    }
+
+    /// Advance the causal 64-node world by `quarters` (1, 4, 20, or 40).
+    #[func]
+    fn v2_causal_step(&mut self, quarters: i64) -> GString {
+        let Some(world) = self.v2_causal.as_mut() else {
+            return serialize(&serde_json::json!({"error": "V2 causal world not opened"}));
+        };
+        let steps = quarters.clamp(1, 40) as usize;
+        let mut last_err = (0i64, 0i64);
+        for _ in 0..steps {
+            match world.step_quarter() {
+                Ok(err) => last_err = err,
+                Err(msg) => return serialize(&serde_json::json!({"error": msg})),
+            }
+        }
+        serialize(&causal_snapshot_json(world, last_err, None))
+    }
+
+    /// Apply a real `CausalCommand` JSON payload to the 64-node world.
+    #[func]
+    fn v2_causal_command(&mut self, wire: GString) -> GString {
+        let Some(world) = self.v2_causal.as_mut() else {
+            return serialize(&serde_json::json!({"error": "V2 causal world not opened"}));
+        };
+        let cmd: CausalCommand = match serde_json::from_str(&wire.to_string()) {
+            Ok(parsed) => parsed,
+            Err(err) => return serialize(&serde_json::json!({"error": err.to_string()})),
+        };
+        if let Err(err) = world.apply_command(cmd) {
+            return serialize(&serde_json::json!({"error": err}));
+        }
+        serialize(&causal_snapshot_json(world, (0, 0), None))
+    }
+
+    /// Read-only deterministic fork preview digest for a candidate `CausalCommand`.
+    #[func]
+    fn v2_causal_preview(&self, wire: GString, quarters: i64) -> GString {
+        let Some(world) = self.v2_causal.as_ref() else {
+            return serialize(&serde_json::json!({"error": "V2 causal world not opened"}));
+        };
+        let cmd: CausalCommand = match serde_json::from_str(&wire.to_string()) {
+            Ok(parsed) => parsed,
+            Err(err) => return serialize(&serde_json::json!({"error": err.to_string()})),
+        };
+        let steps = quarters.clamp(1, 40) as usize;
+        match world.preview_fork(cmd, steps) {
+            Ok(digest) => serialize(&serde_json::json!({
+                "ok": true,
+                "preview_only": true,
+                "live_digest": world.state_digest(),
+                "fork_digest": digest,
+                "quarters": steps,
+            })),
+            Err(err) => serialize(&serde_json::json!({"error": err})),
+        }
+    }
+}
+
+fn causal_snapshot_json(
+    world: &StrategyWorldV2,
+    last_err: (i64, i64),
+    note: Option<&str>,
+) -> serde_json::Value {
+    let mut basins = vec![serde_json::json!({}); 6];
+    let mut basin_pop = [0i64; 6];
+    let mut basin_grain = [0i128; 6];
+    let mut basin_estate = [0i128; 6];
+    let mut basin_nodes = [0usize; 6];
+    let mut sample_nodes = Vec::with_capacity(64);
+    for (&sid, node) in &world.nodes {
+        let meta = &world.map.nodes[&civ_gameplay_proto::topology::SettlementId(sid)];
+        let b = (meta.basin as usize).min(5);
+        basin_pop[b] += node.total_pop();
+        basin_grain[b] += i128::from(node.grain_stock_g);
+        basin_estate[b] += i128::from(node.local_estate_wealth_g);
+        basin_nodes[b] += 1;
+        sample_nodes.push(serde_json::json!({
+            "id": sid,
+            "name": meta.name_zh,
+            "basin": b,
+            "pop": node.total_pop(),
+            "grain_g": node.grain_stock_g,
+            "estate_g": node.local_estate_wealth_g,
+            "control_bps": node.control_bps,
+            "soil_bps": node.soil_fertility_bps,
+            "salinity_bps": node.salinity_bps,
+            "canal": node.has_canal,
+            "road": format!("{:?}", node.road_tier),
+            "troops": node.army.total_troops(),
+        }));
+    }
+    let names = civ_gameplay_proto::world_gen_v2::BASINS;
+    for b in 0..6 {
+        basins[b] = serde_json::json!({
+            "index": b,
+            "name": names[b].name_zh,
+            "nodes": basin_nodes[b],
+            "pop": basin_pop[b],
+            "grain_t": (basin_grain[b] as f64) / 1_000_000.0,
+            "estate_t": (basin_estate[b] as f64) / 1_000_000.0,
+        });
+    }
+    serde_json::json!({
+        "ok": true,
+        "seed": world.seed.to_string(),
+        "quarter": world.quarter_index,
+        "calendar_zh": format_calendar_zh(world.quarter_index, StepGranularity::Quarter),
+        "epoch_index": world.epoch.index(),
+        "epoch_title": world.epoch.title_zh(),
+        "epoch_audio": world.epoch.audio_slot(),
+        "legitimacy_bps": world.legitimacy_bps,
+        "unity_bps": world.unity_bps,
+        "total_pop": world.total_population(),
+        "total_grain_and_estate_g": world.total_grain_and_estate_g().to_string(),
+        "total_transit_loss_g": world.total_transit_loss_g,
+        "pop_err": last_err.0,
+        "grain_err_g": last_err.1,
+        "commands": world.command_count,
+        "laws_count": world.laws.len(),
+        "digest": world.state_digest(),
+        "basins": basins,
+        "nodes": sample_nodes,
+        "note": note.unwrap_or(""),
+    })
 }
 
 impl HtmWorld {

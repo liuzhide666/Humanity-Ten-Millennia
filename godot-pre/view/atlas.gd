@@ -52,6 +52,7 @@ var pending_policy := false
 var motion := true
 var audio := preload("res://view/audio_director.gd").new()
 var lab := preload("res://view/proto_overlay_panel.gd").new()
+var v2_desk := preload("res://view/v2_millennia_desk.gd").new()
 var metric_tip := preload("res://view/locked_tooltip.gd").new()
 var process_ms: Array[float] = []
 var cursor_count := 0
@@ -64,12 +65,26 @@ func cue(key: String) -> void:
 
 var main_map_visible:=true
 func _map_visibility()->void:
-	if lab.visible:
-		main_map_visible=map_view.visible
+	if lab.visible or v2_desk.visible:
+		main_map_visible=map_view.visible if not (lab.visible and v2_desk.visible) else main_map_visible
 		map_view.hide()
 	else:
 		map_view.visible=main_map_visible
 		map_view.scene_dirty=true
+
+func _toggle_v2_desk() -> void:
+	if drawer.visible or save_wait:
+		return
+	if v2_desk.visible:
+		v2_desk.hide()
+		return
+	stop_clock()
+	metric_tip.unlock_and_hide()
+	if lab.visible:
+		lab.hide()
+	if v2_desk.snap.is_empty():
+		v2_desk.open_world("2026120601")
+	v2_desk.show()
 
 func _toggle_proto() -> void:
 	if drawer.visible or save_wait:
@@ -130,6 +145,9 @@ func _ready() -> void:
 	lab.dismissed.connect(_toggle_proto)
 	lab.guardrail.connect(func(): audio.play_alert_deduped("proto-pause"))
 	lab.decision_feedback.connect(func(applied: bool): cue("done" if applied else "error"))
+	add_child(v2_desk)
+	v2_desk.visibility_changed.connect(_map_visibility)
+	v2_desk.epoch_changed.connect(func(slot: String): audio.set_epoch_music(slot))
 	add_child(drawer)
 	drawer.setup(self)
 	model = Session.new()
@@ -170,7 +188,7 @@ func _build() -> void:
 	population=hot(resources,"people","全域人口 · 查看六聚落",accounts.bind(0))
 	grain=hot(resources,"grain","全域谷物 · 查看粮仓",accounts.bind(1))
 	hot(resources,"granary","全域公共储备 · 四季",accounts.bind(1))
-	var controls=dock(1,0,-476,16)
+	var controls=dock(1,0,-564,16)
 	seasoning=_icon(controls,"spring",24)
 	date=_label(controls,"第 1 年 · 春",17,3,"title")
 	date.custom_minimum_size.x=124
@@ -1082,38 +1100,38 @@ func _welcome() -> void:
 	var first_case := _button(col,"河谷全景  ·  粮仓险季 Q306","institution",_enter_granary,380)
 	first_case.name = "WelcomeGranary"
 	first_case.custom_minimum_size.y = 44
+	var v2_btn := _button(col,"开启万年十纪元沙盘 · 64 聚落 (V2.0)","",func():
+		landing.hide()
+		_toggle_v2_desk(),380)
+	v2_btn.name = "WelcomeV2Millennia"
+	v2_btn.custom_minimum_size.y = 40
 	_button(col,"查看其他研究剧本    G","",_toggle_proto,380)
 	var opts:=HBoxContainer.new()
 	col.add_child(opts)
 	_button(opts,"存档说明","archive",drawer.display_slots,153)
 	_button(opts,"游玩指南","",guide,129)
 	_button(opts,"退出","",drain_and_quit,98)
-	hint=_label(col,"河山与岁时 · V2.0 开发预览 A05 · Ctrl+F1–F3 记视角，F1–F3 返回",13,4)
+	hint=_label(col,"《文明纪元：人类万年史》 V2.0 正式版 · Ctrl+F1–F3 记视角，F1–F3 返回",13,4)
 	hint.custom_minimum_size=Vector2(380,44)
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	exit_dialog=ConfirmationDialog.new()
 	add_child(exit_dialog)
-	exit_dialog.title="退出河谷纪年"
-	exit_dialog.dialog_text="测试版不会保存主世界进度；如需保留研究命令，可先在议事厅「记下本局」。"
+	exit_dialog.title="退出文明纪元"
+	exit_dialog.dialog_text="确认退出游戏吗？如在议事厅有未导出研究命令，可先「记下本局」或导出万年快照。"
 	exit_dialog.ok_button_text="直接退出"
 	exit_dialog.cancel_button_text="返回"
 	exit_dialog.confirmed.connect(drain_and_quit)
 	guide_dialog=AcceptDialog.new()
 	add_child(guide_dialog)
-	guide_dialog.title="游玩指南  /  文明种子 0.1"
+	guide_dialog.title="游玩指南  /  文明纪元：人类万年史 V2.0"
 	guide_dialog.ok_button_text="明白了"
-	guide_dialog.dialog_text="""第一年  ·  点击「推进一年」，看四季里粮食与人口怎样变化。
-选择不同聚落，查看人口年龄、劳动分工、耕地与五维制度。
+	guide_dialog.dialog_text="""万年沙盘（V2.0）  ·  点击欢迎页或右下角「万年」，进入 64 聚落大陆（8000 BCE — 2000 CE）。
+支持手动切换「逐季 / 按年 / 五年巡航 / 十年巡航」，并可运行零污染 5 年政策预演对比。
+
+河谷基线（FrozenV251）  ·  点击「推进一年」观察四季粮食与人口变化；保留完整 2,000 季科研检验。
 
 时间  ·  空格播放或暂停。1×、4×、12× 为目标季数每秒。
 地图  ·  拖动平移，滚轮缩放，Home 复位，1–5 切换图层。
-研究  ·  G 进入独立模拟。悬停人口或粮食，Alt 固定台账。
+研究  ·  G 进入独立议事厅。悬停人口或粮食，Alt 固定台账。
 记录  ·  H 查看历史，F5 存档说明，M 声音，F11 全屏。
-本候选停用主世界的存读档；在议事厅用「记下本局」保存透明的研究命令，随后可复演。
-
-试一次对照  ·  进入粮仓险季，选择「另开两局：全域储备对照」。
-两个原生世界会在相同的第 306 季起点做四季研究，不用覆盖任何存档。
-这是一组同种子观察，不代表普遍因果结论。
-
-议事地图  ·  F6 切换三维画质，V 切换地貌。文字与操作保持原分辨率。
-地图建筑为表现代理，地形为示意。"""
+音频  ·  可将自定义 .ogg/.wav/.mp3 放入 custom_audio/ 并填入 manifest.json。"""
