@@ -1,6 +1,6 @@
 extends SceneTree
 ## Headless QA probe verifying the V2.5 Multi-Polity Grand Strategy Cockpit:
-## 64-node continental map, 8 tabs, HoI4 focus tree selection, Vic3 law enactment,
+## 64-node continental map, 10 tabs (incl. 540 Stage-1 actions & 12 3D models), HoI4 focus tree selection, Vic3 law enactment,
 ## diplomatic play, multi-polity AI activity, preview_fork non-mutation, zero conservation error, and clean exit.
 
 var failed := false
@@ -25,7 +25,9 @@ func run() -> void:
 		return
 	check(desk.snap.get("nodes", []).size() == 64, "64 settlement nodes loaded")
 	check(desk.snap.get("polities", []).size() >= 6, "6 starting polities loaded")
-	check(desk.tabs.get_tab_count() == 8, "8 grand strategy tabs present")
+	check(desk.tabs.get_tab_count() == 10, "10 grand strategy tabs present")
+	check(desk.stage1_codex != null and desk.stage1_catalog.get("actions", []).size() == 540, "540 Stage-1 actions loaded")
+	check(desk.model_gallery != null and desk.model_gallery.models.size() == 12, "12 Stage-1 3D models loaded")
 	var initial_digest: String = str(desk.snap.digest)
 	desk._run_preview()
 	await process_frame

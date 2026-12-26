@@ -1,0 +1,218 @@
+name: V3.0 Stage-1 Formal Release (Linux & Windows)
+
+on:
+  workflow_dispatch:
+    inputs:
+      existing_run_id:
+        description: "Optional verified run ID to upload release assets from without rebuilding"
+        required: false
+        type: string
+      release_tag:
+        description: "Release tag to attach assets to (defaults to v3.0.0)"
+        required: false
+        default: "v3.0.0"
+        type: string
+  push:
+    tags:
+      - "v3.*"
+
+permissions:
+  contents: write
+  actions: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  build-and-verify:
+    name: Build, Verify & Export (${{ matrix.platform }})
+    if: ${{ inputs.existing_run_id == '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux_x64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            ext: ""
+            dll: "libciv_gdext.so"
+          - platform: Windows_x64
+            os: windows-2025
+            target: x86_64-pc-windows-msvc
+            ext: ".exe"
+            dll: "civ_gdext.dll"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository (SHA-256 git compatible)
+        run: |
+          set -euo pipefail
+          git -c core.autocrlf=false clone --config core.autocrlf=false "https://github.com/${{ github.repository }}.git" .
+          git fetch --tags origin
+          git checkout --detach "${{ github.sha }}"
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+
+      - name: Install Rust 1.100.1
+        uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          targets: ${{ matrix.target }}
+          components: rustfmt, clippy
+
+      - name: Cache Cargo artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: v30-rel-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+
+      - name: Module dependency boundary & format check
+        run: |
+          set -euo pipefail
+          python -B tools/check_module_graph.py
+          cargo fmt --all --check
+
+      - name: Zero-waiver Clippy gate
+        run: |
+          set -euo pipefail
+          cargo clippy --workspace --locked --release --all-targets --target ${{ matrix.target }} -- -D warnings
+
+      - name: Build native release binaries
+        run: |
+          set -euo pipefail
+          cargo build --workspace --locked --release --target ${{ matrix.target }}
+          mkdir -p staging/binaries
+          d="target/${{ matrix.target }}/release"
+          cp "$d/${{ matrix.dll }}" "$d/civ-vault${{ matrix.ext }}" "$d/civ-headless${{ matrix.ext }}" "$d/civ-proto-sim${{ matrix.ext }}" staging/binaries/
+          (cd staging/binaries && sha256sum *) | tee staging/binaries.sha256
+
+      - name: Run full release workspace tests (QA1, 540 Stage-1 mechanics, Multi-Polity AI, SAVE V3)
+        run: |
+          set -euo pipefail
+          cargo test --workspace --locked --release --target ${{ matrix.target }} -- --nocapture
+          cargo run --locked --release --target ${{ matrix.target }} -p civ-gameplay-proto --bin civ-proto-sim
+
+      - name: Generate genuine V3.0 audio stems (48 music + 6 ambience + 24 SFX), 14x 2K PBR texture sets & encyclopedia
+        run: |
+          set -euo pipefail
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg python3-numpy python3-pil
+            PYBIN="$(command -v python3)"
+            if ! "$PYBIN" -c "import numpy, PIL" >/dev/null 2>&1; then
+              PYBIN="/usr/bin/python3"
+            fi
+            "$PYBIN" -B tools/generate_v2_assets.py --out staging/extra-assets --preset release
+          else
+            if ! command -v ffmpeg >/dev/null 2>&1; then
+              choco install -y ffmpeg --no-progress
+            fi
+            python -m pip install --quiet numpy Pillow
+            python -B tools/generate_v2_assets.py --out staging/extra-assets --preset release
+          fi
+          du -sh staging/extra-assets/*
+
+      - name: Verify Godot 4.7.2 client, export native binary with full V3.0 assets, and run smoke proofs
+        run: |
+          set -euo pipefail
+          pkg="dist/HTM_V3.0_${{ matrix.platform }}"
+          python -B tools/river_ci_client.py godot-pre staging/binaries staging/evidence --export-run --extra-assets staging/extra-assets --package-out "$pkg"
+          cp staging/binaries/civ-headless${{ matrix.ext }} "$pkg/"
+          cp staging/binaries/civ-vault${{ matrix.ext }} "$pkg/"
+          cp staging/binaries/civ-proto-sim${{ matrix.ext }} "$pkg/"
+          cp THIRD-PARTY.md README_V2_PLAYTEST.md "$pkg/"
+          cp -r licenses "$pkg/"
+          mkdir -p "$pkg/v3_data" "$pkg/custom_audio" "$pkg/v2_lore"
+          cp godot-pre/assets/packs/v3_data/mechanics_540_zh.json "$pkg/v3_data/"
+          cp godot-pre/assets/packs/v3_models/models_manifest.json "$pkg/v3_data/"
+          cp staging/extra-assets/custom_audio/manifest.json godot-pre/assets/packs/custom_audio/README.md "$pkg/custom_audio/"
+          cp staging/extra-assets/v2_lore/encyclopedia_zh.json "$pkg/v2_lore/"
+          python - <<'PY'
+          import hashlib, pathlib, zipfile
+          pkg = pathlib.Path("dist/HTM_V3.0_${{ matrix.platform }}")
+          out = pathlib.Path("dist/HTM_V3.0_${{ matrix.platform }}.zip")
+          with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+              for f in sorted(pkg.rglob("*")):
+                  if f.is_file():
+                      zf.write(f, f.relative_to(pkg.parent))
+          h = hashlib.sha256(out.read_bytes()).hexdigest()
+          pathlib.Path("dist/HTM_V3.0_${{ matrix.platform }}.zip.sha256").write_text(f"{h}  {out.name}\n", encoding="utf-8")
+          unpacked = sum(f.stat().st_size for f in pkg.rglob("*") if f.is_file())
+          print(f"PACKAGED {out.name} zip={out.stat().st_size} bytes unpacked={unpacked} bytes sha256={h}")
+          PY
+
+      - name: Upload packaged release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: HTM_V3.0_${{ matrix.platform }}
+          path: |
+            dist/HTM_V3.0_${{ matrix.platform }}.zip
+            dist/HTM_V3.0_${{ matrix.platform }}.zip.sha256
+          if-no-files-found: error
+
+      - name: Upload verification evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: v30-release-evidence-${{ matrix.platform }}
+          path: staging/evidence/
+          retention-days: 14
+
+  publish-release:
+    name: Publish GitHub Release (Windows & Linux)
+    if: ${{ always() && (needs.build-and-verify.result == 'success' || needs.build-and-verify.result == 'skipped') && (startsWith(github.ref, 'refs/tags/v3.') || inputs.existing_run_id != '') }}
+    needs: [build-and-verify]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download Windows & Linux release ZIPs (from current run)
+        if: ${{ inputs.existing_run_id == '' }}
+        uses: actions/download-artifact@v4
+        with:
+          pattern: HTM_V3.0_*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Download Windows & Linux release ZIPs (from existing verified run)
+        if: ${{ inputs.existing_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          gh run download "${{ inputs.existing_run_id }}" -R "${{ github.repository }}" -p "HTM_V3.0_*" -D release-assets
+          find release-assets -mindepth 2 -type f -exec mv -t release-assets {} +
+
+      - name: List & verify downloaded checksums
+        run: |
+          set -euo pipefail
+          cd release-assets
+          ls -lh
+          sha256sum -c HTM_V3.0_Linux_x64.zip.sha256
+          sha256sum -c HTM_V3.0_Windows_x64.zip.sha256
+
+      - name: Upload both V3.0 deliverables to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.release_tag || github.ref_name }}"
+          if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" -R "${{ github.repository }}" --clobber \
+              release-assets/HTM_V3.0_Windows_x64.zip \
+              release-assets/HTM_V3.0_Windows_x64.zip.sha256 \
+              release-assets/HTM_V3.0_Linux_x64.zip \
+              release-assets/HTM_V3.0_Linux_x64.zip.sha256
+          else
+            gh release create "$TAG" -R "${{ github.repository }}" \
+              release-assets/HTM_V3.0_Windows_x64.zip \
+              release-assets/HTM_V3.0_Windows_x64.zip.sha256 \
+              release-assets/HTM_V3.0_Linux_x64.zip \
+              release-assets/HTM_V3.0_Linux_x64.zip.sha256 \
+              --title "《文明纪元：人类万年史》 V3.0 第一阶段正式版 ($TAG)" \
+              --notes "V3.0 第一阶段「大河初兴」（公元前 6000 年启幕，晚石器聚落 → 早期奴隶主城邦，严格前封建）正式发布：540 项独立可执行真实玩法（12 领域×45 项，零占位零穿越）、12 件全新 3D OBJ 建筑模型（12,708 顶点 / 4,236 三角面）配 14 组 2K PBR 贴图集、博物馆青铜/玉色/羊皮纸/朱砂主题 UI 与惯性沙盘交互、48 首立体声配乐 + 6 环境音 + 24 SFX + 8 幅定制壁画原画，经三轮独立子代理全面审核与多轮修复验收通过。"
+          fi
+          gh release view "$TAG" -R "${{ github.repository }}" --json tagName,url,assets

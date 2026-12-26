@@ -4,24 +4,32 @@ extends PanelContainer
 
 signal dismissed()
 signal epoch_changed(audio_slot: String)
+signal sfx_requested(cue_name: String)
 
 const TimeScale := preload("res://view/time_scale_control.gd")
 const Visuals := preload("res://view/v2_epoch_visuals.gd")
 const ContinentMap := preload("res://view/v2_continent_map.gd")
 const FocusTreeView := preload("res://view/v2_focus_tree_view.gd")
+const V3Theme := preload("res://view/v3_theme.gd")
+const Stage1Codex := preload("res://view/v3_actions_codex.gd")
+const ModelGallery := preload("res://view/v3_model_gallery.gd")
 
 const EPOCH_TITLES := [
-	"E01 新石器黎明", "E02 陶作与定居潮", "E03 大河公议与水工", "E04 青铜与盟誓城邑", "E05 邦国法典与礼乐",
+	"E01 晚石器与新石器黎明", "E02 陶作与定居潮", "E03 大河公议与水工", "E04 铜石并用与酋邦盟誓", "E05 早期奴隶城邦",
 	"E06 铁器与轴心百家", "E07 古典帝国与丝路", "E08 封建庄园与海陆网", "E09 大航海与早期近代", "E10 工业革命与现代纪元"
 ]
 
 var bridge: Object
 var catalog: Dictionary = {}
+var stage1_catalog: Dictionary = {}
 var snap: Dictionary = {}
 var granularity_id := 1
 var selected_node := 101
 var log_lines: Array[String] = []
 var last_epoch_idx := -1
+var toast_lbl: Label
+var toast_tween: Tween
+var tab_tween: Tween
 
 var header_lbl: Label
 var polity_picker: OptionButton
@@ -31,6 +39,10 @@ var metrics_lbl: Label
 var gran_picker: OptionButton
 var status_lbl: Label
 var tabs: TabContainer
+
+# Stage-1 V3.0 tabs
+var stage1_codex: VBoxContainer
+var model_gallery: HBoxContainer
 
 # Map tab
 var continent_map: Control
@@ -79,10 +91,11 @@ func _ready() -> void:
 	name = "V2MillenniaDesk"
 	hide()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	offset_left = 18
-	offset_top = 18
-	offset_right = -18
-	offset_bottom = -18
+	offset_left = 14
+	offset_top = 14
+	offset_right = -14
+	offset_bottom = -14
+	V3Theme.apply_to(self)
 	_build_ui()
 
 func _mk_btn(parent: Control, text: String, cb: Callable, min_w: float = 0.0) -> Button:
@@ -109,8 +122,8 @@ func _build_ui() -> void:
 	top.add_theme_constant_override("separation", 8)
 	root.add_child(top)
 	header_lbl = Label.new()
-	header_lbl.text = "文明纪元：人类万年史 · V2.5"
-	header_lbl.add_theme_font_size_override("font_size", 18)
+	header_lbl.text = "文明纪元：人类万年史 · V3.0 第一阶段（6000 BCE）"
+	V3Theme.style_title(header_lbl, 19)
 	top.add_child(header_lbl)
 	polity_picker = OptionButton.new()
 	polity_picker.name = "V2PolityPicker"
@@ -147,22 +160,24 @@ func _build_ui() -> void:
 	epoch_row.add_theme_constant_override("separation", 8)
 	root.add_child(epoch_row)
 	epoch_lbl = Label.new()
-	epoch_lbl.custom_minimum_size.x = 310
-	epoch_lbl.text = "E01 新石器黎明"
+	epoch_lbl.custom_minimum_size.x = 340
+	epoch_lbl.text = "E01 晚石器与新石器黎明"
+	V3Theme.style_numeric(epoch_lbl, 13, V3Theme.GOLD_BRIGHT)
 	epoch_row.add_child(epoch_lbl)
 	epoch_bar = ProgressBar.new()
 	epoch_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	epoch_bar.max_value = 40000
 	epoch_bar.show_percentage = false
-	epoch_bar.custom_minimum_size.y = 12
+	epoch_bar.custom_minimum_size.y = 11
 	epoch_row.add_child(epoch_bar)
 
 	metrics_lbl = Label.new()
 	metrics_lbl.text = "尚未初始化"
+	V3Theme.style_numeric(metrics_lbl, 12, V3Theme.TEXT_PARCHMENT)
 	metrics_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	root.add_child(metrics_lbl)
 
-	# === MAIN SPLIT: 8 TABS + LIVE OUTLINER ===
+	# === MAIN SPLIT: 10 TABS + LIVE OUTLINER ===
 	var mid := HBoxContainer.new()
 	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	mid.add_theme_constant_override("separation", 10)
@@ -172,9 +187,26 @@ func _build_ui() -> void:
 	tabs.name = "V2MainTabs"
 	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tabs.tab_changed.connect(func(idx: int):
+		if tab_tween != null and tab_tween.is_valid():
+			tab_tween.kill()
+		for ti in range(tabs.get_tab_count()):
+			var tp := tabs.get_tab_control(ti)
+			if tp != null and ti != idx:
+				tp.modulate.a = 1.0
+		var page := tabs.get_tab_control(idx)
+		if page != null:
+			page.modulate.a = 0.25
+			tab_tween = create_tween()
+			tab_tween.tween_property(page, "modulate:a", 1.0, 0.20).set_trans(Tween.TRANS_SINE))
 	mid.add_child(tabs)
 
 	_build_map_tab()
+	stage1_codex = Stage1Codex.new()
+	stage1_codex.execute_requested.connect(_execute_stage1_action)
+	tabs.add_child(stage1_codex)
+	model_gallery = ModelGallery.new()
+	tabs.add_child(model_gallery)
 	_build_focus_tab()
 	_build_politics_tab()
 	_build_market_tab()
@@ -184,13 +216,16 @@ func _build_ui() -> void:
 	_build_chronicle_tab()
 
 	# Right outliner
+	var out_card := PanelContainer.new()
+	out_card.custom_minimum_size.x = 232
+	out_card.add_theme_stylebox_override("panel", V3Theme.box(V3Theme.BG_SLATE, V3Theme.GOLD_DIM, 6, 10, 8, 1, false))
+	mid.add_child(out_card)
 	var out_panel := VBoxContainer.new()
-	out_panel.custom_minimum_size.x = 225
 	out_panel.add_theme_constant_override("separation", 6)
-	mid.add_child(out_panel)
+	out_card.add_child(out_panel)
 	var ot := Label.new()
-	ot.text = "实时简报（Outliner）"
-	ot.add_theme_font_size_override("font_size", 14)
+	ot.text = "实时简报 · Outliner"
+	V3Theme.style_title(ot, 14)
 	out_panel.add_child(ot)
 	outliner_lbl = RichTextLabel.new()
 	outliner_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -203,8 +238,13 @@ func _build_ui() -> void:
 	root.add_child(foot)
 	status_lbl = Label.new()
 	status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status_lbl.add_theme_color_override("font_color", V3Theme.TEXT_SAGE)
 	status_lbl.text = "就绪"
 	foot.add_child(status_lbl)
+	toast_lbl = Label.new()
+	toast_lbl.add_theme_color_override("font_color", V3Theme.GOLD_BRIGHT)
+	toast_lbl.text = ""
+	foot.add_child(toast_lbl)
 	_mk_btn(foot, "重置世界", func(): open_world("2026120601"))
 	_mk_btn(foot, "导出快照 JSON", _export_snapshot)
 
@@ -214,8 +254,9 @@ func _build_map_tab() -> void:
 	page.add_theme_constant_override("separation", 6)
 	tabs.add_child(page)
 
-	var lens_row := HBoxContainer.new()
-	lens_row.add_theme_constant_override("separation", 4)
+	var lens_row := HFlowContainer.new()
+	lens_row.add_theme_constant_override("h_separation", 4)
+	lens_row.add_theme_constant_override("v_separation", 4)
 	page.add_child(lens_row)
 	for i in range(ContinentMap.LENSES.size()):
 		var idx := i
@@ -231,8 +272,9 @@ func _build_map_tab() -> void:
 		_refresh_node_detail())
 	page.add_child(continent_map)
 
-	var ctrl := HBoxContainer.new()
-	ctrl.add_theme_constant_override("separation", 6)
+	var ctrl := HFlowContainer.new()
+	ctrl.add_theme_constant_override("h_separation", 6)
+	ctrl.add_theme_constant_override("v_separation", 4)
 	page.add_child(ctrl)
 	node_picker = OptionButton.new()
 	node_picker.custom_minimum_size.x = 185
@@ -435,6 +477,18 @@ func _polity_name(pid: int) -> String:
 			return str(p.name)
 	return "邦国#%d" % pid
 
+func _show_toast(msg: String, is_error: bool = false) -> void:
+	if toast_lbl == null:
+		return
+	toast_lbl.text = msg
+	toast_lbl.add_theme_color_override("font_color", V3Theme.CINNABAR_SOFT if is_error else V3Theme.GOLD_BRIGHT)
+	toast_lbl.modulate.a = 1.0
+	if toast_tween != null and toast_tween.is_valid():
+		toast_tween.kill()
+	toast_tween = create_tween()
+	toast_tween.tween_interval(2.6)
+	toast_tween.tween_property(toast_lbl, "modulate:a", 0.0, 0.55)
+
 func open_world(seed_str: String = "2026120601") -> bool:
 	if not ClassDB.class_exists("HtmWorld"):
 		status_lbl.text = "原生扩展 HtmWorld 不可用"
@@ -445,6 +499,16 @@ func open_world(seed_str: String = "2026120601") -> bool:
 	var cat_parsed = JSON.parse_string(cat_raw)
 	if cat_parsed is Dictionary:
 		catalog = cat_parsed
+	var s1_raw: String = bridge.call("v2_stage1_catalog")
+	var s1_parsed = JSON.parse_string(s1_raw)
+	if s1_parsed is Dictionary and (s1_parsed.get("actions", []) as Array).size() > 0:
+		stage1_catalog = s1_parsed
+	elif FileAccess.file_exists("res://assets/packs/v3_data/mechanics_540_zh.json"):
+		var fb = JSON.parse_string(FileAccess.get_file_as_string("res://assets/packs/v3_data/mechanics_540_zh.json"))
+		if fb is Dictionary:
+			stage1_catalog = fb
+	if stage1_codex != null and not stage1_catalog.is_empty():
+		stage1_codex.set_catalog(stage1_catalog)
 	var raw: String = bridge.call("v2_causal_open", seed_str)
 	var parsed = JSON.parse_string(raw)
 	if not parsed is Dictionary or not parsed.get("ok", false):
@@ -453,8 +517,10 @@ func open_world(seed_str: String = "2026120601") -> bool:
 	snap = parsed
 	log_lines.clear()
 	_populate_nodes()
-	_append_log("开启 V2.5 多邦国大陆世界（种子 %s · 6 邦国 64 聚落 · 35 国策）" % seed_str)
+	_append_log("开启 V3.0 第一阶段「大河初兴」（种子 %s · 6 邦国 64 聚落 · %d 项前封建玩法）" % [
+		seed_str, (stage1_catalog.get("actions", []) as Array).size()])
 	_refresh_view()
+	_show_toast("V3.0 第一阶段已就绪（540 项前封建政令）")
 	return true
 
 func _populate_nodes() -> void:
@@ -477,17 +543,55 @@ func _advance(quarters: int) -> void:
 	var parsed = JSON.parse_string(raw)
 	if parsed is Dictionary and parsed.get("ok", false):
 		snap = parsed
+		var cal_s1 := str(snap.get("stage1_calendar_zh", TimeScale.format_calendar_zh(int(snap.quarter), granularity_id)))
 		_append_log("%s · 总人口 %d · AI决策 %d · 战事 %d · 误差 (%d/%dg)" % [
-			TimeScale.format_calendar_zh(int(snap.quarter), granularity_id),
-			int(snap.total_pop), int(snap.ai_commands), int(snap.total_wars_fought),
+			cal_s1, int(snap.total_pop), int(snap.ai_commands), int(snap.total_wars_fought),
 			int(snap.pop_err), int(snap.grain_err_g)])
 		_refresh_view()
+		_show_toast("推进至 " + cal_s1)
 	else:
-		status_lbl.text = "推进失败：" + str(parsed)
+		var emsg := "推进失败：" + str(parsed)
+		status_lbl.text = emsg
+		_show_toast(emsg, true)
 
-func _send_cmd(payload, label: String) -> void:
+const DOMAIN_SFX := {
+	"ForageDomestic": "sfx_s1_harvest_flute",
+	"AgriSoil": "sfx_s1_harvest_flute",
+	"HydraulicStore": "sfx_s1_canal_sluice",
+	"CraftMetallurgy": "sfx_s1_bronze_pour",
+	"BuildMonument": "sfx_s1_pottery",
+	"SlaveryCorvee": "sfx_s1_slave_drum",
+	"RitualCalendar": "sfx_s1_oracle_crack",
+	"TribalLaw": "sfx_s1_clay_seal",
+	"BarterTrade": "sfx_s1_cowrie",
+	"DiplomacyOath": "sfx_s1_oath_horn",
+	"MilitaryWar": "sfx_s1_stone_axe",
+	"LoreHealthMig": "sfx_s1_temple_gong",
+}
+
+func _default_peer_polity() -> int:
+	var cur := int(snap.get("player_polity_id", 1))
+	for p in snap.get("polities", []):
+		var pid := int(p.id)
+		if pid != cur:
+			return pid
+	return 1
+
+func _execute_stage1_action(action_id: String) -> void:
+	var peer := _default_peer_polity()
+	var cue_name := "sfx_s1_clay_seal"
+	var act_title := action_id
+	for a in stage1_catalog.get("actions", []):
+		if str(a.get("id", "")) == action_id:
+			cue_name = str(DOMAIN_SFX.get(str(a.get("domain", "")), "sfx_s1_clay_seal"))
+			act_title = str(a.get("title", action_id))
+			break
+	if _send_cmd({"ExecuteStage1Action": {"action_id": action_id, "settlement_id": selected_node, "peer_polity": peer}}, "颁行「" + act_title + "」"):
+		sfx_requested.emit(cue_name)
+
+func _send_cmd(payload, label: String) -> bool:
 	if bridge == null or snap.is_empty():
-		return
+		return false
 	var wire := JSON.stringify(payload)
 	var raw: String = bridge.call("v2_causal_command", wire)
 	var parsed = JSON.parse_string(raw)
@@ -495,8 +599,13 @@ func _send_cmd(payload, label: String) -> void:
 		snap = parsed
 		_append_log("[指令] %s · 累计指令 %d" % [label, int(snap.commands)])
 		_refresh_view()
-	else:
-		status_lbl.text = "指令拒绝：" + str(parsed)
+		_show_toast("✓ " + label)
+		return true
+	var emsg := str(parsed.get("error", parsed)) if parsed is Dictionary else str(parsed)
+	status_lbl.text = "指令拒绝：" + emsg
+	_show_toast("✗ " + emsg, true)
+	sfx_requested.emit("sfx_crisis_alert")
+	return false
 
 func _run_preview() -> void:
 	if bridge == null or snap.is_empty():
@@ -520,6 +629,7 @@ func _refresh_view() -> void:
 	var eidx := int(snap.epoch_index)
 	var fam: Dictionary = Visuals.family_for_epoch(eidx)
 	var pp := _player_polity()
+	var s1: Dictionary = pp.get("stage1", {}) if pp.get("stage1", null) is Dictionary else {}
 
 	# Polity picker
 	var cur_pid := int(snap.get("player_polity_id", 1))
@@ -534,22 +644,29 @@ func _refresh_view() -> void:
 	if polity_picker.item_count > 0:
 		polity_picker.select(sel_idx)
 
-	epoch_lbl.text = "%s · %s · %s" % [EPOCH_TITLES[clampi(eidx, 0, 9)], str(pp.get("age", "寻常纪元")), fam["id"]]
+	epoch_lbl.text = "%s · %s · %s" % [str(s1.get("phase_name", "晚石器聚落")), str(pp.get("age", "寻常纪元")), fam["id"]]
 	epoch_bar.value = q
 	if eidx != last_epoch_idx:
 		last_epoch_idx = eidx
 		epoch_changed.emit(str(snap.epoch_audio))
 
-	var cal := TimeScale.format_calendar_zh(q, granularity_id)
-	metrics_lbl.text = "%s (Q%d/40000) ｜ 国库 %d ｜ 人口 %d (本邦 %d) ｜ 合法性 %.1f%% ｜ 团结 %.1f%% ｜ 激进 %.1f%% ｜ 时代分 %d ｜ 邦国 %d ｜ 战死 %d ｜ 裂变 %d ｜ 误差 %d/%dg" % [
+	var cal := str(snap.get("stage1_calendar_zh", TimeScale.format_calendar_zh(q, granularity_id)))
+	metrics_lbl.text = "%s (Q%d) ｜ 国库 %d ｜ 人口 %d (本邦 %d) ｜ 奴隶 %d · 徭役 %d · 虔敬 %.0f%% · 贝币 %d · 陶筹L%d ｜ 正统 %.0f%% ｜ 团结 %.0f%% ｜ 激进 %.0f%% ｜ 误差 %d/%dg" % [
 		cal, q, int(pp.get("treasury", 0)), int(snap.total_pop), int(pp.get("pop", 0)),
+		int(s1.get("slaves", 0)), int(s1.get("corvee", 0)), float(s1.get("piety_bps", 0)) / 100.0,
+		int(s1.get("cowrie", 0)), int(s1.get("token_level", 0)),
 		float(pp.get("legitimacy_bps", 0)) / 100.0, float(pp.get("unity_bps", 0)) / 100.0,
-		float(pp.get("radicals_bps", 0)) / 100.0, int(pp.get("era_score", 0)),
-		pols.size(), int(snap.get("total_war_casualties", 0)), int(snap.get("total_secessions", 0)),
-		int(snap.pop_err), int(snap.grain_err_g)]
+		float(pp.get("radicals_bps", 0)) / 100.0, int(snap.pop_err), int(snap.grain_err_g)]
 
 	continent_map.set_snapshot(snap, selected_node)
 	_refresh_node_detail()
+	var sel_grain_g := 0.0
+	for n in snap.get("nodes", []):
+		if int(n.id) == selected_node:
+			sel_grain_g = float(n.grain_g)
+			break
+	if stage1_codex != null:
+		stage1_codex.update_state(pp, sel_grain_g)
 	focus_view.set_data(catalog, pp)
 	focus_status_lbl.text = "当前国策：%s · 已完成 %d / 35 · AI 自动运行中：%d 次" % [
 		str(pp.get("focus_active", "")) if str(pp.get("focus_active", "")) != "" else "空闲（请选择）",
@@ -561,9 +678,9 @@ func _refresh_view() -> void:
 	_refresh_civ(pp)
 	_refresh_events(pp)
 	_refresh_outliner(pp)
-	status_lbl.text = "摘要 %s · AI累计决策 %d · 战事 %d · 独立裂变 %d" % [
-		str(snap.digest).left(14), int(snap.get("ai_commands", 0)),
-		int(snap.get("total_wars_fought", 0)), int(snap.get("total_secessions", 0))]
+	status_lbl.text = "摘要 %s · 已行第一阶段政令 %d/540 · AI决策 %d · 战事 %d · 裂变 %d" % [
+		str(snap.digest).left(14), int(s1.get("executed_count", 0)),
+		int(snap.get("ai_commands", 0)), int(snap.get("total_wars_fought", 0)), int(snap.get("total_secessions", 0))]
 
 func _refresh_node_detail() -> void:
 	for n in snap.get("nodes", []):
@@ -798,8 +915,14 @@ func _refresh_events(pp: Dictionary) -> void:
 	log_lbl.text = "\n".join(lines.slice(maxi(0, lines.size() - 60)))
 
 func _refresh_outliner(pp: Dictionary) -> void:
+	var s1: Dictionary = pp.get("stage1", {}) if pp.get("stage1", null) is Dictionary else {}
 	var lines: Array[String] = []
 	lines.append("【%s】" % str(pp.get("name", "")))
+	lines.append("社会：%s" % str(s1.get("phase_name", "晚石器聚落")))
+	lines.append("政令：%d / 540 项" % int(s1.get("executed_count", 0)))
+	lines.append("奴隶：%d · 徭役：%d" % [int(s1.get("slaves", 0)), int(s1.get("corvee", 0))])
+	lines.append("虔敬：%.0f%% · 贝币：%d" % [float(s1.get("piety_bps", 0)) / 100.0, int(s1.get("cowrie", 0))])
+	lines.append("陶筹：L%d (+%.1f%%)" % [int(s1.get("token_level", 0)), float(s1.get("token_bonus_bps", 0)) / 100.0])
 	lines.append("国库：%d · GDP：%d" % [int(pp.get("treasury", 0)), int(pp.get("gdp", 0))])
 	lines.append("纪元：%s (%d)" % [str(pp.get("age", "")), int(pp.get("era_score", 0))])
 	var fa := str(pp.get("focus_active", ""))

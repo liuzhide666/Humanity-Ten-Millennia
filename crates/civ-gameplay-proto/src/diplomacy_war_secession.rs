@@ -6,6 +6,7 @@ use crate::focus_tree_hoi4::{FocusBranch, FocusProgress};
 use crate::market_vic3::PolityMarket;
 use crate::politics_vic3::PolityPolitics;
 use crate::v2_mechanics::{clamp_bps, mul_bps};
+use crate::v3_stage1_types::Stage1State;
 use civ_protocol::v2::BPS_SCALE;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -63,6 +64,8 @@ pub struct PolityState {
     pub market: PolityMarket,
     pub focus: FocusProgress,
     pub civ: CivProgressState,
+    #[serde(default)]
+    pub stage1: Stage1State,
     pub active_event_id: Option<String>,
     pub ai_enabled: bool,
 }
@@ -104,6 +107,7 @@ impl PolityState {
                     market: PolityMarket::default(),
                     focus: FocusProgress::default(),
                     civ: CivProgressState::default(),
+                    stage1: Stage1State::default(),
                     active_event_id: None,
                     ai_enabled: id != 1,
                 },

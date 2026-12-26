@@ -27,7 +27,9 @@ var lens_index := 0
 var selected_id := 101
 var hovered_id := -1
 var zoom := 1.0
+var target_zoom := 1.0
 var pan := Vector2.ZERO
+var pan_velocity := Vector2.ZERO
 var dragging := false
 var drag_moved := false
 var last_mouse := Vector2.ZERO
@@ -70,15 +72,34 @@ func set_lens(idx: int) -> void:
 	queue_redraw()
 
 func reset_camera() -> void:
-	zoom = 1.0
+	target_zoom = 1.0
+	pan_velocity = Vector2.ZERO
 	pan = Vector2.ZERO
 	queue_redraw()
 
+func _clamp_pan() -> void:
+	var max_x := maxf(240.0, size.x * 0.65 * zoom)
+	var max_y := maxf(180.0, size.y * 0.65 * zoom)
+	pan.x = clampf(pan.x, -max_x, max_x)
+	pan.y = clampf(pan.y, -max_y, max_y)
+
 func _process(delta: float) -> void:
-	if is_visible_in_tree():
-		pulse_t += delta
-		if not contested_ids.is_empty():
-			queue_redraw()
+	if not is_visible_in_tree():
+		return
+	pulse_t += delta
+	var dirty := false
+	if absf(target_zoom - zoom) > 0.002:
+		zoom = lerpf(zoom, target_zoom, minf(1.0, delta * 10.0))
+		_clamp_pan()
+		dirty = true
+	if not dragging and pan_velocity.length() > 1.0:
+		pan += pan_velocity * delta
+		pan_velocity *= pow(0.06, delta)
+		_clamp_pan()
+		dirty = true
+	# Keep subtle river current & trade caravan animations flowing smoothly.
+	if dirty or not contested_ids.is_empty() or not (snap.get("edges", []) as Array).is_empty():
+		queue_redraw()
 
 func _world_to_screen(wx: float, wy: float) -> Vector2:
 	var c := size * 0.5 + pan
@@ -101,15 +122,24 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			zoom = clampf(zoom * 1.15, 0.65, 3.0)
+			var old_tz := target_zoom
+			target_zoom = clampf(target_zoom * 1.18, 0.65, 3.0)
+			var ratio := target_zoom / old_tz
+			pan = (pan - (mb.position - size * 0.5)) * ratio + (mb.position - size * 0.5)
+			_clamp_pan()
 			queue_redraw()
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			zoom = clampf(zoom / 1.15, 0.65, 3.0)
+			var old_tz := target_zoom
+			target_zoom = clampf(target_zoom / 1.18, 0.65, 3.0)
+			var ratio := target_zoom / old_tz
+			pan = (pan - (mb.position - size * 0.5)) * ratio + (mb.position - size * 0.5)
+			_clamp_pan()
 			queue_redraw()
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
 				dragging = true
 				drag_moved = false
+				pan_velocity = Vector2.ZERO
 				last_mouse = mb.position
 			else:
 				var was_click := dragging and not drag_moved
@@ -127,6 +157,8 @@ func _gui_input(event: InputEvent) -> void:
 			if delta_p.length() > 2.5:
 				drag_moved = true
 			pan += delta_p
+			pan_velocity = delta_p * 28.0
+			_clamp_pan()
 			last_mouse = mm.position
 			queue_redraw()
 		else:
@@ -194,10 +226,12 @@ func _node_color(n: Dictionary) -> Color:
 			return owner_col.lightened(0.15)
 
 func _draw() -> void:
-	# Deep ocean / parchment backdrop
+	# Deep ocean / parchment backdrop transformed with camera pan & zoom
 	draw_rect(Rect2(Vector2.ZERO, size), Color("#132630"), true)
 	if backdrop_tex != null:
-		draw_texture_rect(backdrop_tex, Rect2(Vector2.ZERO, size), false, Color(0.85, 0.85, 0.82, 0.92))
+		var map_size := size * maxf(1.0, zoom)
+		var map_pos := (size - map_size) * 0.5 + pan
+		draw_texture_rect(backdrop_tex, Rect2(map_pos, map_size), false, Color(0.85, 0.85, 0.82, 0.90))
 	else:
 		# Soft cartographic sea grid
 		var step := 64.0
@@ -214,8 +248,9 @@ func _draw() -> void:
 		draw_circle(sp, 52.0 * zoom, Color(col.r, col.g, col.b, 0.24))
 		draw_circle(sp, 34.0 * zoom, Color(col.r, col.g, col.b, 0.16))
 
-	# 2. Topology edges (rivers, passes, roads, sea lanes)
-	for edge in snap.get("edges", []):
+	# 2. Topology edges (rivers with flowing shimmer, passes, roads, sea lanes)
+	for ei in range((snap.get("edges", []) as Array).size()):
+		var edge: Array = snap.get("edges", [])[ei]
 		if edge.size() < 3:
 			continue
 		var a_id := int(edge[0])
@@ -230,6 +265,10 @@ func _draw() -> void:
 		if kind.contains("River"):
 			ecol = Color(0.32, 0.68, 0.92, 0.72)
 			width = 2.6
+			draw_line(a, b, ecol, width, true)
+			var flow_u := fmod(pulse_t * 0.22 + float(ei) * 0.19, 1.0)
+			draw_circle(a.lerp(b, flow_u), 2.3, Color(0.76, 0.94, 1.0, 0.62))
+			continue
 		elif kind.contains("Sea") or kind.contains("Coast"):
 			ecol = Color(0.55, 0.85, 0.95, 0.45)
 			width = 1.8
@@ -238,8 +277,9 @@ func _draw() -> void:
 			width = 2.0
 		draw_line(a, b, ecol, width, true)
 
-	# 3. Trade routes arc overlay
-	for r in snap.get("trade_routes", []):
+	# 3. Trade routes arc overlay with animated merchant caravan markers
+	for ri in range((snap.get("trade_routes", []) as Array).size()):
+		var r: Dictionary = snap.get("trade_routes", [])[ri]
 		if not bool(r.get("active", false)):
 			continue
 		var pf: Dictionary = polity_by_id.get(int(r.get("from", 0)), {})
@@ -249,10 +289,24 @@ func _draw() -> void:
 		if node_by_id.has(cf) and node_by_id.has(ct):
 			var p1 := _world_to_screen(float(node_by_id[cf].x), float(node_by_id[cf].y))
 			var p2 := _world_to_screen(float(node_by_id[ct].x), float(node_by_id[ct].y))
-			draw_dashed_line(p1, p2, Color(0.98, 0.82, 0.36, 0.75), 1.8, 7.0)
+			draw_dashed_line(p1, p2, Color(0.98, 0.82, 0.36, 0.72), 1.8, 7.0)
+			var cu := fmod(pulse_t * 0.18 + float(ri) * 0.31, 1.0)
+			var cp := p1.lerp(p2, cu)
+			draw_circle(cp, 3.8, Color(0.96, 0.82, 0.38, 0.95))
+			draw_circle(cp, 6.2, Color(0.96, 0.82, 0.38, 0.25))
+
+	# 3.5 Gilded double-line cartographic border & antique compass rose
+	draw_rect(Rect2(Vector2(2, 2), size - Vector2(4, 4)), Color("#9d8354"), false, 2.0)
+	draw_rect(Rect2(Vector2(7, 7), size - Vector2(14, 14)), Color(0.92, 0.78, 0.52, 0.35), false, 1.0)
+	var font := get_theme_default_font()
+	var rose_c := Vector2(size.x - 42, 42)
+	draw_circle(rose_c, 22.0, Color(0.08, 0.12, 0.12, 0.62))
+	draw_arc(rose_c, 22.0, 0.0, TAU, 32, Color("#ebc685"), 1.2)
+	draw_line(rose_c + Vector2(0, -18), rose_c + Vector2(0, 18), Color("#ebc685"), 1.4)
+	draw_line(rose_c + Vector2(-18, 0), rose_c + Vector2(18, 0), Color("#c1c7b8"), 1.0)
+	draw_string(font, rose_c + Vector2(-4, -24), "N", HORIZONTAL_ALIGNMENT_CENTER, -1, 11, Color("#ebc685"))
 
 	# 4. Settlement nodes, badges, capitals, wonders & siege rings
-	var font := ThemeDB.fallback_font
 	for id in node_by_id:
 		var n: Dictionary = node_by_id[id]
 		var sp := _world_to_screen(float(n.x), float(n.y))
@@ -292,11 +346,13 @@ func _draw() -> void:
 			draw_rect(t_rect, Color("#d4a359"), false, 1.0)
 			draw_string(font, t_rect.position + Vector2(3, 11), str(troops), HORIZONTAL_ALIGNMENT_CENTER, 20, 10, Color("#f8f9fa"))
 
-		# Draw labels for capitals, selected, hovered, or zoomed in
+		# Draw accurately centered labels for capitals, selected, hovered, or zoomed in
 		if (is_cap or is_sel or is_hov or zoom >= 1.35) and font != null:
 			var label := str(n.name)
-			draw_string(font, sp + Vector2(-28, -r - 5), label, HORIZONTAL_ALIGNMENT_CENTER, -1, 11 if is_cap or is_sel else 9, Color(0.06, 0.08, 0.1, 0.9))
-			draw_string(font, sp + Vector2(-29, -r - 6), label, HORIZONTAL_ALIGNMENT_CENTER, -1, 11 if is_cap or is_sel else 9, Color("#fff8e1") if is_sel or is_cap else Color("#e6edf3"))
+			var fsz := 11 if is_cap or is_sel else 9
+			var lw := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
+			draw_string(font, sp + Vector2(-lw * 0.5 + 1.0, -r - 5.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, Color(0.06, 0.08, 0.1, 0.9))
+			draw_string(font, sp + Vector2(-lw * 0.5, -r - 6.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, Color("#fff8e1") if is_sel or is_cap else Color("#e6edf3"))
 
 	# 5. Legend strip in bottom-left
 	if font != null:

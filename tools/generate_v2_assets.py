@@ -60,6 +60,21 @@ BIOME_TEXTURES = [
     ("mountain_pass", (112, 110, 116), (168, 166, 172), 0.74),
     ("coastal_delta", (86, 146, 134), (168, 158, 122), 0.46),
     ("island_arc", (102, 144, 126), (186, 174, 142), 0.52),
+    ("rammed_earth", (184, 149, 106), (146, 114, 78), 0.88),
+    ("terracotta", (188, 98, 60), (142, 72, 46), 0.78),
+    ("weathered_bronze", (166, 130, 68), (88, 122, 104), 0.36),
+    ("river_timber", (126, 86, 52), (92, 62, 38), 0.74),
+]
+
+STAGE1_EXTRA_TRACKS = [
+    ("s1_mus_loess", "黄土半地穴晨曦", [196.0, 220.0, 261.63, 293.66, 329.63], 68, "flute"),
+    ("s1_mus_marsh", "云梦泽苇荡渔歌", [174.61, 207.65, 233.08, 261.63, 311.13], 66, "chime"),
+    ("s1_mus_kiln", "彩陶升焰窑工曲", [220.0, 246.94, 293.66, 329.63, 392.0], 78, "bell"),
+    ("s1_mus_altar", "玉琮祭坛祈年乐", [146.83, 174.61, 220.0, 261.63, 293.66], 62, "bell"),
+    ("s1_mus_copper", "红铜熔炉打铁谣", [164.81, 196.0, 246.94, 293.66, 329.63], 88, "horn"),
+    ("s1_mus_oath", "诸酋盟誓角鼓引", [130.81, 155.56, 196.0, 233.08, 261.63], 84, "horn"),
+    ("s1_mus_barter", "石码头易物早市", [233.08, 261.63, 311.13, 349.23, 392.0], 92, "lute"),
+    ("s1_mus_ziggurat", "阶梯神塔圣邦颂", [138.59, 164.81, 207.65, 246.94, 277.18], 72, "brass"),
 ]
 
 
@@ -114,7 +129,7 @@ def _synth_voice(t: np.ndarray, freq: float, timbre: str, stem: str) -> np.ndarr
             + 0.28 * np.sin(3.0 * phase) * np.exp(-t * 3.8)
             + 0.14 * np.sin(4.0 * phase) * np.exp(-t * 5.0)
         )
-    elif timbre in ("brass",):
+    elif timbre in ("brass", "horn"):
         sig = (
             np.sin(phase)
             + 0.55 * np.sin(2.0 * phase)
@@ -258,6 +273,18 @@ def _synth_sfx(kind: str, seed: int) -> np.ndarray:
         "sfx_wonder_built": [220.0, 277.18, 329.63, 440.0, 659.25],
         "sfx_secession_drum": [98.0, 73.42],
         "sfx_focus_done": [349.23, 440.0, 523.25],
+        "sfx_s1_pottery": [392.0, 587.33, 783.99],
+        "sfx_s1_stone_axe": [164.81, 110.0],
+        "sfx_s1_cowrie": [1046.5, 1318.5, 1567.98, 1760.0],
+        "sfx_s1_slave_drum": [82.41, 65.41, 82.41],
+        "sfx_s1_bronze_pour": [220.0, 293.66, 440.0],
+        "sfx_s1_oracle_crack": [698.46, 880.0, 349.23],
+        "sfx_s1_harvest_flute": [329.63, 392.0, 523.25, 440.0],
+        "sfx_s1_oath_horn": [130.81, 174.61, 261.63],
+        "sfx_s1_flood_warn": [146.83, 138.59, 110.0],
+        "sfx_s1_canal_sluice": [196.0, 246.94, 329.63],
+        "sfx_s1_clay_seal": [220.0, 146.83],
+        "sfx_s1_temple_gong": [110.0, 220.0, 329.63, 440.0],
     }
     sig = np.zeros(n, dtype=np.float32)
     notes = freqs_map.get(kind, [261.63])
@@ -396,10 +423,23 @@ def main() -> int:
             manifest["biomes"][bname] = rel
             wav_p.unlink(missing_ok=True)
 
+        for ti, (tid, title, scale, bpm, timbre) in enumerate(STAGE1_EXTRA_TRACKS):
+            wav_p = tmp_dir / f"{tid}.wav"
+            rel = f"{tid}.ogg"
+            data = _synth_stem(7000 + ti * 41, scale, bpm, timbre, "ambient", stem_dur)
+            _write_wav(wav_p, data)
+            _encode_ogg(ffmpeg, wav_p, audio_root / rel, quality=ogg_q)
+            manifest.setdefault("stage1_tracks", {})[tid] = {"title": title, "file": rel}
+            wav_p.unlink(missing_ok=True)
+            print(f"[audio] Generated Stage-1 track {tid}")
+
         sfx_names = [
             "sfx_epoch_advance", "sfx_crisis_alert", "sfx_decree_seal", "sfx_treaty_signed",
             "sfx_battle_horn", "sfx_step_year", "sfx_war_declared", "sfx_peace_bells",
             "sfx_law_enacted", "sfx_wonder_built", "sfx_secession_drum", "sfx_focus_done",
+            "sfx_s1_pottery", "sfx_s1_stone_axe", "sfx_s1_cowrie", "sfx_s1_slave_drum",
+            "sfx_s1_bronze_pour", "sfx_s1_oracle_crack", "sfx_s1_harvest_flute", "sfx_s1_oath_horn",
+            "sfx_s1_flood_warn", "sfx_s1_canal_sluice", "sfx_s1_clay_seal", "sfx_s1_temple_gong",
         ]
         for si, sname in enumerate(sfx_names):
             wav_p = tmp_dir / f"{sname}.wav"

@@ -29,6 +29,8 @@ use crate::v2_mechanics::{
     clamp_bps, collect_tax_with_estate_leakage, control_cap_bps, mapi_market_spread_bps, mul_bps,
     pottery_spoilage_rate_bps, soil_step_bps,
 };
+use crate::v3_stage1_catalog::{find_stage1_action, stage1_calendar_zh};
+use crate::v3_stage1_types::stage1_phase_name_zh;
 use crate::world_gen_v2::{WorldMapV2, generate_continent_v2};
 use civ_protocol::numeric::sha256;
 use civ_protocol::v2::{BPS_SCALE, EpochId, StrategicGood, calendar_year_season};
@@ -113,6 +115,12 @@ pub enum CausalCommand {
     UnlockTradition { tree: TraditionTree },
     /// Select active Age Dedication.
     PickDedication { dedication_id: String },
+    /// Execute one of the 540 V3.0 Stage-1 (`6000 BCE` pre-feudal) actions.
+    ExecuteStage1Action {
+        action_id: String,
+        settlement_id: u64,
+        peer_polity: u64,
+    },
     /// Switch active player-controlled polity.
     SwitchPlayerPolity { polity_id: u64 },
     /// Toggle AI assistance on the player polity.
@@ -201,6 +209,8 @@ pub struct StrategyWorldV2 {
     pub total_war_casualties: i64,
     pub total_secessions: u32,
     pub total_wars_fought: u32,
+    #[serde(default)]
+    pub stage1_grain_net_g: i128,
     pub next_entity_id: u64,
     pub command_count: u64,
     pub ai_commands_executed: u64,
@@ -297,11 +307,15 @@ impl StrategyWorldV2 {
             trade_routes: Vec::new(),
             diplomatic_plays: Vec::new(),
             wars: Vec::new(),
-            chronicle: vec!["公元前 8000 年：六大流域邦国在大陆初立，万年史诗启幕。".to_string()],
+            chronicle: vec![format!(
+                "{}：V3.0 第一阶段「大河初兴」（晚石器至早期奴隶主城邦，前封建千年节点）启幕，六大流域邦国初立。",
+                stage1_calendar_zh(0)
+            )],
             total_transit_loss_g: 0,
             total_war_casualties: 0,
             total_secessions: 0,
             total_wars_fought: 0,
+            stage1_grain_net_g: 0,
             next_entity_id: 100,
             command_count: 0,
             ai_commands_executed: 0,
@@ -913,6 +927,254 @@ impl StrategyWorldV2 {
                 let p = self.polities.get_mut(&actor).expect("checked");
                 p.civ.active_dedication = Some(dedication_id);
             }
+            CausalCommand::ExecuteStage1Action {
+                action_id,
+                settlement_id,
+                peer_polity,
+            } => {
+                let def = find_stage1_action(&action_id)
+                    .ok_or_else(|| format!("未知政令编号：{action_id}"))?;
+                let cap_id = self.polities[&actor].capital_node;
+                let target_sid = if settlement_id == 0 {
+                    cap_id
+                } else {
+                    settlement_id
+                };
+                if !self
+                    .nodes
+                    .get(&target_sid)
+                    .is_some_and(|n| n.owner_polity == actor)
+                {
+                    return Err(format!("聚落 #{target_sid} 不属本邦管辖"));
+                }
+                let e = &def.effect;
+                {
+                    let p = &self.polities[&actor];
+                    if def.phase > p.stage1.stage1_phase.saturating_add(1) {
+                        return Err(format!(
+                            "社会阶段不足：需先达第 {} 期（当前第 {} 期）",
+                            def.phase.saturating_sub(1),
+                            p.stage1.stage1_phase
+                        ));
+                    }
+                    if let Some(&rem) = p.stage1.cooldowns.get(def.id)
+                        && rem > 0
+                    {
+                        return Err(format!("政令「{}」冷却中（尚余 {rem} 季）", def.title_zh));
+                    }
+                    if e.build_wonder && self.nodes[&target_sid].has_wonder {
+                        return Err(format!("聚落 #{target_sid} 已建有巨构奇观"));
+                    }
+                    if e.trust_bps != 0
+                        && (peer_polity == actor || !self.polities.contains_key(&peer_polity))
+                    {
+                        return Err("外交政令须指定有效的他邦对象".to_string());
+                    }
+                    let req_treasury = def.treasury_cost.saturating_add((-e.treasury_delta).max(0));
+                    if p.treasury < req_treasury {
+                        return Err(format!(
+                            "国库不足：需 {req_treasury} 币（当前 {}）",
+                            p.treasury
+                        ));
+                    }
+                    let req_corvee = def.corvee_cost.saturating_add((-e.corvee_delta).max(0));
+                    if p.stage1.corvee_pool < req_corvee {
+                        return Err(format!(
+                            "徭役池不足：需 {req_corvee} 人力（当前 {}）",
+                            p.stage1.corvee_pool
+                        ));
+                    }
+                    let req_slaves = (-e.slave_delta).max(0);
+                    if p.stage1.slaves_total < req_slaves {
+                        return Err(format!(
+                            "奴隶劳力不足：需 {req_slaves} 名（当前 {}）",
+                            p.stage1.slaves_total
+                        ));
+                    }
+                    let stock_of = |g: StrategicGood| -> i64 {
+                        p.market.goods.get(&g).map(|x| x.stock).unwrap_or(0)
+                    };
+                    let checks = [
+                        (StrategicGood::Timber, (-e.timber_delta).max(0), "木材"),
+                        (StrategicGood::StoneClay, (-e.stone_delta).max(0), "石陶"),
+                        (StrategicGood::Copper, (-e.copper_delta).max(0), "红铜"),
+                        (StrategicGood::Tin, (-e.tin_delta).max(0), "锡矿"),
+                    ];
+                    for (good, need, label) in checks {
+                        if need > 0 {
+                            let have = stock_of(good);
+                            if have < need {
+                                return Err(format!("{label}库存不足：需 {need}（当前 {have}）"));
+                            }
+                        }
+                    }
+                }
+                let grain_cost_g = def.grain_cost_t.max(0).saturating_mul(1_000_000);
+                let grain_neg_fx_g = (-e.grain_delta_t).max(0).saturating_mul(1_000_000);
+                let req_grain_g = grain_cost_g.saturating_add(grain_neg_fx_g);
+                if req_grain_g > 0 && self.nodes[&target_sid].grain_stock_g < req_grain_g {
+                    return Err(format!(
+                        "仓粮不足：需 {:.1} 吨（当前 {:.1} 吨）",
+                        req_grain_g as f64 / 1_000_000.0,
+                        self.nodes[&target_sid].grain_stock_g as f64 / 1_000_000.0
+                    ));
+                }
+                let net_grain_i128 = i128::from(e.grain_delta_t)
+                    .saturating_mul(1_000_000)
+                    .saturating_sub(i128::from(grain_cost_g));
+                let mut phase_up: Option<u8> = None;
+                let mut built_wonder_now = false;
+                // Apply settlement-level mutations and record exact applied delta.
+                if let Some(node) = self.nodes.get_mut(&target_sid) {
+                    let old_stock = i128::from(node.grain_stock_g);
+                    let next_stock = old_stock
+                        .saturating_add(net_grain_i128)
+                        .clamp(0, i128::from(i64::MAX)) as i64;
+                    node.grain_stock_g = next_stock;
+                    let applied_delta = i128::from(next_stock) - old_stock;
+                    self.stage1_grain_net_g = self.stage1_grain_net_g.saturating_add(applied_delta);
+                    if e.granary_cap_t != 0 {
+                        node.granary_cap_g = (node
+                            .granary_cap_g
+                            .saturating_add(e.granary_cap_t.saturating_mul(1_000_000)))
+                        .max(5_000_000);
+                    }
+                    if e.soil_bps != 0 {
+                        node.soil_fertility_bps =
+                            clamp_bps(node.soil_fertility_bps + e.soil_bps, 2000, 12_000);
+                    }
+                    if e.salinity_bps != 0 {
+                        node.salinity_bps = clamp_bps(node.salinity_bps + e.salinity_bps, 0, 9000);
+                    }
+                    if e.control_bps != 0 {
+                        node.control_bps =
+                            clamp_bps(node.control_bps + e.control_bps, 1000, BPS_SCALE);
+                    }
+                    if e.loyalty_bps != 0 {
+                        node.loyalty_bps =
+                            clamp_bps(node.loyalty_bps + e.loyalty_bps, 0, BPS_SCALE);
+                    }
+                    if e.army_org_bps != 0 {
+                        node.army.org_bps =
+                            clamp_bps(node.army.org_bps + e.army_org_bps, 1000, BPS_SCALE);
+                    }
+                    if e.build_canal {
+                        node.has_canal = true;
+                    }
+                    if e.build_drainage {
+                        node.has_drainage = true;
+                    }
+                    if e.build_pottery {
+                        node.has_pottery = true;
+                    }
+                    if e.build_fort {
+                        node.fort_level = (node.fort_level + 1).min(3);
+                    }
+                    if e.upgrade_road {
+                        node.road_tier = match node.road_tier {
+                            RoadTier::Trail => RoadTier::PackedEarth,
+                            RoadTier::PackedEarth => RoadTier::StonePaved,
+                            other => other,
+                        };
+                    }
+                    if e.build_wonder && !node.has_wonder {
+                        node.has_wonder = true;
+                        built_wonder_now = true;
+                    }
+                }
+                // Apply polity-level mutations.
+                let pname = self.polity_name(actor);
+                if let Some(p) = self.polities.get_mut(&actor) {
+                    let old_phase = p.stage1.stage1_phase;
+                    p.treasury = p
+                        .treasury
+                        .saturating_sub(def.treasury_cost)
+                        .saturating_add(e.treasury_delta)
+                        .max(0);
+                    p.legitimacy_bps = clamp_bps(p.legitimacy_bps + e.legitimacy_bps, 0, BPS_SCALE);
+                    p.unity_bps = clamp_bps(p.unity_bps + e.unity_bps, 0, BPS_SCALE);
+                    p.politics.radicals_bps =
+                        clamp_bps(p.politics.radicals_bps + e.radicals_bps, 0, BPS_SCALE);
+                    p.politics.loyalists_bps =
+                        clamp_bps(p.politics.loyalists_bps + e.loyalists_bps, 0, BPS_SCALE);
+                    p.civ.era_score = p.civ.era_score.saturating_add(e.era_score);
+                    p.civ.civic_points = p.civ.civic_points.saturating_add(e.civic_points).max(0);
+                    if built_wonder_now {
+                        p.civ.wonders_built = p.civ.wonders_built.saturating_add(1);
+                    }
+                    p.stage1.slaves_total =
+                        p.stage1.slaves_total.saturating_add(e.slave_delta).max(0);
+                    p.stage1.corvee_pool = p
+                        .stage1
+                        .corvee_pool
+                        .saturating_sub(def.corvee_cost)
+                        .saturating_add(e.corvee_delta)
+                        .clamp(0, crate::v3_stage1_types::Stage1State::CORVEE_HARD_CAP);
+                    p.stage1.temple_piety_bps =
+                        clamp_bps(p.stage1.temple_piety_bps + e.piety_bps, 0, BPS_SCALE);
+                    p.stage1.cowrie_credit =
+                        p.stage1.cowrie_credit.saturating_add(e.cowrie_delta).max(0);
+                    if e.token_upgrade && p.stage1.clay_token_level < 5 {
+                        p.stage1.clay_token_level += 1;
+                    }
+                    if e.timber_delta != 0
+                        && let Some(g) = p.market.goods.get_mut(&StrategicGood::Timber)
+                    {
+                        g.stock = g.stock.saturating_add(e.timber_delta).max(0);
+                    }
+                    if e.stone_delta != 0
+                        && let Some(g) = p.market.goods.get_mut(&StrategicGood::StoneClay)
+                    {
+                        g.stock = g.stock.saturating_add(e.stone_delta).max(0);
+                    }
+                    if e.copper_delta != 0
+                        && let Some(g) = p.market.goods.get_mut(&StrategicGood::Copper)
+                    {
+                        g.stock = g.stock.saturating_add(e.copper_delta).max(0);
+                    }
+                    if e.tin_delta != 0
+                        && let Some(g) = p.market.goods.get_mut(&StrategicGood::Tin)
+                    {
+                        g.stock = g.stock.saturating_add(e.tin_delta).max(0);
+                    }
+                    p.stage1
+                        .cooldowns
+                        .insert(def.id.to_string(), def.cooldown_q.max(1));
+                    p.stage1.executed_ids.insert(def.id.to_string());
+                    p.stage1.total_executions = p.stage1.total_executions.saturating_add(1);
+                    let next_phase = crate::v3_stage1_types::Stage1State::phase_for_executed_count(
+                        p.stage1.executed_ids.len(),
+                    );
+                    p.stage1.stage1_phase = next_phase;
+                    if next_phase > old_phase {
+                        phase_up = Some(next_phase);
+                    }
+                }
+                if e.trust_bps != 0
+                    && peer_polity != actor
+                    && self.polities.contains_key(&peer_polity)
+                {
+                    let rel = self
+                        .pairwise_relations
+                        .entry(Self::rel_key(actor, peer_polity))
+                        .or_default();
+                    rel.trust_bps = clamp_bps(rel.trust_bps + e.trust_bps, 0, BPS_SCALE);
+                }
+                if actor == self.player_polity_id {
+                    self.log_chronicle(format!(
+                        "{} {pname}颁行「{}」（{}）。",
+                        stage1_calendar_zh(self.quarter_index),
+                        def.title_zh,
+                        def.domain.short_zh()
+                    ));
+                    if let Some(ph) = phase_up {
+                        self.log_chronicle(format!(
+                            "社会跃迁：{pname}迈入「{}」！",
+                            stage1_phase_name_zh(ph)
+                        ));
+                    }
+                }
+            }
             CausalCommand::SwitchPlayerPolity { polity_id } => {
                 if !self.polities.contains_key(&polity_id) {
                     return Err("unknown polity".to_string());
@@ -1082,6 +1344,10 @@ impl StrategyWorldV2 {
                 market: Default::default(),
                 focus: Default::default(),
                 civ: Default::default(),
+                stage1: crate::v3_stage1_types::Stage1State {
+                    slaves_total: 0,
+                    ..Default::default()
+                },
                 active_event_id: None,
                 ai_enabled: true,
             },
@@ -1176,7 +1442,7 @@ impl StrategyWorldV2 {
                     (
                         m.farm_yield_bonus_bps + ded_farm,
                         m.spoilage_reduction_bps,
-                        m.control_bonus_bps,
+                        m.control_bonus_bps + p.stage1.accounting_control_bonus_bps(),
                         m.army_org_bonus_bps,
                     ),
                 )
@@ -1277,6 +1543,7 @@ impl StrategyWorldV2 {
                 let p = self.polities.get_mut(&pid).expect("checked");
                 p.treasury = p.treasury.saturating_add(tax);
                 p.civ.civic_points = p.civ.civic_points.saturating_add(1);
+                p.stage1.tick_quarter();
                 let (enacted, rev) = p.politics.tick_quarter(p.legitimacy_bps, p.unity_bps, roll);
                 let done = p.focus.tick_quarter();
                 if let Some(def) = done {
@@ -1585,26 +1852,77 @@ impl StrategyWorldV2 {
 
     #[must_use]
     pub fn state_digest(&self) -> String {
+        let total_slaves: i128 = self
+            .polities
+            .values()
+            .map(|p| i128::from(p.stage1.slaves_total))
+            .sum();
+        let total_s1_execs: u32 = self
+            .polities
+            .values()
+            .map(|p| p.stage1.total_executions)
+            .sum();
         let mut buf = format!(
-            "HTM-V2.5-CAUSAL|{}|{}|{}|{}|{}|{}|{}",
+            "HTM-V3.0-STAGE1|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
             self.seed,
             self.quarter_index,
             self.total_population(),
             self.total_war_casualties,
             self.total_grain_and_estate_g(),
             self.total_transit_loss_g,
-            self.polities.len()
+            self.polities.len(),
+            total_slaves,
+            total_s1_execs,
+            self.stage1_grain_net_g,
+            self.wars.len(),
+            self.diplomatic_plays.len(),
+            self.trade_routes.len()
         );
+        for p in self.polities.values() {
+            buf.push_str(&format!(
+                "|P{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
+                p.id,
+                p.treasury,
+                p.legitimacy_bps,
+                p.unity_bps,
+                p.politics.radicals_bps,
+                p.civ.era_score,
+                p.civ.wonders_built,
+                p.stage1.slaves_total,
+                p.stage1.corvee_pool,
+                p.stage1.temple_piety_bps,
+                p.stage1.cowrie_credit,
+                p.stage1.clay_token_level,
+                p.stage1.stage1_phase,
+            ));
+            for id in &p.stage1.executed_ids {
+                buf.push(',');
+                buf.push_str(id);
+            }
+            for (&g, st) in &p.market.goods {
+                buf.push_str(&format!("|G{g:?}:{}", st.stock));
+            }
+        }
+        for (&(a, b), rel) in &self.pairwise_relations {
+            buf.push_str(&format!("|R{a}-{b}:{}:{}", rel.trust_bps, rel.allied));
+        }
         for n in self.nodes.values() {
             buf.push_str(&format!(
-                "|{}:{}:{}:{}:{}:{}:{}",
+                "|N{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
                 n.settlement_id,
                 n.owner_polity,
                 n.grain_stock_g,
                 n.local_estate_wealth_g,
                 n.control_bps,
                 n.loyalty_bps,
-                n.has_canal
+                n.has_canal,
+                n.has_drainage,
+                n.has_pottery,
+                n.has_wonder,
+                n.fort_level,
+                n.road_tier.cost_bps(),
+                n.soil_fertility_bps,
+                n.salinity_bps,
             ));
         }
         sha256(buf)
@@ -1705,5 +2023,144 @@ mod tests {
             .expect("preview");
         assert_eq!(world.state_digest(), before);
         assert_ne!(preview, before);
+    }
+
+    #[test]
+    fn stage1_all_12_domains_execute_with_zero_conservation_error() {
+        use crate::v3_stage1_catalog::all_stage1_actions;
+        use crate::v3_stage1_types::Stage1Domain;
+
+        let mut world = StrategyWorldV2::create(6000).expect("world");
+        // Ensure comfortable resources to test actions across all 12 domains.
+        if let Some(p) = world.polities.get_mut(&1) {
+            p.treasury = 5000;
+            p.stage1.corvee_pool = 300;
+        }
+        if let Some(n) = world.nodes.get_mut(&101) {
+            n.grain_stock_g = 80_000_000;
+        }
+        let digest_before = world.state_digest();
+        // Pick first phase-0/1 action from each of the 12 domains.
+        let mut first_id = String::new();
+        for d in Stage1Domain::ALL {
+            let act = all_stage1_actions()
+                .iter()
+                .find(|a| a.domain == d && a.phase <= 1)
+                .expect("phase 0/1 action exists");
+            if first_id.is_empty() {
+                first_id = act.id.to_string();
+            }
+            world
+                .apply_command(CausalCommand::ExecuteStage1Action {
+                    action_id: act.id.to_string(),
+                    settlement_id: 101,
+                    peer_polity: 2,
+                })
+                .unwrap_or_else(|e| panic!("action {} ({}) failed: {e}", act.id, act.title_zh));
+        }
+        // Cooldown must reject immediate repeat of the same action.
+        assert!(
+            world
+                .apply_command(CausalCommand::ExecuteStage1Action {
+                    action_id: first_id,
+                    settlement_id: 101,
+                    peer_polity: 2,
+                })
+                .is_err()
+        );
+        // Must reject targeting enemy settlement.
+        assert!(
+            world
+                .apply_command(CausalCommand::ExecuteStage1Action {
+                    action_id: "S1-002".to_string(),
+                    settlement_id: 113,
+                    peer_polity: 2,
+                })
+                .is_err()
+        );
+        assert_eq!(world.polities[&1].stage1.executed_ids.len(), 12);
+        assert!(world.polities[&1].stage1.stage1_phase >= 1);
+        assert_ne!(world.state_digest(), digest_before);
+        for _ in 0..8 {
+            assert_eq!(world.step_quarter().unwrap(), (0, 0));
+        }
+    }
+
+    #[test]
+    fn stage1_audit_fixes_block_exploits_and_ai_advances() {
+        let mut world = StrategyWorldV2::create(600001).expect("world");
+        // 1. Phase gating: Phase-5 decree rejected while in Phase 0.
+        assert!(
+            world
+                .apply_command(CausalCommand::ExecuteStage1Action {
+                    action_id: "S1-215".to_string(),
+                    settlement_id: 101,
+                    peer_polity: 2,
+                })
+                .is_err()
+        );
+        // 2. Free-treasury slave exploit blocked when slaves_total < required.
+        if let Some(p) = world.polities.get_mut(&1) {
+            p.stage1.stage1_phase = 5;
+            p.stage1.slaves_total = 0;
+            p.stage1.corvee_pool = 0;
+            if let Some(g) = p.market.goods.get_mut(&StrategicGood::Copper) {
+                g.stock = 0;
+            }
+            if let Some(g) = p.market.goods.get_mut(&StrategicGood::Tin) {
+                g.stock = 0;
+            }
+        }
+        assert!(
+            world
+                .apply_command(CausalCommand::ExecuteStage1Action {
+                    action_id: "S1-237".to_string(),
+                    settlement_id: 101,
+                    peer_polity: 2,
+                })
+                .is_err()
+        );
+        assert!(
+            world
+                .apply_command(CausalCommand::ExecuteStage1Action {
+                    action_id: "S1-239".to_string(),
+                    settlement_id: 101,
+                    peer_polity: 2,
+                })
+                .is_err()
+        );
+        // 3. Negative copper/tin precondition blocked.
+        assert!(
+            world
+                .apply_command(CausalCommand::ExecuteStage1Action {
+                    action_id: "S1-169".to_string(),
+                    settlement_id: 101,
+                    peer_polity: 2,
+                })
+                .is_err()
+        );
+        // 4. Invalid peer_polity blocked on diplomacy decree.
+        assert!(
+            world
+                .apply_command(CausalCommand::ExecuteStage1Action {
+                    action_id: "S1-406".to_string(),
+                    settlement_id: 101,
+                    peer_polity: 0,
+                })
+                .is_err()
+        );
+        // 5. All 5 AI polities escape phase 1 soft-lock with zero conservation error.
+        let mut ai_world = StrategyWorldV2::create(600002).expect("ai world");
+        for _ in 0..160 {
+            assert_eq!(ai_world.step_quarter().unwrap(), (0, 0));
+        }
+        for pid in 2..=6u64 {
+            assert!(
+                ai_world.polities[&pid].stage1.stage1_phase >= 2,
+                "AI polity {pid} stuck at phase {} ({} executed)",
+                ai_world.polities[&pid].stage1.stage1_phase,
+                ai_world.polities[&pid].stage1.executed_ids.len()
+            );
+        }
     }
 }

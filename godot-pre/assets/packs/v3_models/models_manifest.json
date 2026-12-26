@@ -1,0 +1,129 @@
+{
+  "schema": "htm-v3-models-1",
+  "mtl": "stage1_materials.mtl",
+  "count": 12,
+  "total_vertices": 12744,
+  "total_triangles": 4248,
+  "models": [
+    {
+      "id": "neolithic_pit_hut",
+      "file": "neolithic_pit_hut.obj",
+      "title": "半地穴茅草居址",
+      "phase": 0,
+      "pbr_biome": "loess_terrace",
+      "desc": "晚石器聚落常见半地穴圆形居室，木柱围护、茅草锥顶兼设烟孔，冬暖夏凉。",
+      "vertices": 900,
+      "triangles": 300
+    },
+    {
+      "id": "stilt_granary",
+      "file": "stilt_granary.obj",
+      "title": "干栏式木桩公仓",
+      "phase": 1,
+      "pbr_biome": "dense_forest",
+      "desc": "河姆渡与长江流域高脚干栏木仓，架空防潮防鼠并配活动木梯，守护初兴余粮。",
+      "vertices": 1098,
+      "triangles": 366
+    },
+    {
+      "id": "pottery_kiln",
+      "file": "pottery_kiln.obj",
+      "title": "彩陶升焰窑址",
+      "phase": 1,
+      "pbr_biome": "loess_terrace",
+      "desc": "双层陶窑控火烧制彩绘双耳瓶与灰陶储罐，标志着定居手工业与仓储革命。",
+      "vertices": 1170,
+      "triangles": 390
+    },
+    {
+      "id": "irrigation_weir",
+      "file": "irrigation_weir.obj",
+      "title": "木石分水堰闸",
+      "phase": 2,
+      "pbr_biome": "river_bend",
+      "desc": "大河冲积平原引洪灌溉枢纽，以夯土翼堤与活动木闸调配春汛来水。",
+      "vertices": 432,
+      "triangles": 144
+    },
+    {
+      "id": "palisade_tower",
+      "file": "palisade_tower.obj",
+      "title": "木栅了望哨楼",
+      "phase": 2,
+      "pbr_biome": "dense_forest",
+      "desc": "削尖圆木构成的环壕寨墙与角楼瞭望台，抵御游部突袭与保护牲畜。",
+      "vertices": 2304,
+      "triangles": 768
+    },
+    {
+      "id": "rammed_earth_wall",
+      "file": "rammed_earth_wall.obj",
+      "title": "版筑夯土城垣",
+      "phase": 3,
+      "pbr_biome": "loess_terrace",
+      "desc": "收分斜壁板筑城墙配过梁城门与泥砖垛口，象征酋邦向早期城邦跃迁。",
+      "vertices": 486,
+      "triangles": 162
+    },
+    {
+      "id": "jade_altar_terrace",
+      "file": "jade_altar_terrace.obj",
+      "title": "三层玉琮祭坛",
+      "phase": 3,
+      "pbr_biome": "mountain_pass",
+      "desc": "良渚风格三重圆台祭坛与四方石阶，顶端伫立玉琮礼柱与青铜火盆。",
+      "vertices": 1908,
+      "triangles": 636
+    },
+    {
+      "id": "copper_foundry",
+      "file": "copper_foundry.obj",
+      "title": "鼓风冶铜作坊",
+      "phase": 3,
+      "pbr_biome": "foothills",
+      "desc": "铜石并用期封闭庭院冶炼炉，陶管鼓风铸造铜斧与牛皮形铜锭储备。",
+      "vertices": 612,
+      "triangles": 204
+    },
+    {
+      "id": "ziggurat_temple",
+      "file": "ziggurat_temple.obj",
+      "title": "三阶泥砖神塔",
+      "phase": 5,
+      "pbr_biome": "alluvial_fan",
+      "desc": "乌鲁克/苏美尔风格层叠泥砖圣塔，三重祭道直抵山顶神庙，彰显早期奴隶城邦秩序。",
+      "vertices": 702,
+      "triangles": 234
+    },
+    {
+      "id": "stone_quay_dock",
+      "file": "stone_quay_dock.obj",
+      "title": "石砌河港码头",
+      "phase": 4,
+      "pbr_biome": "coastal_delta",
+      "desc": "梯级青石河岸码头配系船石墩、木栈桥与遮阳货棚，支撑易物早市与漕运。",
+      "vertices": 1386,
+      "triangles": 462
+    },
+    {
+      "id": "reed_river_boat",
+      "file": "reed_river_boat.obj",
+      "title": "束苇曲首河舟",
+      "phase": 2,
+      "pbr_biome": "marsh_edge",
+      "desc": "弯月形捆扎芦苇平底驳船，前后翘首破浪，装载陶罐粮袋通航河网。",
+      "vertices": 972,
+      "triangles": 324
+    },
+    {
+      "id": "standing_stone_dial",
+      "file": "standing_stone_dial.obj",
+      "title": "立石日晷观象圈",
+      "phase": 4,
+      "pbr_biome": "highland_steppe",
+      "desc": "十二方位立石与中心测影方尖碑，校正春分夏至农时与汛期预警历法。",
+      "vertices": 774,
+      "triangles": 258
+    }
+  ]
+}
