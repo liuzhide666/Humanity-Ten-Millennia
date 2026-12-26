@@ -26,16 +26,21 @@ func font(key: String) -> Font:
 		return fonts[key]
 	var kind := "Serif" if key == "title" else "Sans"
 	var path := ROOT + "fonts/HTMValley%s.otf" % kind
-	var builtin := SystemFont.new()
-	builtin.font_names = ["Noto %s CJK SC" % kind, "Microsoft YaHei", "Noto Sans"]
-	var file_font: Font = load(path) if ResourceLoader.exists(path) else builtin
+	var file_font: Font = load(path) if ResourceLoader.exists(path) else null
+	if file_font == null:
+		var fallback := SystemFont.new()
+		fallback.font_names = ["Noto %s CJK SC" % kind, "Microsoft YaHei", "SimSun", "Segoe UI", "Noto Sans", "Arial"]
+		file_font = fallback
+	elif file_font.fallbacks.is_empty():
+		var fallback := SystemFont.new()
+		fallback.font_names = ["Noto %s CJK SC" % kind, "Microsoft YaHei", "SimSun", "Segoe UI", "Noto Sans", "Arial"]
+		file_font.fallbacks = [fallback]
 	if key == "numeric":
 		var numbers := FontVariation.new()
 		numbers.base_font = file_font
 		numbers.opentype_features = {"tnum":1}
 		fonts[key] = numbers
 	else:
-		file_font.fallbacks = [builtin] if file_font != builtin else []
 		fonts[key] = file_font
 	return fonts[key]
 
