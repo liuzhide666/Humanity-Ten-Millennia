@@ -420,6 +420,90 @@ impl HtmWorld {
         serialize(&causal_snapshot_json(world, (0, 0), None))
     }
 
+    /// Return static catalog of HoI4 Focus Tree, Laws, Events, Traditions & Dedications.
+    #[func]
+    fn v2_static_catalog(&self) -> GString {
+        use civ_gameplay_proto::{
+            events_epochs_civ::{ALL_TRADITIONS, DEDICATIONS, EVENT_LIBRARY, tradition_name_zh},
+            focus_tree_hoi4::{FOCUS_DEFS, FocusBranch},
+            politics_vic3::{ALL_LAW_SLOTS, law_slot_name_zh, law_tier_name_zh},
+        };
+        let branches: Vec<serde_json::Value> = FocusBranch::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, b)| serde_json::json!({"index": i, "id": format!("{b:?}"), "name": b.name_zh()}))
+            .collect();
+        let focuses: Vec<serde_json::Value> = FOCUS_DEFS
+            .iter()
+            .map(|f| {
+                serde_json::json!({
+                    "id": f.id,
+                    "title": f.title_zh,
+                    "desc": f.desc_zh,
+                    "branch": format!("{:?}", f.branch),
+                    "branch_idx": FocusBranch::ALL.iter().position(|b| *b == f.branch).unwrap_or(0),
+                    "tier": f.tier,
+                    "duration_q": f.duration_q,
+                    "prereq": f.prereq,
+                    "excl": f.mutually_exclusive.unwrap_or(""),
+                    "era_score": f.reward.era_score,
+                    "treasury": f.reward.treasury,
+                    "grain_t": f.reward.grain_t,
+                })
+            })
+            .collect();
+        let laws: Vec<serde_json::Value> = ALL_LAW_SLOTS
+            .iter()
+            .map(|&s| {
+                serde_json::json!({
+                    "slot": format!("{s:?}"),
+                    "name": law_slot_name_zh(s),
+                    "tiers": [law_tier_name_zh(s, 0), law_tier_name_zh(s, 1), law_tier_name_zh(s, 2)],
+                })
+            })
+            .collect();
+        let events: Vec<serde_json::Value> = EVENT_LIBRARY
+            .iter()
+            .map(|e| {
+                let choices: Vec<serde_json::Value> = e
+                    .choices
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, c)| {
+                        serde_json::json!({
+                            "idx": idx,
+                            "label": c.label_zh,
+                            "desc": c.desc_zh,
+                        })
+                    })
+                    .collect();
+                serde_json::json!({
+                    "id": e.id,
+                    "title": e.title_zh,
+                    "body": e.body_zh,
+                    "min_epoch": e.min_epoch,
+                    "choices": choices,
+                })
+            })
+            .collect();
+        let traditions: Vec<serde_json::Value> = ALL_TRADITIONS
+            .iter()
+            .map(|&t| serde_json::json!({"id": format!("{t:?}"), "name": tradition_name_zh(t)}))
+            .collect();
+        let dedications: Vec<serde_json::Value> = DEDICATIONS
+            .iter()
+            .map(|d| serde_json::json!({"id": d.id, "title": d.title_zh, "desc": d.desc_zh}))
+            .collect();
+        serialize(&serde_json::json!({
+            "branches": branches,
+            "focuses": focuses,
+            "laws": laws,
+            "events": events,
+            "traditions": traditions,
+            "dedications": dedications,
+        }))
+    }
+
     /// Read-only deterministic fork preview digest for a candidate `CausalCommand`.
     #[func]
     fn v2_causal_preview(&self, wire: GString, quarters: i64) -> GString {
@@ -449,12 +533,24 @@ fn causal_snapshot_json(
     last_err: (i64, i64),
     note: Option<&str>,
 ) -> serde_json::Value {
+    use civ_gameplay_proto::{
+        events_epochs_civ::{age_name_zh, find_event},
+        market_vic3::{base_price_of, good_name_zh},
+        politics_vic3::{ALL_LAW_SLOTS, law_slot_name_zh, law_tier_name_zh, stratum_name_zh},
+    };
+    use civ_protocol::v2::StrategicGood;
+
     let mut basins = vec![serde_json::json!({}); 6];
     let mut basin_pop = [0i64; 6];
     let mut basin_grain = [0i128; 6];
     let mut basin_estate = [0i128; 6];
     let mut basin_nodes = [0usize; 6];
     let mut sample_nodes = Vec::with_capacity(64);
+    let mut polity_pop: std::collections::BTreeMap<u64, i64> = std::collections::BTreeMap::new();
+    let mut polity_nodes: std::collections::BTreeMap<u64, usize> =
+        std::collections::BTreeMap::new();
+    let mut polity_troops: std::collections::BTreeMap<u64, i64> = std::collections::BTreeMap::new();
+
     for (&sid, node) in &world.nodes {
         let meta = &world.map.nodes[&civ_gameplay_proto::topology::SettlementId(sid)];
         let b = (meta.basin as usize).min(5);
@@ -462,21 +558,47 @@ fn causal_snapshot_json(
         basin_grain[b] += i128::from(node.grain_stock_g);
         basin_estate[b] += i128::from(node.local_estate_wealth_g);
         basin_nodes[b] += 1;
+        *polity_pop.entry(node.owner_polity).or_insert(0) += node.total_pop();
+        *polity_nodes.entry(node.owner_polity).or_insert(0) += 1;
+        *polity_troops.entry(node.owner_polity).or_insert(0) += node.army.total_troops();
         sample_nodes.push(serde_json::json!({
             "id": sid,
             "name": meta.name_zh,
             "basin": b,
+            "biome": format!("{:?}", meta.biome),
+            "x": meta.x,
+            "y": meta.y,
+            "elev": meta.elevation_m,
+            "owner": node.owner_polity,
             "pop": node.total_pop(),
             "grain_g": node.grain_stock_g,
             "estate_g": node.local_estate_wealth_g,
             "control_bps": node.control_bps,
+            "loyalty_bps": node.loyalty_bps,
+            "local_grain_price": node.local_grain_price_coins,
             "soil_bps": node.soil_fertility_bps,
             "salinity_bps": node.salinity_bps,
             "canal": node.has_canal,
+            "wonder": node.has_wonder,
+            "fort": node.fort_level,
             "road": format!("{:?}", node.road_tier),
             "troops": node.army.total_troops(),
+            "org_bps": node.army.org_bps,
+            "pm_id": node.line.active_pm_id,
         }));
     }
+
+    let mut edges = Vec::new();
+    for e in world.map.topology.all_edges() {
+        if e.from.0 < e.to.0 {
+            edges.push(serde_json::json!([
+                e.from.0,
+                e.to.0,
+                format!("{:?}", e.kind)
+            ]));
+        }
+    }
+
     let names = civ_gameplay_proto::world_gen_v2::BASINS;
     for b in 0..6 {
         basins[b] = serde_json::json!({
@@ -488,6 +610,207 @@ fn causal_snapshot_json(
             "estate_t": (basin_estate[b] as f64) / 1_000_000.0,
         });
     }
+
+    let polities_json: Vec<serde_json::Value> = world
+        .polities
+        .values()
+        .map(|p| {
+            let goods_arr: Vec<serde_json::Value> = StrategicGood::ALL
+                .iter()
+                .filter_map(|&g| {
+                    let st = p.market.goods.get(&g)?;
+                    Some(serde_json::json!({
+                        "id": format!("{g:?}"),
+                        "name": good_name_zh(g),
+                        "base": base_price_of(g),
+                        "price": st.price_coins,
+                        "ratio_bps": st.price_ratio_bps,
+                        "buy": st.buy_orders,
+                        "sell": st.sell_orders,
+                        "shortage_bps": st.shortage_penalty_bps,
+                        "tariff_bps": st.tariff_bps,
+                        "stock": st.stock,
+                    }))
+                })
+                .collect();
+            let ig_arr: Vec<serde_json::Value> = p
+                .politics
+                .strata
+                .clout_bps
+                .iter()
+                .map(|(&k, &clout)| {
+                    let sat = p.politics.strata.satisfaction_bps.get(&k).copied().unwrap_or(5000);
+                    serde_json::json!({
+                        "id": format!("{k:?}"),
+                        "name": stratum_name_zh(k),
+                        "clout_bps": clout,
+                        "sat_bps": sat,
+                    })
+                })
+                .collect();
+            let law_tiers: Vec<serde_json::Value> = ALL_LAW_SLOTS
+                .iter()
+                .map(|&s| {
+                    let tier = p.politics.tier_of(s);
+                    serde_json::json!({
+                        "slot": format!("{s:?}"),
+                        "name": law_slot_name_zh(s),
+                        "tier": tier,
+                        "tier_name": law_tier_name_zh(s, tier),
+                    })
+                })
+                .collect();
+            let active_law = p.politics.active_enactment.as_ref().map(|a| {
+                serde_json::json!({
+                    "slot": format!("{:?}", a.slot),
+                    "name": law_slot_name_zh(a.slot),
+                    "target_tier": a.target_tier,
+                    "phase": a.phase.label_zh(),
+                    "progress_bps": a.progress_bps,
+                    "success_bps": a.success_chance_bps,
+                    "advance_bps": a.advance_chance_bps,
+                    "debate_bps": a.debate_chance_bps,
+                    "stall_bps": a.stall_chance_bps,
+                    "setbacks": a.setbacks,
+                })
+            });
+            let movements: Vec<serde_json::Value> = p
+                .politics
+                .movements
+                .iter()
+                .map(|mv| {
+                    serde_json::json!({
+                        "stratum": format!("{:?}", mv.stratum),
+                        "stratum_name": stratum_name_zh(mv.stratum),
+                        "slot_name": law_slot_name_zh(mv.target_slot),
+                        "support_bps": mv.support_bps,
+                        "activism_bps": mv.activism_bps,
+                    })
+                })
+                .collect();
+            let active_evt = p.active_event_id.as_deref().and_then(find_event).map(|e| {
+                serde_json::json!({
+                    "id": e.id,
+                    "title": e.title_zh,
+                    "body": e.body_zh,
+                })
+            });
+            let rel_player = if p.id == world.player_polity_id {
+                None
+            } else {
+                let (a, b) = if p.id < world.player_polity_id {
+                    (p.id, world.player_polity_id)
+                } else {
+                    (world.player_polity_id, p.id)
+                };
+                world.pairwise_relations.get(&(a, b)).map(|r| {
+                    serde_json::json!({
+                        "trust_bps": r.trust_bps,
+                        "favors_bps": r.favors_owed_bps,
+                        "ae_bps": r.ae_bps,
+                        "allied": r.allied,
+                        "at_war": world.are_at_war(world.player_polity_id, p.id),
+                        "embargo": world.embargoes.contains(&(a, b)),
+                    })
+                })
+            };
+            serde_json::json!({
+                "id": p.id,
+                "name": p.name_zh,
+                "color": p.color_hex,
+                "personality": p.personality.label_zh(),
+                "capital": p.capital_node,
+                "treasury": p.treasury,
+                "legitimacy_bps": p.legitimacy_bps,
+                "unity_bps": p.unity_bps,
+                "radicals_bps": p.politics.radicals_bps,
+                "loyalists_bps": p.politics.loyalists_bps,
+                "cooldown_q": p.politics.cancel_cooldown_q,
+                "is_rebel": p.is_rebel,
+                "ai_enabled": p.ai_enabled,
+                "nodes": polity_nodes.get(&p.id).copied().unwrap_or(0),
+                "pop": polity_pop.get(&p.id).copied().unwrap_or(0),
+                "troops": polity_troops.get(&p.id).copied().unwrap_or(0),
+                "gdp": p.market.gdp_estimate,
+                "mapi_bps": p.market.base_mapi_bps,
+                "tariff_rev": p.market.tariff_revenue_last_q,
+                "age": age_name_zh(p.civ.age),
+                "era_score": p.civ.era_score,
+                "civic_points": p.civ.civic_points,
+                "wonders": p.civ.wonders_built,
+                "dedication": p.civ.active_dedication.clone().unwrap_or_default(),
+                "traditions": p.civ.unlocked_traditions.iter().map(|t| format!("{t:?}")).collect::<Vec<_>>(),
+                "focus_active": p.focus.active_id.clone().unwrap_or_default(),
+                "focus_elapsed": p.focus.elapsed_q,
+                "focus_total": p.focus.total_q,
+                "focus_completed": p.focus.completed.iter().cloned().collect::<Vec<_>>(),
+                "goods": goods_arr,
+                "igs": ig_arr,
+                "law_tiers": law_tiers,
+                "active_law": active_law,
+                "movements": movements,
+                "active_event": active_evt,
+                "rel_to_player": rel_player,
+            })
+        })
+        .collect();
+
+    let plays_json: Vec<serde_json::Value> = world
+        .diplomatic_plays
+        .iter()
+        .filter(|p| !p.resolved)
+        .map(|p| {
+            serde_json::json!({
+                "id": p.id,
+                "initiator": p.initiator,
+                "target": p.target,
+                "demand": p.demand.label_zh(),
+                "escalation": p.escalation,
+                "init_maneuvers": p.initiator_maneuvers,
+                "targ_maneuvers": p.target_maneuvers,
+                "init_side": p.initiator_side.iter().copied().collect::<Vec<_>>(),
+                "targ_side": p.target_side.iter().copied().collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+
+    let wars_json: Vec<serde_json::Value> = world
+        .wars
+        .iter()
+        .map(|w| {
+            serde_json::json!({
+                "id": w.id,
+                "attackers": w.attackers.iter().copied().collect::<Vec<_>>(),
+                "defenders": w.defenders.iter().copied().collect::<Vec<_>>(),
+                "demand": w.demand.label_zh(),
+                "warscore_bps": w.warscore_bps,
+                "att_ex_bps": w.attacker_exhaustion_bps,
+                "def_ex_bps": w.defender_exhaustion_bps,
+                "att_posture": w.attacker_posture.label_zh(),
+                "def_posture": w.defender_posture.label_zh(),
+                "contested_node": w.contested_node.unwrap_or(0),
+                "siege_bps": w.siege_progress_bps,
+                "quarters": w.quarters_elapsed,
+                "casualties": w.total_casualties,
+            })
+        })
+        .collect();
+
+    let routes_json: Vec<serde_json::Value> = world
+        .trade_routes
+        .iter()
+        .map(|r| {
+            serde_json::json!({
+                "id": r.id,
+                "from": r.from_polity,
+                "to": r.to_polity,
+                "good": good_name_zh(r.good),
+                "volume": r.volume,
+                "active": r.active,
+            })
+        })
+        .collect();
+
     serde_json::json!({
         "ok": true,
         "seed": world.seed.to_string(),
@@ -496,11 +819,16 @@ fn causal_snapshot_json(
         "epoch_index": world.epoch.index(),
         "epoch_title": world.epoch.title_zh(),
         "epoch_audio": world.epoch.audio_slot(),
+        "player_polity_id": world.player_polity_id,
         "legitimacy_bps": world.legitimacy_bps,
         "unity_bps": world.unity_bps,
         "total_pop": world.total_population(),
         "total_grain_and_estate_g": world.total_grain_and_estate_g().to_string(),
         "total_transit_loss_g": world.total_transit_loss_g,
+        "total_war_casualties": world.total_war_casualties,
+        "total_secessions": world.total_secessions,
+        "total_wars_fought": world.total_wars_fought,
+        "ai_commands": world.ai_commands_executed,
         "pop_err": last_err.0,
         "grain_err_g": last_err.1,
         "commands": world.command_count,
@@ -508,6 +836,12 @@ fn causal_snapshot_json(
         "digest": world.state_digest(),
         "basins": basins,
         "nodes": sample_nodes,
+        "edges": edges,
+        "polities": polities_json,
+        "plays": plays_json,
+        "wars": wars_json,
+        "trade_routes": routes_json,
+        "chronicle": world.chronicle,
         "note": note.unwrap_or(""),
     })
 }

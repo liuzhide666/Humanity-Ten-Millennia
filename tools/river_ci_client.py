@@ -138,6 +138,8 @@ def main() -> None:
                    help="export and boot the native executable too; uses official 4.7.2 templates")
     p.add_argument("--package-out", type=Path,
                    help="optional directory to copy the verified native export into")
+    p.add_argument("--extra-assets", type=Path,
+                   help="optional generated asset packs root to merge into assets/packs before import/export")
     a = p.parse_args()
     win = os.name == "nt"
     with tempfile.TemporaryDirectory(prefix="htm-godot-ci-") as area:
@@ -153,6 +155,11 @@ def main() -> None:
         with tarfile.open(fileobj=io.BytesIO(source)) as tar:
             tar.extractall(temp, filter="data")
         (temp/a.project.resolve().name).rename(project)
+        if a.extra_assets is not None and a.extra_assets.is_dir():
+            dest_packs = project / "assets" / "packs"
+            dest_packs.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(a.extra_assets.resolve(), dest_packs, dirs_exist_ok=True)
+            print(f"Merged extra assets from {a.extra_assets} into {dest_packs}")
         product = a.binaries.resolve()
         dll = "civ_gdext.dll" if win else "libciv_gdext.so"
         runner = "civ-proto-sim.exe" if win else "civ-proto-sim"
@@ -179,7 +186,7 @@ def main() -> None:
         if "4.7.2.stable.official.ed1daf0bf" not in version:
             raise ValueError("unexpected Godot runtime " + version)
         root=[editor,"--headless","--audio-driver","Dummy","--path",project]
-        run_checked([*root,"--import"],evidence/"import.log",env,timeout=420)
+        run_checked([*root,"--import"],evidence/"import.log",env,timeout=900)
         for script, expected in PROBES.items():
             output=run_checked([*root,"--script",f"res://qa/{script}.gd"],evidence/(script+".log"),env,timeout=120)
             if not all(needle in output for needle in expected):
@@ -205,7 +212,7 @@ def main() -> None:
         out=temp/"play"
         out.mkdir()
         exe=out/("Humanity.exe" if win else "Humanity")
-        run_checked([*root,"--export-release","Windows Desktop" if win else "Linux Desktop",exe],evidence/"package-export.log",env,timeout=450)
+        run_checked([*root,"--export-release","Windows Desktop" if win else "Linux Desktop",exe],evidence/"package-export.log",env,timeout=900)
         shutil.copy2(product/runner,out/runner)
         if sha(out/dll)!=sha(product/dll):
             raise ValueError("packaged GDExtension does not match the native build")

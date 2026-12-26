@@ -1,4 +1,4 @@
-name: V2.0 Formal Release (Linux & Windows)
+name: V2.5 Formal Release (Linux & Windows)
 
 on:
   workflow_dispatch:
@@ -8,13 +8,13 @@ on:
         required: false
         type: string
       release_tag:
-        description: "Release tag to attach assets to (defaults to v2.0.0)"
+        description: "Release tag to attach assets to (defaults to v2.5.0)"
         required: false
-        default: "v2.0.0"
+        default: "v2.5.0"
         type: string
   push:
     tags:
-      - "v2.0.*"
+      - "v2.*"
 
 permissions:
   contents: write
@@ -26,6 +26,7 @@ env:
 jobs:
   build-and-verify:
     name: Build, Verify & Export (${{ matrix.platform }})
+    if: ${{ inputs.existing_run_id == '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -67,7 +68,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: v2-rel-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          key: v25-rel-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
 
       - name: Module dependency boundary & format check
         run: |
@@ -89,57 +90,79 @@ jobs:
           cp "$d/${{ matrix.dll }}" "$d/civ-vault${{ matrix.ext }}" "$d/civ-headless${{ matrix.ext }}" "$d/civ-proto-sim${{ matrix.ext }}" staging/binaries/
           (cd staging/binaries && sha256sum *) | tee staging/binaries.sha256
 
-      - name: Run full release workspace tests (QA1, Millennia SLA, Causal, Epoch, SAVE V3, 100-seed audit)
+      - name: Run full release workspace tests (QA1, Millennia SLA, Multi-Polity AI, SAVE V3, 100-seed audit)
         run: |
           set -euo pipefail
           cargo test --workspace --locked --release --target ${{ matrix.target }} -- --nocapture
           cargo run --locked --release --target ${{ matrix.target }} -p civ-gameplay-proto --bin civ-proto-sim
 
-      - name: Verify Godot 4.7.2 client, export native binary, and run 2,000-quarter smoke proof
+      - name: Generate genuine V2.5 audio stems, PBR biome textures & encyclopedia
         run: |
           set -euo pipefail
-          pkg="dist/HTM_V2.0_${{ matrix.platform }}"
-          python -B tools/river_ci_client.py godot-pre staging/binaries staging/evidence --export-run --package-out "$pkg"
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg python3-numpy python3-pil
+            PYBIN="$(command -v python3)"
+            if ! "$PYBIN" -c "import numpy, PIL" >/dev/null 2>&1; then
+              PYBIN="/usr/bin/python3"
+            fi
+            "$PYBIN" -B tools/generate_v2_assets.py --out staging/extra-assets --preset release
+          else
+            if ! command -v ffmpeg >/dev/null 2>&1; then
+              choco install -y ffmpeg --no-progress
+            fi
+            python -m pip install --quiet numpy Pillow
+            python -B tools/generate_v2_assets.py --out staging/extra-assets --preset release
+          fi
+          du -sh staging/extra-assets/*
+
+      - name: Verify Godot 4.7.2 client, export native binary with full V2.5 assets, and run smoke proofs
+        run: |
+          set -euo pipefail
+          pkg="dist/HTM_V2.5_${{ matrix.platform }}"
+          python -B tools/river_ci_client.py godot-pre staging/binaries staging/evidence --export-run --extra-assets staging/extra-assets --package-out "$pkg"
           cp staging/binaries/civ-headless${{ matrix.ext }} "$pkg/"
           cp staging/binaries/civ-vault${{ matrix.ext }} "$pkg/"
           cp staging/binaries/civ-proto-sim${{ matrix.ext }} "$pkg/"
           cp THIRD-PARTY.md README_V2_PLAYTEST.md "$pkg/"
           cp -r licenses "$pkg/"
-          mkdir -p "$pkg/custom_audio"
-          cp godot-pre/assets/packs/custom_audio/manifest.json godot-pre/assets/packs/custom_audio/README.md "$pkg/custom_audio/"
+          mkdir -p "$pkg/custom_audio" "$pkg/v2_lore"
+          cp staging/extra-assets/custom_audio/manifest.json godot-pre/assets/packs/custom_audio/README.md "$pkg/custom_audio/"
+          cp staging/extra-assets/v2_lore/encyclopedia_zh.json "$pkg/v2_lore/"
           python - <<'PY'
           import hashlib, pathlib, zipfile
-          pkg = pathlib.Path("dist/HTM_V2.0_${{ matrix.platform }}")
-          out = pathlib.Path("dist/HTM_V2.0_${{ matrix.platform }}.zip")
+          pkg = pathlib.Path("dist/HTM_V2.5_${{ matrix.platform }}")
+          out = pathlib.Path("dist/HTM_V2.5_${{ matrix.platform }}.zip")
           with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
               for f in sorted(pkg.rglob("*")):
                   if f.is_file():
                       zf.write(f, f.relative_to(pkg.parent))
           h = hashlib.sha256(out.read_bytes()).hexdigest()
-          pathlib.Path("dist/HTM_V2.0_${{ matrix.platform }}.zip.sha256").write_text(f"{h}  {out.name}\n", encoding="utf-8")
-          print(f"PACKAGED {out.name} ({out.stat().st_size} bytes) sha256={h}")
+          pathlib.Path("dist/HTM_V2.5_${{ matrix.platform }}.zip.sha256").write_text(f"{h}  {out.name}\n", encoding="utf-8")
+          unpacked = sum(f.stat().st_size for f in pkg.rglob("*") if f.is_file())
+          print(f"PACKAGED {out.name} zip={out.stat().st_size} bytes unpacked={unpacked} bytes sha256={h}")
           PY
 
       - name: Upload packaged release artifact
         uses: actions/upload-artifact@v4
         with:
-          name: HTM_V2.0_${{ matrix.platform }}
+          name: HTM_V2.5_${{ matrix.platform }}
           path: |
-            dist/HTM_V2.0_${{ matrix.platform }}.zip
-            dist/HTM_V2.0_${{ matrix.platform }}.zip.sha256
+            dist/HTM_V2.5_${{ matrix.platform }}.zip
+            dist/HTM_V2.5_${{ matrix.platform }}.zip.sha256
           if-no-files-found: error
 
       - name: Upload verification evidence
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: v2-release-evidence-${{ matrix.platform }}
+          name: v25-release-evidence-${{ matrix.platform }}
           path: staging/evidence/
           retention-days: 14
 
   publish-release:
     name: Publish GitHub Release (Windows & Linux)
-    if: ${{ always() && (needs.build-and-verify.result == 'success' || needs.build-and-verify.result == 'skipped') && (startsWith(github.ref, 'refs/tags/v2.0.') || inputs.existing_run_id != '') }}
+    if: ${{ always() && (needs.build-and-verify.result == 'success' || needs.build-and-verify.result == 'skipped') && (startsWith(github.ref, 'refs/tags/v2.') || inputs.existing_run_id != '') }}
     needs: [build-and-verify]
     runs-on: ubuntu-24.04
     steps:
@@ -147,7 +170,7 @@ jobs:
         if: ${{ inputs.existing_run_id == '' }}
         uses: actions/download-artifact@v4
         with:
-          pattern: HTM_V2.0_*
+          pattern: HTM_V2.5_*
           path: release-assets
           merge-multiple: true
 
@@ -158,7 +181,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release-assets
-          gh run download "${{ inputs.existing_run_id }}" -R "${{ github.repository }}" -p "HTM_V2.0_*" -D release-assets
+          gh run download "${{ inputs.existing_run_id }}" -R "${{ github.repository }}" -p "HTM_V2.5_*" -D release-assets
           find release-assets -type f -exec mv -t release-assets {} +
 
       - name: List & verify downloaded checksums
@@ -166,10 +189,10 @@ jobs:
           set -euo pipefail
           cd release-assets
           ls -lh
-          sha256sum -c HTM_V2.0_Linux_x64.zip.sha256
-          sha256sum -c HTM_V2.0_Windows_x64.zip.sha256
+          sha256sum -c HTM_V2.5_Linux_x64.zip.sha256
+          sha256sum -c HTM_V2.5_Windows_x64.zip.sha256
 
-      - name: Upload both V2.0 deliverables to GitHub Release
+      - name: Upload both V2.5 deliverables to GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -177,18 +200,17 @@ jobs:
           TAG="${{ inputs.release_tag || github.ref_name }}"
           if gh release view "$TAG" -R "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$TAG" -R "${{ github.repository }}" --clobber \
-              release-assets/HTM_V2.0_Windows_x64.zip \
-              release-assets/HTM_V2.0_Windows_x64.zip.sha256 \
-              release-assets/HTM_V2.0_Linux_x64.zip \
-              release-assets/HTM_V2.0_Linux_x64.zip.sha256
+              release-assets/HTM_V2.5_Windows_x64.zip \
+              release-assets/HTM_V2.5_Windows_x64.zip.sha256 \
+              release-assets/HTM_V2.5_Linux_x64.zip \
+              release-assets/HTM_V2.5_Linux_x64.zip.sha256
           else
             gh release create "$TAG" -R "${{ github.repository }}" \
-              release-assets/HTM_V2.0_Windows_x64.zip \
-              release-assets/HTM_V2.0_Windows_x64.zip.sha256 \
-              release-assets/HTM_V2.0_Linux_x64.zip \
-              release-assets/HTM_V2.0_Linux_x64.zip.sha256 \
-              --title "《文明纪元：人类万年史》 V2.0 正式版 ($TAG)" \
-              --notes "正式发布 V2.0 双端原生完整客户端（Windows x64 + Linux x64）。"
+              release-assets/HTM_V2.5_Windows_x64.zip \
+              release-assets/HTM_V2.5_Windows_x64.zip.sha256 \
+              release-assets/HTM_V2.5_Linux_x64.zip \
+              release-assets/HTM_V2.5_Linux_x64.zip.sha256 \
+              --title "《文明纪元：人类万年史》 V2.5 大战略正式版 ($TAG)" \
+              --notes "V2.5 多邦国大战略正式版：64 聚落可交互大陆沙盘（10 大镜头）、HoI4 风格 35 项国策树 DAG、维多利亚 3 动态 8 商品市场与 MAPI、五大阶层三阶段立法与激进革命、外交博弈/前线战区/围城/多条款和约、文明 6 忠诚度叛藩独立、全邦国自主 AI、40 首分纪元立体声配乐 + 6 环境音效 + 12 SFX + 10 组无缝 PBR 生物群落贴图 + 6 幅定制原画。"
           fi
           gh release view "$TAG" -R "${{ github.repository }}" --json tagName,url,assets
-

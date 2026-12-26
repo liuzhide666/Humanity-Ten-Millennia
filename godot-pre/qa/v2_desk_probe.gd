@@ -1,6 +1,7 @@
 extends SceneTree
-## Headless QA probe verifying the V2.0 64-node Millennia desk, causal commands,
-## preview_fork non-mutation, zero conservation error, and clean exit.
+## Headless QA probe verifying the V2.5 Multi-Polity Grand Strategy Cockpit:
+## 64-node continental map, 8 tabs, HoI4 focus tree selection, Vic3 law enactment,
+## diplomatic play, multi-polity AI activity, preview_fork non-mutation, zero conservation error, and clean exit.
 
 var failed := false
 
@@ -23,14 +24,23 @@ func run() -> void:
 		game.drain_and_quit(1)
 		return
 	check(desk.snap.get("nodes", []).size() == 64, "64 settlement nodes loaded")
+	check(desk.snap.get("polities", []).size() >= 6, "6 starting polities loaded")
+	check(desk.tabs.get_tab_count() == 8, "8 grand strategy tabs present")
 	var initial_digest: String = str(desk.snap.digest)
 	desk._run_preview()
 	await process_frame
 	check(str(desk.snap.digest) == initial_digest, "preview_fork leaves live world untouched")
+	desk._send_cmd({"SelectFocus": {"focus_id": "HYD_1_DIKE"}}, "启动国策")
+	await process_frame
+	desk._send_cmd({"StartLawEnactment": {"slot": "Power", "target_tier": 1}}, "提案政权改革")
+	await process_frame
+	desk._send_cmd({"StartDiplomaticPlay": {"target_polity": 2, "demand": "OpenMarket"}}, "发起外交博弈")
+	await process_frame
 	desk._send_cmd({"IrrigateAndFortifyGranary": {"settlement_id": 101}}, "修渠高仓稳控")
 	desk._advance(40)
 	await process_frame
 	check(int(desk.snap.quarter) == 40, "decade cruise advanced 40 quarters")
+	check(int(desk.snap.ai_commands) > 10, "multi-polity AI executed decisions")
 	check(int(desk.snap.pop_err) == 0 and int(desk.snap.grain_err_g) == 0, "zero pop and grain conservation error")
 	game._toggle_v2_desk()
 	await process_frame
