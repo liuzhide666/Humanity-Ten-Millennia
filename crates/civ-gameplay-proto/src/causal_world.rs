@@ -726,6 +726,17 @@ impl StrategyWorldV2 {
                 if actor == peer_polity || !self.polities.contains_key(&peer_polity) {
                     return Err("invalid trade partner".to_string());
                 }
+                if self.epoch.index() == 0
+                    && !matches!(
+                        good,
+                        StrategicGood::Timber
+                            | StrategicGood::StoneClay
+                            | StrategicGood::Copper
+                            | StrategicGood::Tin
+                    )
+                {
+                    return Err("第一阶段只开放木材、石陶、红铜与锡的商路".into());
+                }
                 if self.embargoes.contains(&Self::rel_key(actor, peer_polity)) {
                     return Err("trade blocked by embargo".to_string());
                 }
@@ -874,6 +885,17 @@ impl StrategyWorldV2 {
                 third_party,
                 offer,
             } => {
+                if !self.polities.contains_key(&third_party) || actor == third_party {
+                    return Err("第三方政体无效".into());
+                }
+                if matches!(offer, SwayOffer::CallAlly)
+                    && !self
+                        .pairwise_relations
+                        .get(&Self::rel_key(actor, third_party))
+                        .is_some_and(|r| r.allied)
+                {
+                    return Err("仅能号召现有盟友".into());
+                }
                 let Some(play) = self
                     .diplomatic_plays
                     .iter_mut()
@@ -944,6 +966,8 @@ impl StrategyWorldV2 {
                     war.attacker_posture = posture;
                 } else if war.defenders.contains(&actor) {
                     war.defender_posture = posture;
+                } else {
+                    return Err("局外人不能指挥战区".into());
                 }
             }
             CausalCommand::OfferPeace { war_id, terms } => {
@@ -1032,14 +1056,18 @@ impl StrategyWorldV2 {
                     .nodes
                     .get_mut(&settlement_id)
                     .ok_or_else(|| format!("unknown settlement {settlement_id}"))?;
-                node.army.mobilize(&mut node.age_quarters, troops);
+                if node.army.mobilize(&mut node.age_quarters, troops) == 0 {
+                    return Err("没有可征调人口".into());
+                }
             }
             CausalCommand::DemobilizeCohort { settlement_id } => {
                 let node = self
                     .nodes
                     .get_mut(&settlement_id)
                     .ok_or_else(|| format!("unknown settlement {settlement_id}"))?;
-                node.army.demobilize_all(&mut node.age_quarters);
+                if node.army.demobilize_all(&mut node.age_quarters) == 0 {
+                    return Err("没有可复员兵员".into());
+                }
             }
             CausalCommand::SwitchProductionMethod {
                 settlement_id,
@@ -1050,6 +1078,9 @@ impl StrategyWorldV2 {
                     .nodes
                     .get_mut(&settlement_id)
                     .ok_or_else(|| format!("unknown settlement {settlement_id}"))?;
+                if !matches!(pm_id, 1 | 2) || family_id != 1 || node.line.active_pm_id == pm_id {
+                    return Err("工艺编号无效或已采用".into());
+                }
                 node.line.switch_pm(pm_id, family_id);
             }
             CausalCommand::ResolveEvent {

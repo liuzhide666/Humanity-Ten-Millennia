@@ -240,3 +240,39 @@ fn rival_routes_split_opening_stock_and_pay_once() {
     w.step_quarter().unwrap();
     assert!(w.last_shipments.is_empty());
 }
+
+#[test]
+fn third_parties_cannot_direct_wars_or_summon_fictitious_allies() {
+    use civ_gameplay_proto::diplomacy_war_secession::{PlayDemand, SwayOffer, WarPosture};
+    let mut w = start();
+    w.apply_command(StartDiplomaticPlay {
+        target_polity: 2,
+        demand: PlayDemand::OpenMarket,
+    })
+    .unwrap();
+    let play_id = w.diplomatic_plays[0].id;
+    assert!(
+        w.apply_command(SwayInPlay {
+            play_id,
+            third_party: 99999,
+            offer: SwayOffer::CallAlly
+        })
+        .is_err()
+    );
+    w.apply_command(DeclareWar {
+        target_polity: 3,
+        demand: PlayDemand::CedeFrontier,
+    })
+    .unwrap();
+    let war_id = w.wars[0].id;
+    assert!(
+        w.apply_command_as(
+            2,
+            SetWarPosture {
+                war_id,
+                posture: WarPosture::Advance
+            }
+        )
+        .is_err()
+    );
+}
