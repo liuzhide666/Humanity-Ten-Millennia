@@ -39,28 +39,56 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CausalCommand {
+    BeginWork {
+        settlement_id: u64,
+        kind: u8,
+        #[serde(default)]
+        peer: u64,
+    },
+    AbandonWork,
     /// "修渠高仓稳控": invest labor into irrigation canal, granary expansion, and steady control.
-    IrrigateAndFortifyGranary { settlement_id: u64 },
+    IrrigateAndFortifyGranary {
+        settlement_id: u64,
+    },
     /// "激进征调失修": levy aggressive grain extraction while neglecting maintenance.
-    AggressiveLevyNeglect { settlement_id: u64 },
+    AggressiveLevyNeglect {
+        settlement_id: u64,
+    },
     /// Upgrade road tier for a settlement's corridor.
-    UpgradeRoad { settlement_id: u64 },
+    UpgradeRoad {
+        settlement_id: u64,
+    },
     /// Build defensive stone fort on a settlement.
-    BuildFort { settlement_id: u64 },
+    BuildFort {
+        settlement_id: u64,
+    },
     /// Construct a monument / wonder on a settlement for major Era Score.
-    BuildWonder { settlement_id: u64 },
+    BuildWonder {
+        settlement_id: u64,
+    },
     /// Legacy quick law step (kept compatible with V2.0 probes).
-    ProposeLaw { slot: LawSlot },
+    ProposeLaw {
+        slot: LawSlot,
+    },
     /// Vic3 3-phase law enactment proposal.
-    StartLawEnactment { slot: LawSlot, target_tier: u8 },
+    StartLawEnactment {
+        slot: LawSlot,
+        target_tier: u8,
+    },
     /// Cancel active enactment (2-year / 8-quarter cooldown).
     CancelLawEnactment,
     /// Grant privilege to an Interest Group (`+1500 bps` clout).
-    GrantPrivilege { stratum: StratumKind },
+    GrantPrivilege {
+        stratum: StratumKind,
+    },
     /// Suppress a restless political movement.
-    SuppressMovement { stratum: StratumKind },
+    SuppressMovement {
+        stratum: StratumKind,
+    },
     /// HoI4 National Focus selection.
-    SelectFocus { focus_id: String },
+    SelectFocus {
+        focus_id: String,
+    },
     /// Set tariff / subvention rate (`-2500..=5000 bps`) on a strategic good.
     SetTariff {
         good: StrategicGood,
@@ -72,11 +100,18 @@ pub enum CausalCommand {
         good: StrategicGood,
     },
     /// Toggle trade embargo against peer polity.
-    ToggleEmbargo { peer_polity: u64 },
+    ToggleEmbargo {
+        peer_polity: u64,
+    },
     /// Send bilateral famine relief (2.5x trust multiplier).
-    SendFamineRelief { peer_polity: u64, grain_g: i64 },
+    SendFamineRelief {
+        peer_polity: u64,
+        grain_g: i64,
+    },
     /// Sign alliance or defensive pact (requires trust >= 4200).
-    SignAlliance { peer_polity: u64 },
+    SignAlliance {
+        peer_polity: u64,
+    },
     /// Initiate a Vic3-style Diplomatic Play.
     StartDiplomaticPlay {
         target_polity: u64,
@@ -89,20 +124,33 @@ pub enum CausalCommand {
         offer: SwayOffer,
     },
     /// Back down from an active Diplomatic Play, conceding the demand to avoid war.
-    BackDownPlay { play_id: u64 },
+    BackDownPlay {
+        play_id: u64,
+    },
     /// Directly declare war over a contested claim (high AE).
     DeclareWar {
         target_polity: u64,
         demand: PlayDemand,
     },
     /// Set theater posture in an active war.
-    SetWarPosture { war_id: u64, posture: WarPosture },
+    SetWarPosture {
+        war_id: u64,
+        posture: WarPosture,
+    },
     /// Offer peace treaty terms in an active war.
-    OfferPeace { war_id: u64, terms: PeaceTerms },
+    OfferPeace {
+        war_id: u64,
+        terms: PeaceTerms,
+    },
     /// Raise real conscripts from `age_quarters[72..140]`.
-    MobilizeCohort { settlement_id: u64, troops: i64 },
+    MobilizeCohort {
+        settlement_id: u64,
+        troops: i64,
+    },
     /// Demobilize surviving cohort back into exact age buckets.
-    DemobilizeCohort { settlement_id: u64 },
+    DemobilizeCohort {
+        settlement_id: u64,
+    },
     /// Switch active production method on a settlement workshop.
     SwitchProductionMethod {
         settlement_id: u64,
@@ -110,11 +158,18 @@ pub enum CausalCommand {
         family_id: u8,
     },
     /// Resolve active historical event.
-    ResolveEvent { event_id: String, choice_idx: usize },
+    ResolveEvent {
+        event_id: String,
+        choice_idx: usize,
+    },
     /// Unlock one of the 7 Tradition Trees.
-    UnlockTradition { tree: TraditionTree },
+    UnlockTradition {
+        tree: TraditionTree,
+    },
     /// Select active Age Dedication.
-    PickDedication { dedication_id: String },
+    PickDedication {
+        dedication_id: String,
+    },
     /// Execute one of the 540 V3.0 Stage-1 (`6000 BCE` pre-feudal) actions.
     ExecuteStage1Action {
         action_id: String,
@@ -122,7 +177,9 @@ pub enum CausalCommand {
         peer_polity: u64,
     },
     /// Switch active player-controlled polity.
-    SwitchPlayerPolity { polity_id: u64 },
+    SwitchPlayerPolity {
+        polity_id: u64,
+    },
     /// Toggle AI assistance on the player polity.
     ToggleAutoPlay,
 }
@@ -195,6 +252,10 @@ pub struct Shipment {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct StrategyWorldV2 {
+    #[serde(default)]
+    pub works: crate::river_works::Works,
+    #[serde(default)]
+    pub food_book: BTreeMap<u64, crate::river_works::FoodBook>,
     pub seed: u64,
     pub quarter_index: u64,
     pub epoch: EpochId,
@@ -331,6 +392,8 @@ impl StrategyWorldV2 {
             stage1_grain_net_g: 0,
             next_entity_id: 100,
             command_count: 0,
+            works: Default::default(),
+            food_book: Default::default(),
             ai_commands_executed: 0,
         };
         world.refresh_all_markets();
@@ -369,7 +432,7 @@ impl StrategyWorldV2 {
             .sum()
     }
 
-    fn log_chronicle(&mut self, msg: String) {
+    pub(crate) fn log_chronicle(&mut self, msg: String) {
         let (yr, season) = calendar_year_season(self.quarter_index);
         let yr_txt = if yr < 0 {
             format!("前{}年", -yr)
@@ -572,7 +635,21 @@ impl StrategyWorldV2 {
             return Err(format!("unknown actor polity {actor}"));
         }
         self.check_local_order(actor, &cmd)?;
+        if (actor == self.player_polity_id && self.command_count == u64::MAX)
+            || (actor != self.player_polity_id && self.ai_commands_executed == u64::MAX)
+        {
+            return Err("命令计数已达上限".into());
+        }
         match cmd {
+            CausalCommand::BeginWork {
+                settlement_id,
+                kind,
+                peer,
+            } => self.start_project(actor, settlement_id, kind, peer)?,
+            CausalCommand::AbandonWork => {
+                let job = self.works.active.remove(&actor).ok_or("没有在建项目")?;
+                self.log_chronicle(format!("聚落 {} 停工，已付不退", job.site));
+            }
             CausalCommand::IrrigateAndFortifyGranary { settlement_id } => {
                 let node = self
                     .nodes
@@ -1681,6 +1758,7 @@ impl StrategyWorldV2 {
             let (farm_bonus, spoil_red, ctrl_bonus, _org_bonus) =
                 polity_mods.get(&owner).copied().unwrap_or((0, 0, 0, 0));
             let pop = node.total_pop();
+            let start = node.grain_stock_g;
             let (new_fert, new_sal) = soil_step_bps(
                 node.soil_fertility_bps,
                 node.salinity_bps,
@@ -1734,11 +1812,25 @@ impl StrategyWorldV2 {
             node.grain_stock_g -= actual_spoil;
             spoiled_total += i128::from(actual_spoil);
 
+            self.food_book.insert(
+                node.settlement_id,
+                crate::river_works::FoodBook {
+                    quarter: self.quarter_index + 1,
+                    start,
+                    production: prod_g,
+                    estate: estate_grain,
+                    demand: demand_g,
+                    eaten: eaten_g,
+                    spoiled: actual_spoil,
+                    end: node.grain_stock_g,
+                },
+            );
             node.army.tick_supply();
             let _ = mapi_market_spread_bps(node.market_access_bps, 400);
         }
 
         self.settle_routes();
+        self.settle_works();
 
         // 5. Advance Polity Treasury, Focus Trees, Law Enactments, Era Score & Random Events.
         let pids: Vec<u64> = self.polities.keys().copied().collect();
@@ -2132,6 +2224,15 @@ impl StrategyWorldV2 {
                 n.soil_fertility_bps,
                 n.salinity_bps,
             ));
+        }
+        if !self.works.active.is_empty() || !self.works.finished.is_empty() {
+            buf.push_str(&format!("|RIVER1{:?}", self.works));
+            for n in self.nodes.values() {
+                buf.push_str(&format!(
+                    "|{}:{}:{}",
+                    n.granary_cap_g, n.line.efficiency_bps, n.army.org_bps
+                ));
+            }
         }
         sha256(buf)
     }

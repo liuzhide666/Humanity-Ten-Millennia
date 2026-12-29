@@ -432,6 +432,21 @@ impl HtmWorld {
 
     /// Apply a real `CausalCommand` JSON payload to the 64-node world.
     #[func]
+    fn works_checks(&self, site: i64, peer: i64) -> GString {
+        let Some(world) = self.v2_causal.as_ref() else {
+            return serialize(&Vec::<String>::new());
+        };
+        let rows: Vec<String> = (0..civ_gameplay_proto::river_works::PLANS.len())
+            .map(|k| {
+                world
+                    .check_project(world.player_polity_id, site as u64, k as u8, peer as u64)
+                    .err()
+                    .unwrap_or_default()
+            })
+            .collect();
+        serialize(&rows)
+    }
+    #[func]
     fn v2_causal_command(&mut self, wire: GString) -> GString {
         let Some(world) = self.v2_causal.as_mut() else {
             return serialize(&serde_json::json!({"error": "V2 causal world not opened"}));
@@ -900,6 +915,9 @@ fn causal_snapshot_json(
         "plays": plays_json,
         "wars": wars_json,
         "trade_routes": routes_json,
+        "works": world.works,
+        "plans": civ_gameplay_proto::river_works::PLANS,
+        "food_book":world.food_book,
         "chronicle": world.chronicle,
         "note": note.unwrap_or(""),
     })

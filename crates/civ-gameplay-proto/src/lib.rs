@@ -19,6 +19,7 @@ pub mod market_vic3;
 pub mod politics_vic3;
 pub mod polity;
 pub mod replay;
+pub mod river_works;
 pub mod rng;
 pub mod situation;
 pub mod topology;
