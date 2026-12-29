@@ -594,6 +594,12 @@ func _execute_stage1_action(action_id: String) -> void:
 func _send_cmd(payload, label: String) -> bool:
 	if bridge == null or snap.is_empty():
 		return false
+	# Snapshots use Rust display IDs (StoneClay). Commands use SCREAMING_SNAKE_CASE.
+	if payload is Dictionary:
+		for kind in ["EstablishTradeRoute","SetTariff"]:
+			if payload.has(kind):
+				payload=payload.duplicate(true)
+				payload[kind].good=str(payload[kind].good).to_snake_case().to_upper()
 	var wire := JSON.stringify(payload)
 	var raw: String = bridge.call("v2_causal_command", wire)
 	var parsed = JSON.parse_string(raw)

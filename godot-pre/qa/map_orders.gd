@@ -8,6 +8,14 @@ func expect(ok:bool, label:String):
 func _initialize():
 	run.call_deferred()
 
+func press_action(ui,prefix:String):
+	for b in ui.body.find_children("*","Button",true,false):
+		if b.text.begins_with(prefix):
+			b.pressed.emit()
+			ui.confirm.pressed.emit()
+			return
+	expect(false,"missing "+prefix)
+
 func run():
 	var game=load("res://preview.tscn").instantiate()
 	root.add_child(game)
@@ -51,4 +59,13 @@ func run():
 	expect(desk.tabs.is_visible_in_tree(),"legacy layout")
 	desk.open_map()
 	expect(ui.visible and desk.snap.quarter==1,"return without restarting")
+	ui.choose_peer(2)
+	ui.diplomacy()
+	press_action(ui,"进口木材")
+	expect(desk.snap.trade_routes.any(func(r):return r.from==2 and r.to==1 and r.good=="木材"),"timber route from selected peer")
+	ui.market()
+	var count=desk.snap.commands
+	press_action(ui,"调整至")
+	expect(desk.snap.commands==count+1,"tariff accepted from market")
+	expect(desk._send_cmd({"SetTariff":{"good":"StoneClay","tariff_bps":500}},"石土税率"),"multiword goods wire")
 	game.drain_and_quit(int(failures>0))
