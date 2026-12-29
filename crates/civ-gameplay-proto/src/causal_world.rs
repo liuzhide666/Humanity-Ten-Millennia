@@ -75,7 +75,7 @@ pub enum CausalCommand {
     ToggleEmbargo { peer_polity: u64 },
     /// Send bilateral famine relief (2.5x trust multiplier).
     SendFamineRelief { peer_polity: u64, grain_g: i64 },
-    /// Sign alliance or defensive pact (requires trust >= 5000 or friendly).
+    /// Sign alliance or defensive pact (requires trust >= 4200).
     SignAlliance { peer_polity: u64 },
     /// Initiate a Vic3-style Diplomatic Play.
     StartDiplomaticPlay {
@@ -413,6 +413,144 @@ impl StrategyWorldV2 {
         self.apply_command_as(pid, cmd)
     }
 
+    /// Pure eligibility check shared by the map, codex, AI and the commit path.
+    pub fn check_stage1(
+        &self,
+        actor: u64,
+        settlement_id: u64,
+        peer_polity: u64,
+        def: &crate::v3_stage1_types::Stage1ActionDef,
+    ) -> Result<u64, String> {
+        if !self.polities.contains_key(&actor) {
+            return Err("无效执政邦".into());
+        }
+        let cap_id = self.polities[&actor].capital_node;
+        let target_sid = if settlement_id == 0 {
+            cap_id
+        } else {
+            settlement_id
+        };
+        if !self
+            .nodes
+            .get(&target_sid)
+            .is_some_and(|n| n.owner_polity == actor)
+        {
+            return Err(format!("聚落 #{target_sid} 不属本邦管辖"));
+        }
+        let e = &def.effect;
+        {
+            let p = &self.polities[&actor];
+            if def.phase > p.stage1.stage1_phase.saturating_add(1) {
+                return Err(format!(
+                    "社会阶段不足：需先达第 {} 期（当前第 {} 期）",
+                    def.phase.saturating_sub(1),
+                    p.stage1.stage1_phase
+                ));
+            }
+            if let Some(&rem) = p.stage1.cooldowns.get(def.id)
+                && rem > 0
+            {
+                return Err(format!("政令「{}」冷却中（尚余 {rem} 季）", def.title_zh));
+            }
+            if e.build_wonder && self.nodes[&target_sid].has_wonder {
+                return Err(format!("聚落 #{target_sid} 已建有巨构奇观"));
+            }
+            if e.trust_bps != 0
+                && (peer_polity == actor || !self.polities.contains_key(&peer_polity))
+            {
+                return Err("外交政令须指定有效的他邦对象".to_string());
+            }
+            let req_treasury = def.treasury_cost.saturating_add((-e.treasury_delta).max(0));
+            if p.treasury < req_treasury {
+                return Err(format!(
+                    "国库不足：需 {req_treasury} 币（当前 {}）",
+                    p.treasury
+                ));
+            }
+            let req_corvee = def.corvee_cost.saturating_add((-e.corvee_delta).max(0));
+            if p.stage1.corvee_pool < req_corvee {
+                return Err(format!(
+                    "徭役池不足：需 {req_corvee} 人力（当前 {}）",
+                    p.stage1.corvee_pool
+                ));
+            }
+            let req_slaves = (-e.slave_delta).max(0);
+            if p.stage1.slaves_total < req_slaves {
+                return Err(format!(
+                    "奴隶劳力不足：需 {req_slaves} 名（当前 {}）",
+                    p.stage1.slaves_total
+                ));
+            }
+            let stock_of =
+                |g: StrategicGood| -> i64 { p.market.goods.get(&g).map(|x| x.stock).unwrap_or(0) };
+            let checks = [
+                (StrategicGood::Timber, (-e.timber_delta).max(0), "木材"),
+                (StrategicGood::StoneClay, (-e.stone_delta).max(0), "石陶"),
+                (StrategicGood::Copper, (-e.copper_delta).max(0), "红铜"),
+                (StrategicGood::Tin, (-e.tin_delta).max(0), "锡矿"),
+            ];
+            for (good, need, label) in checks {
+                if need > 0 {
+                    let have = stock_of(good);
+                    if have < need {
+                        return Err(format!("{label}库存不足：需 {need}（当前 {have}）"));
+                    }
+                }
+            }
+        }
+        let grain_cost_g = def.grain_cost_t.max(0).saturating_mul(1_000_000);
+        let grain_neg_fx_g = (-e.grain_delta_t).max(0).saturating_mul(1_000_000);
+        let req_grain_g = grain_cost_g.saturating_add(grain_neg_fx_g);
+        if req_grain_g > 0 && self.nodes[&target_sid].grain_stock_g < req_grain_g {
+            return Err(format!(
+                "仓粮不足：需 {:.1} 吨（当前 {:.1} 吨）",
+                req_grain_g as f64 / 1_000_000.0,
+                self.nodes[&target_sid].grain_stock_g as f64 / 1_000_000.0
+            ));
+        }
+        Ok(target_sid)
+    }
+
+    fn check_local_order(&self, actor: u64, cmd: &CausalCommand) -> Result<(), String> {
+        use CausalCommand::*;
+        let (&id, price) = match cmd {
+            IrrigateAndFortifyGranary { settlement_id } => (settlement_id, 60),
+            UpgradeRoad { settlement_id } => (settlement_id, 55),
+            BuildFort { settlement_id } => (settlement_id, 80),
+            BuildWonder { settlement_id } => (settlement_id, 220),
+            AggressiveLevyNeglect { settlement_id }
+            | MobilizeCohort { settlement_id, .. }
+            | DemobilizeCohort { settlement_id }
+            | SwitchProductionMethod { settlement_id, .. } => (settlement_id, 0),
+            _ => return Ok(()),
+        };
+        let n = self.nodes.get(&id).ok_or("聚落不存在")?;
+        if n.owner_polity != actor {
+            return Err("不能向他邦聚落下达内政命令".into());
+        }
+        if self.polities[&actor].treasury < price {
+            return Err(format!("需国库 {price} 币"));
+        }
+        match cmd {
+            BuildFort { .. } if n.fort_level >= 3 => Err("堡垒已满级".into()),
+            UpgradeRoad { .. }
+                if !matches!(n.road_tier, RoadTier::Trail | RoadTier::PackedEarth) =>
+            {
+                Err("已达本阶段道路上限".into())
+            }
+            IrrigateAndFortifyGranary { .. }
+                if n.has_canal
+                    && n.has_drainage
+                    && n.has_pottery
+                    && n.granary_cap_g >= 48_000_000 =>
+            {
+                Err("水渠和高仓已完工".into())
+            }
+            MobilizeCohort { troops, .. } if *troops <= 0 => Err("征兵数必须为正".into()),
+            _ => Ok(()),
+        }
+    }
+
     /// Execute a real causal command on behalf of any polity (player or AI).
     pub fn apply_command_as(&mut self, actor: u64, cmd: CausalCommand) -> Result<(), String> {
         if !self.polities.contains_key(&actor)
@@ -420,6 +558,7 @@ impl StrategyWorldV2 {
         {
             return Err(format!("unknown actor polity {actor}"));
         }
+        self.check_local_order(actor, &cmd)?;
         match cmd {
             CausalCommand::IrrigateAndFortifyGranary { settlement_id } => {
                 let node = self
@@ -577,8 +716,15 @@ impl StrategyWorldV2 {
                 if self.embargoes.contains(&Self::rel_key(actor, peer_polity)) {
                     return Err("trade blocked by embargo".to_string());
                 }
+                if self
+                    .trade_routes
+                    .iter()
+                    .any(|r| r.from_polity == peer_polity && r.to_polity == actor && r.good == good)
+                {
+                    return Err("已有相同进口商路".into());
+                }
                 let id = self.next_entity_id;
-                self.next_entity_id += 1;
+                self.next_entity_id = id.checked_add(1).ok_or("商路编号耗尽")?;
                 self.trade_routes.push(TradeRoute {
                     id,
                     from_polity: peer_polity,
@@ -590,6 +736,9 @@ impl StrategyWorldV2 {
                 });
             }
             CausalCommand::ToggleEmbargo { peer_polity } => {
+                if peer_polity == actor || !self.polities.contains_key(&peer_polity) {
+                    return Err("无效他邦".into());
+                }
                 let key = Self::rel_key(actor, peer_polity);
                 if !self.embargoes.remove(&key) {
                     self.embargoes.insert(key);
@@ -604,33 +753,36 @@ impl StrategyWorldV2 {
                 peer_polity,
                 grain_g,
             } => {
-                let cap_id = self
-                    .polities
-                    .get(&actor)
-                    .map(|p| p.capital_node)
-                    .filter(|id| self.nodes.contains_key(id))
-                    .or_else(|| self.nodes.keys().next().copied())
-                    .ok_or_else(|| "no settlements".to_string())?;
-                let peer_id = self
-                    .polities
-                    .get(&peer_polity)
-                    .map(|p| p.capital_node)
-                    .filter(|id| self.nodes.contains_key(id))
-                    .unwrap_or(cap_id);
-                if cap_id == peer_id {
-                    return Ok(());
+                if peer_polity == actor || grain_g <= 0 {
+                    return Err("须向他邦发送正量粮食".into());
                 }
-                let sent = {
-                    let cap_node = self.nodes.get_mut(&cap_id).expect("checked");
-                    let s = grain_g.max(0).min(cap_node.grain_stock_g);
-                    cap_node.grain_stock_g -= s;
-                    s
+                let capital = |pid| {
+                    self.polities
+                        .get(&pid)
+                        .map(|p| p.capital_node)
+                        .filter(|id| self.nodes.get(id).is_some_and(|n| n.owner_polity == pid))
+                        .ok_or("无有效首府")
                 };
-                let (delivered, loss) = apply_transit_loss(sent, TransportMode::River);
-                self.total_transit_loss_g += loss;
-                if let Some(peer_node) = self.nodes.get_mut(&peer_id) {
-                    peer_node.grain_stock_g += delivered;
+                let cap_id = capital(actor)?;
+                let peer_id = capital(peer_polity)?;
+                if self.nodes[&cap_id].grain_stock_g < grain_g {
+                    return Err("首府粮食不足".into());
                 }
+                let (delivered, loss) = apply_transit_loss(grain_g, TransportMode::River);
+                if delivered <= 0 {
+                    return Err("无有效到货".into());
+                }
+                let stock = self.nodes[&peer_id]
+                    .grain_stock_g
+                    .checked_add(delivered)
+                    .ok_or("对方粮账溢出")?;
+                let losses = self
+                    .total_transit_loss_g
+                    .checked_add(loss)
+                    .ok_or("损耗累计溢出")?;
+                self.nodes.get_mut(&cap_id).expect("checked").grain_stock_g -= grain_g;
+                self.nodes.get_mut(&peer_id).expect("checked").grain_stock_g = stock;
+                self.total_transit_loss_g = losses;
                 let rel = self
                     .pairwise_relations
                     .entry(Self::rel_key(actor, peer_polity))
@@ -641,14 +793,19 @@ impl StrategyWorldV2 {
                 if actor == peer_polity || !self.polities.contains_key(&peer_polity) {
                     return Err("invalid alliance partner".to_string());
                 }
+                let key = Self::rel_key(actor, peer_polity);
                 let rel = self
                     .pairwise_relations
-                    .entry(Self::rel_key(actor, peer_polity))
-                    .or_default();
+                    .get(&key)
+                    .cloned()
+                    .unwrap_or_default();
+                if rel.allied {
+                    return Err("已结盟".into());
+                }
                 if rel.trust_bps < 4200 {
                     return Err("trust too low for alliance (need >= 42%)".to_string());
                 }
-                rel.allied = true;
+                self.pairwise_relations.entry(key).or_default().allied = true;
                 let a = self.polity_name(actor);
                 let b = self.polity_name(peer_polity);
                 self.log_chronicle(format!("{a}与{b}缔结同盟誓约！"));
@@ -886,6 +1043,9 @@ impl StrategyWorldV2 {
                 event_id,
                 choice_idx,
             } => {
+                if self.polities[&actor].active_event_id.as_deref() != Some(event_id.as_str()) {
+                    return Err("本邦没有该待决事件".into());
+                }
                 let evt = find_event(&event_id).ok_or_else(|| "unknown event".to_string())?;
                 let choice = evt
                     .choices
@@ -934,91 +1094,9 @@ impl StrategyWorldV2 {
             } => {
                 let def = find_stage1_action(&action_id)
                     .ok_or_else(|| format!("未知政令编号：{action_id}"))?;
-                let cap_id = self.polities[&actor].capital_node;
-                let target_sid = if settlement_id == 0 {
-                    cap_id
-                } else {
-                    settlement_id
-                };
-                if !self
-                    .nodes
-                    .get(&target_sid)
-                    .is_some_and(|n| n.owner_polity == actor)
-                {
-                    return Err(format!("聚落 #{target_sid} 不属本邦管辖"));
-                }
+                let target_sid = self.check_stage1(actor, settlement_id, peer_polity, def)?;
                 let e = &def.effect;
-                {
-                    let p = &self.polities[&actor];
-                    if def.phase > p.stage1.stage1_phase.saturating_add(1) {
-                        return Err(format!(
-                            "社会阶段不足：需先达第 {} 期（当前第 {} 期）",
-                            def.phase.saturating_sub(1),
-                            p.stage1.stage1_phase
-                        ));
-                    }
-                    if let Some(&rem) = p.stage1.cooldowns.get(def.id)
-                        && rem > 0
-                    {
-                        return Err(format!("政令「{}」冷却中（尚余 {rem} 季）", def.title_zh));
-                    }
-                    if e.build_wonder && self.nodes[&target_sid].has_wonder {
-                        return Err(format!("聚落 #{target_sid} 已建有巨构奇观"));
-                    }
-                    if e.trust_bps != 0
-                        && (peer_polity == actor || !self.polities.contains_key(&peer_polity))
-                    {
-                        return Err("外交政令须指定有效的他邦对象".to_string());
-                    }
-                    let req_treasury = def.treasury_cost.saturating_add((-e.treasury_delta).max(0));
-                    if p.treasury < req_treasury {
-                        return Err(format!(
-                            "国库不足：需 {req_treasury} 币（当前 {}）",
-                            p.treasury
-                        ));
-                    }
-                    let req_corvee = def.corvee_cost.saturating_add((-e.corvee_delta).max(0));
-                    if p.stage1.corvee_pool < req_corvee {
-                        return Err(format!(
-                            "徭役池不足：需 {req_corvee} 人力（当前 {}）",
-                            p.stage1.corvee_pool
-                        ));
-                    }
-                    let req_slaves = (-e.slave_delta).max(0);
-                    if p.stage1.slaves_total < req_slaves {
-                        return Err(format!(
-                            "奴隶劳力不足：需 {req_slaves} 名（当前 {}）",
-                            p.stage1.slaves_total
-                        ));
-                    }
-                    let stock_of = |g: StrategicGood| -> i64 {
-                        p.market.goods.get(&g).map(|x| x.stock).unwrap_or(0)
-                    };
-                    let checks = [
-                        (StrategicGood::Timber, (-e.timber_delta).max(0), "木材"),
-                        (StrategicGood::StoneClay, (-e.stone_delta).max(0), "石陶"),
-                        (StrategicGood::Copper, (-e.copper_delta).max(0), "红铜"),
-                        (StrategicGood::Tin, (-e.tin_delta).max(0), "锡矿"),
-                    ];
-                    for (good, need, label) in checks {
-                        if need > 0 {
-                            let have = stock_of(good);
-                            if have < need {
-                                return Err(format!("{label}库存不足：需 {need}（当前 {have}）"));
-                            }
-                        }
-                    }
-                }
                 let grain_cost_g = def.grain_cost_t.max(0).saturating_mul(1_000_000);
-                let grain_neg_fx_g = (-e.grain_delta_t).max(0).saturating_mul(1_000_000);
-                let req_grain_g = grain_cost_g.saturating_add(grain_neg_fx_g);
-                if req_grain_g > 0 && self.nodes[&target_sid].grain_stock_g < req_grain_g {
-                    return Err(format!(
-                        "仓粮不足：需 {:.1} 吨（当前 {:.1} 吨）",
-                        req_grain_g as f64 / 1_000_000.0,
-                        self.nodes[&target_sid].grain_stock_g as f64 / 1_000_000.0
-                    ));
-                }
                 let net_grain_i128 = i128::from(e.grain_delta_t)
                     .saturating_mul(1_000_000)
                     .saturating_sub(i128::from(grain_cost_g));
