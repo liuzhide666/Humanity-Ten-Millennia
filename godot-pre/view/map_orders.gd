@@ -41,10 +41,27 @@ var results:VBoxContainer
 var last:Label
 var active_version := ""
 var running := false
+var remaining := -1
+var rate := 1
+var elapsed := 0.0
+var stepping := false
+var resume_after := false
+var feedback := ""
+var recent := []
+var last_tick := -1
+var search_box:LineEdit
+var search_summary:Label
+const SPEEDS=[4.0,2.0,0.8]
 var show_ready := false
 
 func _ready():
 	name="MapOrders"
+	visibility_changed.connect(func():
+		if not is_visible_in_tree():
+			stop_clock()
+			resume_after=false
+			feedback=""
+		elif not desk.snap.is_empty():bars())
 	desk=get_parent()
 	add_child(chart)
 	chart.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -114,11 +131,25 @@ func player()->Dictionary:
 func node_data()->Dictionary:
 	return chart.node_by_id.get(site,{})
 
+func current_work():
+	return desk.snap.works.active.get(str(actor),null)
+
+func reset_session():
+	stop_clock()
+	resume_after=false
+	cancel()
+	last_tick=-1
+	recent.clear()
+	feedback=""
+
 func refresh():
 	if desk.snap.is_empty(): return
 	if actions.is_empty():
 		for a in desk.stage1_catalog.actions: actions[a.id]=a
 	var pp=player()
+	var old_site=site
+	var old_actor=actor
+	var old_peer=peer
 	if actor!=int(pp.id):
 		actor=int(pp.id)
 		peer=0
@@ -126,11 +157,43 @@ func refresh():
 		chart.reset_camera()
 	chart.set_snapshot(desk.snap,site)
 	if int(node_data().get("owner",-1))!=actor: site=int(pp.capital)
-	if not chart.polity_by_id.has(peer) or peer==actor: peer=0
+	if not chart.polity_by_id.has(peer) or peer==actor or int(chart.polity_by_id[peer].nodes)==0: peer=0
 	active_version=str(desk.snap.digest)
 	update_checks()
+	if last_tick!=int(desk.snap.quarter):
+		last_tick=int(desk.snap.quarter)
+		if desk.snap.residual_checked:
+			recent.append({"q":last_tick,"actor":actor,"money":int(pp.treasury),"pop":int(pp.pop),"routes":desk.snap.trade_routes.filter(func(r):return actor in [int(r.from),int(r.to)])})
+			if recent.size()>32:recent.pop_front()
+	if actor!=old_actor or site!=old_site or peer!=old_peer:
+		stop_clock()
+		cancel()
+		if old_actor:feedback="管辖或往来对象变动 · 请重选"
+	elif sheet.visible:
+		revisit()
 	bars()
-	cancel()
+
+func revisit():
+	var pos=scroll.scroll_vertical
+	if mode in ["执行回执","未能办理"]:return
+	if mode=="政令检索" or mode.ends_with("  /  本地行动"):
+		search_summary.text=search_title()
+		refilter()
+	elif mode=="市货与实运":market()
+	elif mode=="传承与国策":civilization()
+	elif mode=="公议与早法":politics()
+	elif mode=="战区与守备":military()
+	elif mode=="河谷纪事":history()
+	elif mode=="各地粮仓":granaries()
+	elif mode=="舆图图层":layers()
+	elif mode=="邦交与来往":diplomacy()
+	elif mode=="百工营造":projects()
+	elif mode=="四时簿":ledger()
+	elif mode=="待决纪事":events()
+	elif mode==str(node_data().get("name","")):local_overview()
+	else:cancel()
+	scroll.set_deferred("scroll_vertical",pos)
+
 
 func update_checks():
 	checks=JSON.parse_string(desk.bridge.call("map_order_checks",site,peer))
@@ -144,21 +207,24 @@ func bars():
 	var grain:=0.0
 	for n in desk.snap.nodes:
 		if int(n.owner)==actor: grain+=float(n.grain_g)/1e6
-	button(top,"  "+str(pp.name)+"  ·  "+str(pp.stage1.phase_name)+"  ",civilization,true)
+	button(top,str(pp.name)+" · 国策",civilization,true).tooltip_text=pp.stage1.phase_name
 	button(top,"官仓  %.1f 吨"%grain,granaries)
 	button(top,"人口  %d"%pp.pop,local_overview)
-	button(top,"徭役  %d"%pp.stage1.corvee,func():browse(3))
+	button(top,"徭役  %d"%pp.stage1.corvee,projects)
 	button(top,"国库  %d"%pp.treasury,market)
 	button(top,"凝聚  %.1f%%"%(pp.unity_bps/100.0),politics)
 	spacer(top)
 	button(top,str(desk.snap.stage1_calendar_zh)+"  ·  Q%d"%desk.snap.quarter,history)
-	button(top,"停下" if running else "推进一季",step,true)
-	button(top,"四季至警报",cruise)
+	button(top,"暂停" if running else "运行",toggle_clock,true).tooltip_text="空格切换。浏览不停表，拟令暂停，确认后续行。"
+	button(top,["慢","常","快"][rate],change_speed).tooltip_text="每季 %.1f 秒"%SPEEDS[rate]
+	button(top,"一季",step).disabled=running
+	button(top,"四季",cruise).disabled=running
 	button(foot,"图层  ·  "+AtlasMap.LENSES[chart.lens_index],layers)
 	button(foot,"归中",func():chart.reset_camera())
 	button(foot,"检索政令",func():browse(-1))
+	button(foot,"四时簿",ledger)
 	button(foot,"本地  ·  "+str(node_data().get("name","失去管辖")),local_overview)
-	last=line(foot,str(audit.back()) if not audit.is_empty() else "点选本地办理事务，点他邦选择往来对象",GOLD,14)
+	last=line(foot,feedback if feedback!="" else (str(audit.back()) if not audit.is_empty() else "点本地办事 · 点他邦往来 · 空格运行"),GOLD,14)
 	last.autowrap_mode=TextServer.AUTOWRAP_OFF
 	last.clip_text=true
 	last.size_flags_horizontal=SIZE_EXPAND_FILL
@@ -168,6 +234,12 @@ func bars():
 	button(foot,"总览旧版",to_legacy)
 	button(foot,"返回河谷",func():running=false;desk.hide();desk.dismissed.emit())
 	button(watch,"本季关注   ·   %d 处聚落"%pp.nodes,granaries,true)
+	var job=current_work()
+	var caption="百工营造  /  空席"
+	if job is Dictionary:
+		var plan=desk.snap.plans[int(job.kind)]
+		caption=plan.title+" · "+("%d/%d 季"%[job.done,plan.seasons] if job.hold=="" else "待工")
+	button(watch,caption,projects,true).clip_text=true
 	if pp.active_event is Dictionary:
 		button(watch,"待决  /  "+str(pp.active_event.title),events,true).clip_text=true
 	button(watch,"国策  /  "+(str(pp.focus_active) if str(pp.focus_active)!="" else "选择方向"),civilization).clip_text=true
@@ -179,7 +251,7 @@ func bars():
 	layout()
 
 func open_sheet(title:String):
-	running=false
+	resume_after=false
 	pending=""
 	token+=1
 	mode=title
@@ -195,6 +267,7 @@ func open_sheet(title:String):
 	body.add_child(HSeparator.new())
 
 func cancel():
+	resume_after=false
 	pending=""
 	token+=1
 	mode=""
@@ -210,7 +283,6 @@ func local_site(id:int):
 	bars()
 
 func select_site(id:int):
-	running=false
 	if not chart.node_by_id.has(id):return
 	var n=chart.node_by_id[id]
 	var hit=chart._world_to_screen(n.x,n.y)
@@ -237,6 +309,9 @@ func local_overview():
 	open_sheet(str(n.name))
 	line(body,"本邦属地   /   人口 %d   ·   驻军 %d"%[n.pop,n.troops],JADE)
 	line(body,"官仓 %.2f / %.2f 吨     粮价 %d 钱\n地力 %.2f%%     盐碱 %.2f%%\n控制 %.2f%%     忠诚 %.2f%%"%[n.grain_g/1e6,n.capacity_g/1e6,n.local_grain_price,n.soil_bps/100.0,n.salinity_bps/100.0,n.control_bps/100.0,n.loyalty_bps/100.0])
+	button(body,"百工营造  ·  技艺与工程",projects,true)
+	kiln_panel(n)
+	button(body,"粮账与实运  ·  四时簿",ledger)
 	line(body,"秋前备粮   /   目录效果",GOLD)
 	button(body,"采集野粟    ·    2 役   /   粮 +4 吨",func():inspect_action("S1-001"))
 	button(body,"河岸刀耕    ·    4 役   /   粮 +6 吨",func():inspect_action("S1-046"))
@@ -261,6 +336,9 @@ func granaries():
 		var id=int(n.id)
 		button(body,"%s    %.2f / %.2f 吨"%[n.name,n.grain_g/1e6,n.capacity_g/1e6],func():chart.focus_site(id);select_site(id))
 
+func search_title()->String:
+	return "起点  "+str(node_data().name)+"    ·    徭役 %d"%player().stage1.corvee
+
 func browse(idx:int):
 	group=idx
 	query=""
@@ -268,7 +346,7 @@ func browse(idx:int):
 	page=0
 	show_ready=false
 	open_sheet("政令检索" if idx<0 else GROUPS[idx]+"  /  本地行动")
-	line(body,"起点  "+str(node_data().name)+"    ·    徭役 %d"%player().stage1.corvee,JADE)
+	search_summary=line(body,search_title(),JADE)
 	if idx>=0:
 		var h=HBoxContainer.new()
 		body.add_child(h)
@@ -279,6 +357,7 @@ func browse(idx:int):
 					button(h,str(a.domain_name),func():scope="" if scope==key else key;page=0;refilter())
 					break
 	var input=LineEdit.new()
+	search_box=input
 	input.placeholder_text="搜索名称、领域、编号或说明"
 	input.clear_button_enabled=true
 	input.text_changed.connect(func(t):query=t.strip_edges().to_lower();page=0;refilter())
@@ -317,7 +396,7 @@ func refilter():
 
 func inspect_action(id:String):
 	var a=actions[id]
-	open_sheet(a.title)
+	draft(a.title)
 	pending=id
 	var need_peer=int(a.fx.trust)!=0
 	line(body,"%s   /   %s   ·   冷却 %d 季"%[id,a.domain_name,a.cooldown_q],JADE)
@@ -364,6 +443,7 @@ func diplomacy():
 	line(body,p.name+"   /   "+p.personality,GOLD)
 	var rel=p.rel_to_player
 	line(body,"信任 %.2f%%"%(rel.trust_bps/100.0) if rel is Dictionary else "尚无关系记录")
+	button(body,"筹办渡市互保",projects)
 	button(body,"互赠石饰",func():inspect_action("S1-406"))
 	for spec in [["SignAlliance","缔结同盟","需信任达到 42%"],["ToggleEmbargo","切换禁运","影响双方全部商路"],["SendFamineRelief","首府义赈","首府发出 2 吨粮，另计河运损耗"]]:
 		var args={"peer_polity":peer}
@@ -382,6 +462,7 @@ func diplomacy():
 
 func market():
 	open_sheet("市货与实运")
+	button(body,"逐季实运与官仓账",ledger)
 	line(body,"本邦市场库存  /  与官仓分账",JADE)
 	for g in player().goods:
 		if g.id in ["Coal","Iron","Oil"]:continue
@@ -404,6 +485,7 @@ func civilization():
 	var p=player()
 	line(body,"%s   ·   人文 %d   ·   时代分 %d"%[p.stage1.phase_name,p.civic_points,p.era_score],JADE)
 	if p.focus_active!="":line(body,"当前 %s   %d / %d 季"%[p.focus_active,p.focus_elapsed,p.focus_total],GOLD)
+	button(body,"百工营造 · 试制与授艺",projects,true)
 	line(body,"本期着力点",GOLD)
 	for d in desk.catalog.dedications:
 		button(body,d.title,offer.bind({"PickDedication":{"dedication_id":d.id}},"调整着力点",d.title)).disabled=p.dedication==d.id
@@ -435,6 +517,10 @@ func politics():
 func military():
 	open_sheet("战区与守备")
 	line(body,"本邦驻军 %d 人"%player().troops,JADE)
+	button(body,"筹建烽台 · 查看本地工席",projects)
+	for n in desk.snap.nodes:
+		if int(n.owner)==actor and n.troops>0:
+			button(body,"%s  ·  驻军 %d   /   寨 %d"%[n.name,n.troops,n.fort],go_site.bind(int(n.id)))
 	button(body,"聚落守备与征调",local_overview)
 	for play in desk.snap.plays:
 		if actor not in play.init_side and actor not in play.targ_side:continue
@@ -462,8 +548,18 @@ func events():
 			for ch in e.choices:
 				button(body,ch.label,offer.bind({"ResolveEvent":{"event_id":evt.id,"choice_idx":int(ch.idx)}},ch.label,ch.desc))
 
-func offer(payload,title:String,desc:String):
+func draft(title):
+	var resume=resume_after or running
+	if running:
+		stop_clock()
+		feedback="拟令暂停"
+		bars()
 	open_sheet(title)
+	resume_after=resume
+	if resume:line(body,"拟令暂缓 · 确认成功后续行，撤销后保持暂停。",JADE)
+
+func offer(payload,title:String,desc:String):
+	draft(title)
 	line(body,desc)
 	line(body,"确认后提交至当前世界，不推进季度。",JADE)
 	confirm=button(body,"确认提交",commit.bind(payload,title,token),true)
@@ -473,6 +569,7 @@ func balance()->Dictionary:
 	var p=player()
 	var n=node_data()
 	var d={"劳力名册":int(p.stage1.slaves),"贝币":int(p.stage1.cowrie),"人文":int(p.civic_points),"工艺":int(n.pm_id),"官仓克":int(n.grain_g),"仓容克":int(n.capacity_g),"国库":int(p.treasury),"徭役":int(p.stage1.corvee),"地力":int(n.soil_bps),"控制":int(n.control_bps),"忠诚":int(n.loyalty_bps),"凝聚":int(p.unity_bps),"正统":int(p.legitimacy_bps),"虔敬":int(p.stage1.piety_bps),"时代分":int(p.era_score),"驻军":int(n.troops),"堡垒":int(n.fort)}
+	d["工席"]=int(current_work() is Dictionary)
 	for g in p.goods:d[g.name]=int(g.stock)
 	if peer:
 		var r=chart.polity_by_id[peer].rel_to_player
@@ -495,6 +592,9 @@ func commit(payload,title:String,stamp:int):
 		if args is Dictionary:
 			var other=int(args.get("peer_polity",args.get("target_polity",0)))
 			if other:target=player().name+" → "+desk._polity_name(other)
+	var resume=resume_after
+	var old_actor=actor
+	var old_budget=remaining
 	var ok=desk._send_cmd(payload,title)
 	var after=balance() if not (payload is Dictionary and payload.has("SwitchPlayerPolity")) else {}
 	var delta:PackedStringArray=[]
@@ -509,6 +609,7 @@ func commit(payload,title:String,stamp:int):
 		msg+="  已办理" if payload is Dictionary and payload.has("SwitchPlayerPolity") else "  已办理 #%d"%desk.snap.commands
 		desk.sfx_requested.emit(desk.DOMAIN_SFX.get(actions[id].domain,"sfx_s1_clay_seal") if id!="" else "sfx_s1_clay_seal")
 	else:msg+="  "+desk.status_lbl.text
+	feedback=""
 	audit.append(msg+"  /  "+target+"  "+" · ".join(delta))
 	if audit.size()>80:audit.pop_front()
 	bars()
@@ -518,6 +619,10 @@ func commit(payload,title:String,stamp:int):
 	line(body,"\n".join(delta) if delta.size() else "详情请查看对应事项。",JADE)
 	button(body,"回到聚落",local_overview)
 	button(body,"查阅纪事",history)
+	if ok:
+		chart.flash(site)
+		if resume and actor==old_actor and not player().active_event is Dictionary:
+			start_clock(old_budget)
 
 func history():
 	open_sheet("河谷纪事")
@@ -533,50 +638,212 @@ func layers():
 		button(body,AtlasMap.LENSES[i],func():chart.set_lens(ix);bars();cancel(),chart.lens_index==i)
 	button(body,"显示 / 隐藏地标",func():chart.show_symbols=not chart.show_symbols;chart.queue_redraw())
 	button(body,"切换减少动效",func():chart.reduced=not chart.reduced;chart.queue_redraw())
-	line(body,"地标是形制示意，不代表实物数量。",GOLD)
+	line(body,"地标为形制示意。色块表示聚落影响范围示意，非实测边界。铜色弧段表示待施工，玉色表示已施工，待字表示停工。",GOLD)
 	line(body,"示意地貌 · 河线依据拓扑。虚线为商路，实运光点只代表上季有到货。",JADE)
+
+func go_site(id:int):
+	chart.focus_site(id)
+	select_site(id)
+
+func kiln_panel(n):
+	var ready=false
+	for x in desk.snap.works.finished:
+		if int(x[0])==actor and int(x[1])==site and int(x[2])==6:ready=true
+	var enabled=false
+	for x in desk.snap.works.kilns:
+		if int(x[0])==actor and int(x[1])==site:enabled=true
+	var title="停窑" if enabled else "陶瓮封藏"
+	var note="每季开窑消耗木材 2、石土 3，仓内损耗减少四分之一。缺料、期初无粮或工艺不符则不扣料。多窑按地点编号顺序领料。"
+	line(body,"工坊效率 %.1f%% · 驻军组织 %.1f%%"%[n.eff_bps/100.0,n.org_bps/100.0],JADE)
+	if enabled or ready:
+		button(body,title,offer.bind({"ToggleKiln":{"settlement_id":site}},title,"停止以后季度投入" if enabled else note)).disabled=not enabled and n.pm_id!=2
+		line(body,note)
+		if n.pm_id!=2:line(body,"需切换到工艺二",CLAY)
+	else:line(body,"完成刻符授艺后可用陶瓮封藏，减轻仓损。",JADE)
+
+func projects():
+	open_sheet("百工营造")
+	var job=current_work()
+	line(body,"本地 "+str(node_data().name)+"   /   全邦共用一个工席",GOLD)
+	var stock=0
+	for g in player().goods:
+		if g.id=="Timber":stock=g.stock
+	line(body,"国库 %d 钱   ·   木 %d   ·   徭役 %d"%[player().treasury,stock,player().stage1.corvee],JADE)
+	if job is Dictionary:
+		var p=desk.snap.plans[int(job.kind)]
+		var n=chart.node_by_id[int(job.site)]
+		line(body,"%s · Q%d 开工 · 已做 %d / %d 季"%[p.title,job.since,job.done,p.seasons],GOLD,18)
+		var progress=ProgressBar.new()
+		progress.max_value=p.seasons
+		progress.value=job.done
+		body.add_child(progress)
+		line(body,p.about)
+		line(body,"每季 %d 役 · 最早 Q%d 完工"%[p.labor,desk.snap.quarter+p.seasons-job.done],JADE)
+		if job.peer:line(body,"供方  "+desk._polity_name(int(job.peer)))
+		if job.hold!="":line(body,"待工  /  "+job.hold,CLAY)
+		button(body,"定位  ·  "+n.name,go_site.bind(int(job.site)))
+		button(body,"永久撤工",offer.bind("AbandonWork","撤工",p.title+" · 不退还已耗资源。"))
+		return
+	line(body,"开工即付钱木，满足条件才按季扣役。徭役不足先等工，补充的徭役下季可用。易主中止，不退款。")
+	var gate=JSON.parse_string(desk.bridge.call("works_checks",site,peer))
+	if not gate is Array or gate.size()!=desk.snap.plans.size():
+		line(body,"工席预检不可用",CLAY)
+		return
+	for k in gate.size():
+		var p=desk.snap.plans[k]
+		body.add_child(HSeparator.new())
+		var cost="%d 钱 · %d 木 · 每季 %d 役 × %d 季"%[p.cost,p.wood,p.labor,p.seasons]
+		var desc=str(node_data().name)+" · "+cost+"
+"+p.about
+		if k==5:desc+="
+供方 · "+(desk._polity_name(peer) if peer else "尚未选邦")
+		var cmd={"BeginWork":{"kind":k,"settlement_id":site,"peer":peer}}
+		button(body,p.title+"    ·    "+("立项" if gate[k]=="" else "受限"),offer.bind(cmd,p.title,desc),gate[k]=="").disabled=gate[k]!=""
+		line(body,cost,JADE)
+		line(body,p.about)
+		if gate[k]!="":line(body,gate[k],CLAY)
+
+func ledger():
+	open_sheet("四时簿")
+	line(body,str(node_data().name)+" · 农事结算 / 吨",GOLD,18)
+	var f=desk.snap.food_book.get(str(site))
+	if f is Dictionary:
+		if f.kiln:line(body,"烧陶已用 2 木、3 石土，仓内减损 %.3f 吨（已计入下方仓损）。"%(f.protected/1e6),JADE)
+		line(body,"Q%d   期初 %.3f   产粮 +%.3f
+转入庄产 −%.3f   实耗 −%.3f
+理论需求 %.3f   仓损 −%.3f
+农事末 %.3f   当前 %.3f"%[f.quarter,f.start/1e6,f.production/1e6,f.estate/1e6,f.eaten/1e6,f.demand/1e6,f.spoiled/1e6,f.end/1e6,node_data().grain_g/1e6])
+		line(body,"结算口径从当季自主行动之后开始。后续命令可能改变现存量。",JADE)
+	else:line(body,"尚未过季，无农事结算。")
+	line(body,"本邦 · 最近 32 个地图结算点",GOLD)
+	for j in range(recent.size()-1,-1,-1):
+		var row=recent[j]
+		if row.actor!=actor:continue
+		line(body,"Q%d   国库 %d   人口 %d"%[row.q,row.money,row.pop],JADE)
+		for r in row.routes:
+			var tag=desk._polity_name(int(r.from))+" → "+desk._polity_name(int(r.to))+" "+r.good
+			if r.shipment is Dictionary:
+				var x=r.shipment
+				line(body,tag+"
+发 %d  损 %d  收 %d  付 %d 钱"%[x.sent,x.lost,x.delivered,x.paid])
+			else:line(body,tag+(" · 未见实运" if r.active else " · 停运"))
+
+func has_draft():
+	return sheet.visible and (pending!="" or (is_instance_valid(confirm) and confirm.is_inside_tree()))
+
+func stop_clock():
+	running=false
+	elapsed=0.0
+
+func start_clock(limit:int=-1):
+	if has_draft():
+		last.text="请先确认或撤销草案"
+		return
+	if player().active_event is Dictionary:
+		events()
+		return
+	remaining=limit
+	elapsed=0.0
+	running=true
+	feedback="运行中 · 每季 %.1f 秒"%SPEEDS[rate]
+	bars()
+
+func toggle_clock():
+	if running:
+		stop_clock()
+		feedback="已暂停"
+		bars()
+	else:start_clock()
+
+func change_speed():
+	rate=(rate+1)%3
+	feedback="每季 %.1f 秒"%SPEEDS[rate]
+	elapsed=0.0
+	bars()
 
 func step():
 	if running:
-		running=false
-		bars()
+		toggle_clock()
 		return
-	if pending!="" or (is_instance_valid(confirm) and confirm.is_inside_tree() and sheet.visible):
-		last.text="请先确认或撤销本季草案"
+	if has_draft():
+		last.text="请先确认或撤销草案"
 		return
-	desk._advance(1)
+	tick_once()
 
 func cruise():
-	if running or sheet.visible:
-		last.text="请先收起详情"
+	if not running:start_clock(4)
+
+func tick_once():
+	if stepping or not is_visible_in_tree():return
+	stepping=true
+	var q=int(desk.snap.quarter)
+	var actor_before=actor
+	var wars=desk.snap.total_wars_fought
+	var plays=desk.snap.plays.size()
+	var job=current_work()
+	var focus=player().focus_active
+	var law=player().active_law
+	desk._advance(1)
+	stepping=false
+	var reason=""
+	var now=current_work()
+	if int(desk.snap.quarter)!=q+1:reason="推进失败"
+	elif actor!=actor_before:reason="执政权变动"
+	elif player().active_event is Dictionary:reason="待决纪事"
+	elif desk.snap.total_wars_fought!=wars or plays!=desk.snap.plays.size():reason="战争或博弈变动"
+	elif job is Dictionary and not now is Dictionary:reason="工程结束 · 查纪事"
+	elif job is Dictionary and now is Dictionary and now.hold!="" and now.hold!=job.hold:reason=now.hold
+	elif focus!="" and player().focus_active!=focus:reason="国策进度变动"
+	elif law is Dictionary and not player().active_law is Dictionary:reason="审议结束"
+	if running and remaining>0:
+		remaining-=1
+		if remaining==0 and reason=="":reason="四季已过"
+	if reason!="":
+		stop_clock()
+		feedback="Q%d  ·  %s"%[desk.snap.quarter,reason]
+		bars()
+		if player().active_event is Dictionary:events()
+
+func _notification(what):
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and running:
+		stop_clock()
+		feedback="失焦暂停"
+		bars()
+
+func _process(delta):
+	if not running:return
+	if not is_visible_in_tree() or has_draft():
+		stop_clock()
 		return
-	running=true
-	var wars=int(desk.snap.total_wars_fought)
-	var old_actor=actor
-	var crises=desk.snap.plays.size()
-	for i in 4:
-		if not running or not is_visible_in_tree() or player().active_event is Dictionary or actor!=old_actor or desk.snap.total_wars_fought!=wars or desk.snap.plays.size()!=crises:break
-		var prev=int(desk.snap.quarter)
-		desk._advance(1)
-		if int(desk.snap.quarter)!=prev+1:break
-		await get_tree().create_timer(0.32).timeout
-	running=false
-	bars()
-	if player().active_event is Dictionary:events()
+	elapsed+=minf(delta,0.25)
+	if elapsed>=SPEEDS[rate]:
+		elapsed=0.0
+		tick_once()
 
 func to_legacy():
-	running=false
+	stop_clock()
 	cancel()
 	desk.legacy.show()
 	hide()
 	desk._refresh_view()
 
 func key(code:int):
-	running=false
-	if code==KEY_SPACE:bars()
+	if code==KEY_SPACE:toggle_clock()
+	elif code==KEY_T:projects()
+	elif code==KEY_L:ledger()
 	elif code>=KEY_1 and code<=KEY_6:browse(code-KEY_1)
 	elif code==KEY_SLASH:browse(-1)
 	elif code==KEY_HOME:chart.reset_camera()
 	elif code==KEY_ESCAPE:
 		if sheet.visible:cancel()
-		else:desk.hide();desk.dismissed.emit()
+		else:
+			stop_clock()
+			desk.hide()
+			desk.dismissed.emit()
+
+func _input(event):
+	if not is_visible_in_tree() or not event is InputEventKey:return
+	if get_viewport().gui_get_focus_owner() is LineEdit:return
+	if event.keycode==KEY_SPACE:
+		get_viewport().set_input_as_handled()
+		if event.pressed and not event.echo:toggle_clock()

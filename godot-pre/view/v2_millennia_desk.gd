@@ -136,7 +136,7 @@ func _build_ui() -> void:
 	top.add_theme_constant_override("separation", 8)
 	root.add_child(top)
 	header_lbl = Label.new()
-	header_lbl.text = "文明纪元：人类万年史 · 河图行令 · 试验版"
+	header_lbl.text = "文明纪元：人类万年史 · 四时百工 · 试验版"
 	V3Theme.style_title(header_lbl, 19)
 	top.add_child(header_lbl)
 	polity_picker = OptionButton.new()
@@ -531,6 +531,7 @@ func open_world(seed_str: String = "2026120601") -> bool:
 		return false
 	snap = parsed
 	log_lines.clear()
+	hud.reset_session()
 	hud.audit.clear()
 	hud.peer=0
 	hud.actor=0
@@ -538,7 +539,7 @@ func open_world(seed_str: String = "2026120601") -> bool:
 	_append_log("开启 V3.0 第一阶段「大河初兴」（种子 %s · 6 邦国 64 聚落 · %d 项前封建玩法）" % [
 		seed_str, (stage1_catalog.get("actions", []) as Array).size()])
 	_refresh_view()
-	_show_toast("河图行令已就绪（540 项前封建政令）")
+	_show_toast("空格运行 · T 百工营造 · L 四时簿")
 	return true
 
 func _populate_nodes() -> void:
@@ -566,7 +567,7 @@ func _advance(quarters: int) -> void:
 			cal_s1, int(snap.total_pop), int(snap.ai_commands), int(snap.total_wars_fought),
 			int(snap.pop_err), int(snap.grain_err_g)])
 		_refresh_view()
-		_show_toast("推进至 " + cal_s1)
+		if not hud.running:_show_toast("推进至 " + cal_s1)
 	else:
 		var emsg := "推进失败：" + str(parsed)
 		status_lbl.text = emsg
@@ -667,6 +668,9 @@ func _refresh_view() -> void:
 		float(pp.get("radicals_bps", 0)) / 100.0, int(snap.pop_err), int(snap.grain_err_g)]
 	if not snap.get("residual_checked",false):metrics_lbl.text=metrics_lbl.text.split(" ｜ 误差")[0]+" ｜ 本季未结算"
 
+	if hud.visible:
+		hud.refresh()
+		return
 	continent_map.set_snapshot(snap, selected_node)
 	_refresh_node_detail()
 	var sel_grain_g := 0.0
@@ -688,8 +692,6 @@ func _refresh_view() -> void:
 	_refresh_civ(pp)
 	_refresh_events(pp)
 	_refresh_outliner(pp)
-	if hud.visible:
-		hud.refresh()
 	status_lbl.text = "摘要 %s · 已行第一阶段政令 %d/540 · AI决策 %d · 战事 %d · 裂变 %d" % [
 		str(snap.digest).left(14), int(s1.get("executed_count", 0)),
 		int(snap.get("ai_commands", 0)), int(snap.get("total_wars_fought", 0)), int(snap.get("total_secessions", 0))]

@@ -23,6 +23,15 @@ const BIOME_COLORS := {
 }
 
 var snap: Dictionary = {}
+var cells:Dictionary={}
+var geometry_key:=""
+var season_tint:=Color.WHITE
+var season_target:=Color.WHITE
+const TONES=[Color("#e8f3da"),Color("#f5f3d9"),Color("#ffdfb4"),Color("#d4e0ed")]
+var busy:Dictionary={}
+var kilns:Dictionary={}
+var project_icons=["neolithic_pit_hut","stilt_granary","jade_altar_terrace","irrigation_weir","palisade_tower","stone_quay_dock","pottery_kiln"]
+
 var lens_index := 0
 var selected_id := 101
 var hovered_id := -1
@@ -65,6 +74,13 @@ func _ready() -> void:
 
 func set_snapshot(data: Dictionary, cur_selected: int) -> void:
 	snap = data
+	season_target=TONES[int(snap.get("quarter",0))%4]
+	busy.clear()
+	kilns.clear()
+	for job in data.get("works",{}).get("active",{}).values():
+		busy[int(job.site)]=job
+	for book_id in data.get("food_book",{}):
+		if data.food_book[book_id].get("kiln",false):kilns[int(book_id)]=true
 	selected_id = cur_selected
 	node_by_id.clear()
 	polity_by_id.clear()
@@ -73,6 +89,9 @@ func set_snapshot(data: Dictionary, cur_selected: int) -> void:
 		polity_by_id[int(p.id)] = p
 	for n in snap.get("nodes", []):
 		node_by_id[int(n.id)] = n
+	if geometry_key!=str(data.get("seed","")) or cells.is_empty():
+		geometry_key=str(data.get("seed",""))
+		bake_cells()
 	for w in snap.get("wars", []):
 		var cid := int(w.get("contested_node", 0))
 		if cid > 0:
@@ -110,6 +129,7 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	if not reduced:pulse_t += delta
+	season_tint=season_target if reduced else season_tint.lerp(season_target,1.0-exp(-3.5*delta))
 	if zoom>1.8:near=true
 	elif zoom<1.58:near=false
 	if zoom>1.22:medium=true
@@ -267,7 +287,7 @@ func _draw() -> void:
 	if backdrop_tex != null:
 		var map_size := Vector2(16,9) * minf(size.x/1120.0,size.y/780.0)*96.0*zoom
 		var map_pos := (size - map_size) * 0.5 + pan
-		draw_texture_rect(backdrop_tex, Rect2(map_pos, map_size), false, Color(1.0, 0.975, 0.90, 1.0))
+		draw_texture_rect(backdrop_tex, Rect2(map_pos, map_size), false, season_tint)
 	else:
 		# Soft cartographic sea grid
 		var step := 64.0
@@ -276,14 +296,25 @@ func _draw() -> void:
 		for y in range(0, int(size.y), int(step)):
 			draw_line(Vector2(0, y), Vector2(size.x, y), Color(1, 1, 1, 0.045), 1.0)
 
-	# 1. Soft polity territory halos behind nodes (reads as borders immediately!)
-	for id in node_by_id:
-		var n: Dictionary = node_by_id[id]
-		var sp := _world_to_screen(float(n.x), float(n.y))
-		var col := _node_color(n)
-		if lens_index!=1:
-			for band in range(1,5):
-				draw_circle(sp,(17.0+band*8)*zoom,Color(col,0.062 if lens_index==0 else 0.1))
+	# Local influence cells. The underlying geography is unchanged.
+	if lens_index!=1:
+		var scale_map=minf(size.x/1120.0,size.y/780.0)*zoom
+		draw_set_transform(size*0.5+pan,0,Vector2.ONE*scale_map)
+		for id in cells:
+			var tone=_node_color(node_by_id[id])
+			var alpha=0.13 if lens_index==0 else 0.24
+			if medium:alpha*=0.72
+			draw_colored_polygon(cells[id],Color(tone,alpha))
+			if lens_index==0 and int(node_by_id[id].owner)==foreign_peer:
+				draw_polyline(cells[id],Color("#d6f3e368"),1.15/scale_map,true)
+		draw_set_transform(Vector2.ZERO)
+	if not reduced:
+		for i in 6:
+			var x=fposmod(173.0*i+pulse_t*(2+i%3)+pan.x*0.15,size.x+300)-150
+			var y=size.y*(0.15+fmod(i*0.42,0.72))+sin(pulse_t*0.06+i)*15
+			draw_set_transform(Vector2(x,y),-0.19,Vector2(2.7,0.55))
+			for j in 4:draw_circle(Vector2.ZERO,29.0+j*13,Color(0.075,0.15,0.16,0.018))
+		draw_set_transform(Vector2.ZERO)
 
 	# 2. Topology edges (rivers with flowing shimmer, passes, roads, sea lanes)
 	for ei in range((snap.get("edges", []) as Array).size()):
@@ -320,6 +351,8 @@ func _draw() -> void:
 		elif kind.contains("Pass") or kind.contains("Mountain"):
 			ecol = Color(0.78, 0.56, 0.38, 0.55)
 			width = 2.0
+		if medium and not kind.contains("Sea") and not kind.contains("Coast"):
+			draw_line(a,b,Color("#241e194c"),width+2.3,true)
 		draw_line(a, b, ecol, width, true)
 
 	# 3. Trade routes arc overlay with animated merchant caravan markers
@@ -338,7 +371,9 @@ func _draw() -> void:
 			if not r.get("shipment") is Dictionary or int(r.shipment.delivered)<=0:continue
 			var cu := fmod(pulse_t * 0.18 + float(ri) * 0.31, 1.0)
 			var cp := p1.lerp(p2, cu)
-			draw_circle(cp, 3.8, Color(0.96, 0.82, 0.38, 0.95))
+			if medium and reliefs.has("reed_river_boat") and show_symbols:
+				draw_texture_rect(reliefs["reed_river_boat"],Rect2(cp-Vector2(14,14),Vector2(28,28)),false)
+			else:draw_circle(cp, 3.8, Color(0.96, 0.82, 0.38, 0.95))
 			draw_circle(cp, 6.2, Color(0.96, 0.82, 0.38, 0.25))
 
 	# 3.5 Gilded double-line cartographic border & antique compass rose
@@ -366,11 +401,17 @@ func _draw() -> void:
 			elif n.pottery:piece="pottery_kiln"
 			elif n.canal:piece="irrigation_weir"
 			elif n.fort>0:piece="palisade_tower"
+			if busy.has(int(id)):piece=project_icons[int(busy[int(id)].kind)]
+			if kilns.has(int(id)):piece="pottery_kiln"
 			if not reliefs.has(piece):continue
 			var side=clampf(zoom*35.0,31.0,68.0)
 			var region=Rect2(sp+Vector2(11,-side*0.6),Vector2.ONE*side)
 			draw_texture_rect(reliefs[piece],Rect2(region.position+Vector2(2,3),region.size),false,Color("#17181077"))
-			draw_texture_rect(reliefs[piece],region,false)
+			draw_texture_rect(reliefs[piece],region,false,Color("#f2d598bd") if busy.has(int(id)) else Color.WHITE)
+			if kilns.has(int(id)) and not reduced:
+				for f in 4:
+					var t=fposmod(pulse_t*0.32+f*0.25+float(id),1.0)
+					draw_circle(region.get_center()+Vector2(17*t+sin(t*7)*3,-side*0.29-29*t),2.2+t*5,Color(0.95,0.89,0.8,0.42*(1-t)))
 	# 4. Settlement nodes, badges, capitals, wonders & siege rings
 	for id in node_by_id:
 		var n: Dictionary = node_by_id[id]
@@ -382,6 +423,18 @@ func _draw() -> void:
 		var is_hov := int(id) == hovered_id
 		var r := (10.5 if is_cap else 7.5) * clampf(zoom, 0.85, 1.45)
 
+		if not reduced and flash_site==int(id) and pulse_t-flash_start<1.2:
+			var t=(pulse_t-flash_start)/1.2
+			draw_arc(sp,r+5+35*t,0,TAU,40,Color(1,0.9,0.57,1-t),3.0,true)
+		if busy.has(int(id)):
+			var job=busy[int(id)]
+			var seasons=int(snap.plans[int(job.kind)].seasons)
+			for j in seasons:
+				var start=-PI/2+TAU*j/seasons
+				var c=Color("#aaf5d2") if j<int(job.done) else Color("#d09754")
+				if job.hold!="":c=Color("#e67752")
+				draw_arc(sp,r+13,start+0.08,start+TAU/seasons-0.08,24,c,3,true)
+			if job.hold!="":draw_string(font,sp+Vector2(r+12,5),"待",HORIZONTAL_ALIGNMENT_LEFT,-1,16,Color("#ffdfab"))
 		# Pulsing crimson siege ring
 		if contested_ids.has(int(id)):
 			var pulse_r := r + 6.0 + sin(pulse_t * 5.0) * 3.0
@@ -428,3 +481,38 @@ func _draw() -> void:
 
 	if font!=null and get_parent().name!="MapOrders":
 		draw_string(font, Vector2(14,size.y-12),LENSES[lens_index]+" · 滚轮缩放 / 拖拽平移",HORIZONTAL_ALIGNMENT_LEFT,-1,13,Color("#e9ecef"))
+
+var flash_site:=0
+var flash_start:=-10.0
+func flash(site:int):
+	flash_site=site
+	flash_start=pulse_t
+	queue_redraw()
+
+func bake_cells():
+	# Implicit Voronoi half-planes clipped to a limited radius around each site.
+	cells.clear()
+	for id in node_by_id:
+		var a=node_by_id[id]
+		var origin=Vector2(a.x,-a.y)
+		var polygon=PackedVector2Array()
+		for i in 16:polygon.append(origin+Vector2.from_angle(TAU*i/16.0)*66.0)
+		for other in node_by_id:
+			if other==id:continue
+			var b=node_by_id[other]
+			var diff=Vector2(b.x,-b.y)-origin
+			if diff.length_squared()>17424 or diff.length_squared()<0.01:continue
+			var mid=origin+diff*0.5
+			var clip=PackedVector2Array()
+			var prev=polygon[-1]
+			var d0=(prev-mid).dot(diff)
+			for vertex in polygon:
+				var d1=(vertex-mid).dot(diff)
+				if (d0<0)!=(d1<0):
+					clip.append(prev.lerp(vertex,d0/(d0-d1)))
+				if d1<0:clip.append(vertex)
+				d0=d1
+				prev=vertex
+			polygon=clip
+			if polygon.size()<3:break
+		if polygon.size()>=3:cells[id]=polygon

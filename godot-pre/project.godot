@@ -1,10 +1,10 @@
 config_version=5
 
 [application]
-config/name="文明纪元：人类万年史 河图行令 · 开发版"
-config/version="3.1.0-dev"
+config/name="文明纪元：人类万年史 四时百工 · 开发版"
+config/version="3.1.0-dev.2"
 config/use_custom_user_dir=true
-config/custom_user_dir_name="HTM Map First Dev 01"
+config/custom_user_dir_name="HTM Map First Dev 02"
 run/main_scene="res://preview.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/description="文明纪元：人类万年史 · 第一阶段「大河初兴」（公元前6000年晚石器至早期奴隶主城邦，540项玩法）"
