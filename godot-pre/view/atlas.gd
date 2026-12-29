@@ -820,11 +820,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			else: notify_player(text+" · "+str(slot))
 			get_viewport().set_input_as_handled()
 			return
-		if event.keycode == KEY_G:
+		if event.keycode == KEY_G and not v2_desk.visible:
 			_toggle_proto()
 			return
 		if v2_desk != null and v2_desk.visible:
-			if event.keycode == KEY_ESCAPE:
+			if v2_desk.hud.visible and event.keycode not in [KEY_M,KEY_F11]:
+				v2_desk.hud.key(event.keycode)
+			elif event.keycode == KEY_ESCAPE:
 				v2_desk.hide()
 				v2_desk.dismissed.emit()
 			elif event.keycode == KEY_M:
@@ -1111,18 +1113,23 @@ func _welcome() -> void:
 	var first_case := _button(col,"河谷全景  ·  粮仓险季 Q306","institution",_enter_granary,380)
 	first_case.name = "WelcomeGranary"
 	first_case.custom_minimum_size.y = 44
-	var v2_btn := _button(col,"开启 V3.0 第一阶段沙盘 · 540 项前封建玩法","",func():
+	var v2_btn := _button(col,"进入大河初兴 · 河图行令","",func():
 		landing.hide()
 		_toggle_v2_desk(),380)
 	v2_btn.name = "WelcomeV2Millennia"
-	v2_btn.custom_minimum_size.y = 40
+	v2_btn.custom_minimum_size.y = 48
+	col.move_child(v2_btn,begin.get_index())
+	v2_btn.add_theme_font_size_override("font_size",20)
+	v2_btn.add_theme_font_override("font",look.font("title"))
+	v2_btn.add_theme_stylebox_override("normal",look.panel(Color("#773e30"),Color("#e2bf79"),5,10))
+	v2_btn.add_theme_color_override("font_color",Color("#ffe5ae"))
 	_button(col,"查看其他研究剧本    G","",_toggle_proto,380)
 	var opts:=HBoxContainer.new()
 	col.add_child(opts)
 	_button(opts,"存档说明","archive",drawer.display_slots,153)
 	_button(opts,"游玩指南","",guide,129)
 	_button(opts,"退出","",drain_and_quit,98)
-	hint=_label(col,"《文明纪元：人类万年史》 V3.0 正式版 · 第一阶段（6000 BCE 晚石器→早期奴隶城邦） · Ctrl+F1–F3 记视角",13,4)
+	hint=_label(col,"《文明纪元：人类万年史》 河图行令 · 开发版 · 第一阶段（6000 BCE 晚石器→早期奴隶城邦） · Ctrl+F1–F3 记视角",13,4)
 	hint.custom_minimum_size=Vector2(380,44)
 	hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	exit_dialog=ConfirmationDialog.new()
@@ -1134,7 +1141,7 @@ func _welcome() -> void:
 	exit_dialog.confirmed.connect(drain_and_quit)
 	guide_dialog=AcceptDialog.new()
 	add_child(guide_dialog)
-	guide_dialog.title="游玩指南  /  文明纪元：人类万年史 V3.0 第一阶段"
+	guide_dialog.title="游玩指南  /  文明纪元：人类万年史 河图行令"
 	guide_dialog.ok_button_text="明白了"
 	guide_dialog.dialog_text="""第一阶段 · 大河初兴（V3.0）  ·  点击欢迎页或右下角「万年」，进入 64 聚落大陆（6000 BCE 启幕，晚石器→早期奴隶城邦，严格前封建）。
 万象政令（540 项）  ·  12 领域 × 45 项独立可执行政令，覆盖采猎驯化、农耕地力、水工仓储、陶石青铜、奴隶徭役、祭祀历法、易物早市、血盟外交与战争掠俘。

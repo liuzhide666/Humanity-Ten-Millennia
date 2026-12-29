@@ -29,6 +29,8 @@ TEMPLATE_HASHES = {
     "windows_release_x86_64_console.exe": "52bdcae9068e8d23b840e5c63b0c1798ffe2cb66144e5c4bc7af11fb8c8600df",
 }
 PROBES = {
+    "map_orders": ("PASS gift reaches third polity", "PASS return without restarting"),
+    "map_layout": ("MAP_LAYOUT 64 nodes / 540 previews / 10 lenses / errors=0",),
     "epochs": ("PASS S6 Q306","PASS verified replay","PASS isolated"),
     "epoch_paths": ("MISSING []", "ORDERS 32", "PATH "),
     "wire_probe": ("PASS",),

@@ -19,6 +19,8 @@ const EPOCH_TITLES := [
 	"E06 铁器与轴心百家", "E07 古典帝国与丝路", "E08 封建庄园与海陆网", "E09 大航海与早期近代", "E10 工业革命与现代纪元"
 ]
 
+var legacy: VBoxContainer
+var hud
 var bridge: Object
 var catalog: Dictionary = {}
 var stage1_catalog: Dictionary = {}
@@ -97,6 +99,17 @@ func _ready() -> void:
 	offset_bottom = -14
 	V3Theme.apply_to(self)
 	_build_ui()
+	hud=preload("res://view/map_orders.gd").new()
+	add_child(hud)
+	legacy.hide()
+
+func open_map():
+	legacy.hide()
+	hud.show()
+	if not snap.is_empty():
+		for n in snap.nodes:
+			if int(n.id)==selected_node and int(n.owner)==int(snap.player_polity_id):hud.site=selected_node
+	hud.refresh()
 
 func _mk_btn(parent: Control, text: String, cb: Callable, min_w: float = 0.0) -> Button:
 	var b := Button.new()
@@ -114,6 +127,7 @@ func _clear(node: Node) -> void:
 
 func _build_ui() -> void:
 	var root := VBoxContainer.new()
+	legacy=root
 	root.add_theme_constant_override("separation", 6)
 	add_child(root)
 
@@ -122,7 +136,7 @@ func _build_ui() -> void:
 	top.add_theme_constant_override("separation", 8)
 	root.add_child(top)
 	header_lbl = Label.new()
-	header_lbl.text = "文明纪元：人类万年史 · V3.0 第一阶段（6000 BCE）"
+	header_lbl.text = "文明纪元：人类万年史 · 河图行令 · 试验版"
 	V3Theme.style_title(header_lbl, 19)
 	top.add_child(header_lbl)
 	polity_picker = OptionButton.new()
@@ -236,6 +250,7 @@ func _build_ui() -> void:
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 8)
 	root.add_child(foot)
+	_mk_btn(foot,"回到舆图",open_map)
 	status_lbl = Label.new()
 	status_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status_lbl.add_theme_color_override("font_color", V3Theme.TEXT_SAGE)
@@ -269,7 +284,7 @@ func _build_map_tab() -> void:
 	continent_map.node_selected.connect(func(sid: int):
 		selected_node = sid
 		_sync_node_picker()
-		_refresh_node_detail())
+		_refresh_view())
 	page.add_child(continent_map)
 
 	var ctrl := HFlowContainer.new()
@@ -281,7 +296,7 @@ func _build_map_tab() -> void:
 	node_picker.item_selected.connect(func(idx: int):
 		selected_node = node_picker.get_item_id(idx)
 		continent_map.set_snapshot(snap, selected_node)
-		_refresh_node_detail())
+		_refresh_view())
 	ctrl.add_child(node_picker)
 	_mk_btn(ctrl, "修渠高仓", func(): _send_cmd({"IrrigateAndFortifyGranary": {"settlement_id": selected_node}}, "修渠高仓"))
 	_mk_btn(ctrl, "升官道", func(): _send_cmd({"UpgradeRoad": {"settlement_id": selected_node}}, "升级官道"))
@@ -516,11 +531,14 @@ func open_world(seed_str: String = "2026120601") -> bool:
 		return false
 	snap = parsed
 	log_lines.clear()
+	hud.audit.clear()
+	hud.peer=0
+	hud.actor=0
 	_populate_nodes()
 	_append_log("开启 V3.0 第一阶段「大河初兴」（种子 %s · 6 邦国 64 聚落 · %d 项前封建玩法）" % [
 		seed_str, (stage1_catalog.get("actions", []) as Array).size()])
 	_refresh_view()
-	_show_toast("V3.0 第一阶段已就绪（540 项前封建政令）")
+	_show_toast("河图行令已就绪（540 项前封建政令）")
 	return true
 
 func _populate_nodes() -> void:
@@ -569,25 +587,9 @@ const DOMAIN_SFX := {
 	"LoreHealthMig": "sfx_s1_temple_gong",
 }
 
-func _default_peer_polity() -> int:
-	var cur := int(snap.get("player_polity_id", 1))
-	for p in snap.get("polities", []):
-		var pid := int(p.id)
-		if pid != cur:
-			return pid
-	return 1
-
 func _execute_stage1_action(action_id: String) -> void:
-	var peer := _default_peer_polity()
-	var cue_name := "sfx_s1_clay_seal"
-	var act_title := action_id
-	for a in stage1_catalog.get("actions", []):
-		if str(a.get("id", "")) == action_id:
-			cue_name = str(DOMAIN_SFX.get(str(a.get("domain", "")), "sfx_s1_clay_seal"))
-			act_title = str(a.get("title", action_id))
-			break
-	if _send_cmd({"ExecuteStage1Action": {"action_id": action_id, "settlement_id": selected_node, "peer_polity": peer}}, "颁行「" + act_title + "」"):
-		sfx_requested.emit(cue_name)
+	open_map()
+	hud.inspect_action(action_id)
 
 func _send_cmd(payload, label: String) -> bool:
 	if bridge == null or snap.is_empty():
@@ -657,6 +659,7 @@ func _refresh_view() -> void:
 		int(s1.get("cowrie", 0)), int(s1.get("token_level", 0)),
 		float(pp.get("legitimacy_bps", 0)) / 100.0, float(pp.get("unity_bps", 0)) / 100.0,
 		float(pp.get("radicals_bps", 0)) / 100.0, int(snap.pop_err), int(snap.grain_err_g)]
+	if not snap.get("residual_checked",false):metrics_lbl.text=metrics_lbl.text.split(" ｜ 误差")[0]+" ｜ 本季未结算"
 
 	continent_map.set_snapshot(snap, selected_node)
 	_refresh_node_detail()
@@ -666,6 +669,7 @@ func _refresh_view() -> void:
 			sel_grain_g = float(n.grain_g)
 			break
 	if stage1_codex != null:
+		stage1_codex.checks=JSON.parse_string(bridge.call("map_order_checks",selected_node,0))
 		stage1_codex.update_state(pp, sel_grain_g)
 	focus_view.set_data(catalog, pp)
 	focus_status_lbl.text = "当前国策：%s · 已完成 %d / 35 · AI 自动运行中：%d 次" % [
@@ -678,6 +682,8 @@ func _refresh_view() -> void:
 	_refresh_civ(pp)
 	_refresh_events(pp)
 	_refresh_outliner(pp)
+	if hud.visible:
+		hud.refresh()
 	status_lbl.text = "摘要 %s · 已行第一阶段政令 %d/540 · AI决策 %d · 战事 %d · 裂变 %d" % [
 		str(snap.digest).left(14), int(s1.get("executed_count", 0)),
 		int(snap.get("ai_commands", 0)), int(snap.get("total_wars_fought", 0)), int(snap.get("total_secessions", 0))]
@@ -776,7 +782,7 @@ func _refresh_market(pp: Dictionary) -> void:
 		trade_box.add_child(empty_l)
 	for r in routes:
 		var rl := Label.new()
-		rl.text = "• %s → %s · %s · 量 %d (%s)" % [_polity_name(int(r.from)), _polity_name(int(r.to)), str(r.good), int(r.volume), "流通" if r.active else "禁运中断"]
+		rl.text = "• %s → %s · %s · 计划 %d (%s)" % [_polity_name(int(r.from)), _polity_name(int(r.to)), str(r.good), int(r.volume), "已开通" if r.active else "禁运中断"]
 		trade_box.add_child(rl)
 
 func _refresh_diplo(cur_pid: int) -> void:
@@ -796,7 +802,7 @@ func _refresh_diplo(cur_pid: int) -> void:
 			float(rel.get("trust_bps", 3000)) / 100.0, float(rel.get("ae_bps", 0)) / 100.0]
 		row.add_child(l)
 		_mk_btn(row, "义赈", func(): _send_cmd({"SendFamineRelief": {"peer_polity": pid, "grain_g": 2000000}}, "义赈 " + _polity_name(pid)))
-		_mk_btn(row, "通商", func(): _send_cmd({"EstablishTradeRoute": {"peer_polity": pid, "good": "Iron"}}, "开通铁矿商路"))
+		_mk_btn(row, "通商", func(): _send_cmd({"EstablishTradeRoute": {"peer_polity": pid, "good": "Timber"}}, "开通木材商路"))
 		_mk_btn(row, "结盟", func(): _send_cmd({"SignAlliance": {"peer_polity": pid}}, "缔结同盟"))
 		_mk_btn(row, "禁运", func(): _send_cmd({"ToggleEmbargo": {"peer_polity": pid}}, "切换禁运"))
 		_mk_btn(row, "外交博弈", func(): _send_cmd({"StartDiplomaticPlay": {"target_polity": pid, "demand": "CedeFrontier"}}, "发起割地博弈"))

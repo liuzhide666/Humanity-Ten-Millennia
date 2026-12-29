@@ -13,6 +13,7 @@ var stage1_catalog: Dictionary = {}
 var all_actions: Array = []
 var domains: Array = []
 var phases: Array = []
+var checks: Dictionary = {}
 var current_polity: Dictionary = {}
 var current_node_grain_t := 0.0
 
@@ -301,6 +302,13 @@ func _fx_badges(a: Dictionary) -> Array[String]:
 		out.append("★巨构奇观")
 	return out
 
+func costs(a:Dictionary)->Array[String]:
+	var parts:Array[String]=[]
+	for row in [["treasury","币",a.treasury_cost],["corvee","役",a.corvee_cost],["grain_t","粮吨",a.grain_cost_t],["timber","木",0],["stone","石陶",0],["copper","铜",0],["tin","锡",0],["slave","奴隶劳力",0]]:
+		var need=int(row[2])+maxi(0,-int(a.fx.get(row[0],0)))
+		if need>0:parts.append(str(row[1])+str(need))
+	return parts
+
 func _render_cards() -> void:
 	for c in grid.get_children():
 		grid.remove_child(c)
@@ -313,9 +321,6 @@ func _render_cards() -> void:
 	var exec_map: Dictionary = {}
 	for eid in exec_ids:
 		exec_map[str(eid)] = true
-	var treasury := int(current_polity.get("treasury", 0))
-	var corvee := int(s1.get("corvee", 0))
-	var slaves := int(s1.get("slaves", 0))
 
 	var filtered: Array = []
 	var q := filter_text.to_lower()
@@ -329,10 +334,7 @@ func _render_cards() -> void:
 			if not hay.contains(q):
 				continue
 		var aid := str(a.get("id", ""))
-		var fx: Dictionary = a.get("fx", {}) if a.get("fx", null) is Dictionary else {}
-		var cd_rem := int(cds.get(aid, 0))
-		var phase_ok := int(a.get("phase", 0)) <= cur_phase + 1
-		var affordable := phase_ok and treasury >= int(a.get("treasury_cost", 0)) and corvee >= int(a.get("corvee_cost", 0)) and slaves >= maxi(0, -int(fx.get("slave", 0))) and current_node_grain_t >= float(a.get("grain_cost_t", 0)) and cd_rem == 0
+		var affordable:bool=checks.get(aid,"未核验")==""
 		if filter_available_only and not affordable:
 			continue
 		filtered.append(a)
@@ -353,13 +355,9 @@ func _render_cards() -> void:
 		var fx: Dictionary = a.get("fx", {}) if a.get("fx", null) is Dictionary else {}
 		var cd_rem := int(cds.get(aid, 0))
 		var done_once := exec_map.has(aid)
-		var tc := int(a.get("treasury_cost", 0))
-		var gc := int(a.get("grain_cost_t", 0))
-		var cc := int(a.get("corvee_cost", 0))
-		var sc := maxi(0, -int(fx.get("slave", 0)))
 		var aphase := int(a.get("phase", 0))
 		var phase_ok := aphase <= cur_phase + 1
-		var can_exec := phase_ok and cd_rem == 0 and treasury >= tc and corvee >= cc and slaves >= sc and current_node_grain_t >= float(gc)
+		var can_exec:bool=checks.get(aid,"未核验")==""
 
 		var card := PanelContainer.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -406,15 +404,7 @@ func _render_cards() -> void:
 		var foot := HBoxContainer.new()
 		foot.add_theme_constant_override("separation", 6)
 		vb.add_child(foot)
-		var cost_parts: Array[String] = []
-		if tc > 0:
-			cost_parts.append("币%d" % tc)
-		if gc > 0:
-			cost_parts.append("粮%dt" % gc)
-		if cc > 0:
-			cost_parts.append("役%d" % cc)
-		if sc > 0:
-			cost_parts.append("奴%d" % sc)
+		var cost_parts=costs(a)
 		if cost_parts.is_empty():
 			cost_parts.append("无消耗")
 		var cost_l := Label.new()
@@ -427,5 +417,6 @@ func _render_cards() -> void:
 		var btn_label := "需%d期" % maxi(0, aphase - 1) if not phase_ok else ("冷却" if cd_rem > 0 else ("颁行" if can_exec else "不足"))
 		var btn := V3Theme.make_seal_button(btn_label, func():
 			execute_requested.emit(aid), V3Theme.CINNABAR if can_exec else Color("#4a4a46"))
-		btn.disabled = not can_exec
+		btn.text="核对" if can_exec else ("选邦" if int(fx.trust)!=0 else "查条件")
+		btn.tooltip_text=str(checks.get(aid,""))
 		foot.add_child(btn)
