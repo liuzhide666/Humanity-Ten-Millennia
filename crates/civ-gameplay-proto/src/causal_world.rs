@@ -183,6 +183,16 @@ fn mix64(mut x: u64) -> u64 {
     x ^ (x >> 31)
 }
 
+/// Actual, one-quarter bilateral settlement, in market units and coins.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Shipment {
+    pub sent: i64,
+    pub delivered: i64,
+    pub lost: i64,
+    pub paid: i64,
+    pub duty: i64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct StrategyWorldV2 {
     pub seed: u64,
@@ -202,6 +212,8 @@ pub struct StrategyWorldV2 {
     pub pairwise_relations: BTreeMap<(u64, u64), BilateralRelation>,
     pub embargoes: BTreeSet<(u64, u64)>,
     pub trade_routes: Vec<TradeRoute>,
+    #[serde(default)]
+    pub last_shipments: BTreeMap<u64, Shipment>,
     pub diplomatic_plays: Vec<DiplomaticPlay>,
     pub wars: Vec<ActiveWar>,
     pub chronicle: Vec<String>,
@@ -305,6 +317,7 @@ impl StrategyWorldV2 {
             pairwise_relations,
             embargoes: BTreeSet::new(),
             trade_routes: Vec::new(),
+            last_shipments: BTreeMap::new(),
             diplomatic_plays: Vec::new(),
             wars: Vec::new(),
             chronicle: vec![format!(
@@ -1446,6 +1459,109 @@ impl StrategyWorldV2 {
         self.spawn_war(att, def, PlayDemand::LiberateSubject);
     }
 
+    // Reserve opening stock proportionally. Incoming goods and proceeds cannot
+    // fund re-exports in this same pass. Unaffordable reservations stay at origin.
+    fn settle_routes(&mut self) {
+        self.last_shipments.clear();
+        let mut cash = BTreeMap::new();
+        for (&id, p) in &mut self.polities {
+            cash.insert(id, p.treasury);
+            p.market.tariff_revenue_last_q = 0;
+            p.market.trade_income_last_q = 0;
+        }
+        let mut groups: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for r in &self.trade_routes {
+            if r.active
+                && r.from_polity != r.to_polity
+                && r.volume > 0
+                && !self
+                    .embargoes
+                    .contains(&Self::rel_key(r.from_polity, r.to_polity))
+                && self.polities.contains_key(&r.to_polity)
+            {
+                groups.entry((r.from_polity, r.good)).or_default().push(r);
+            }
+        }
+        let mut reservations = Vec::new();
+        for ((source, good), routes) in groups {
+            let Some(g) = self
+                .polities
+                .get(&source)
+                .and_then(|p| p.market.goods.get(&good))
+            else {
+                continue;
+            };
+            let total: i128 = routes.iter().map(|r| i128::from(r.volume)).sum();
+            let supply = total.min(i128::from(g.stock.max(0)));
+            let mut left = supply;
+            let mut shares: Vec<_> = routes
+                .into_iter()
+                .map(|r| {
+                    let n = supply * i128::from(r.volume);
+                    left -= n / total;
+                    (-(n % total), r.id, (n / total) as i64, r)
+                })
+                .collect();
+            shares.sort_by_key(|s| (s.0, s.1));
+            for (i, (_, _, q, r)) in shares.into_iter().enumerate() {
+                reservations.push((r, q + i64::from(i < left as usize)));
+            }
+        }
+        reservations.sort_by_key(|s| s.0.id);
+        for (r, sent) in reservations {
+            let from = r.from_polity;
+            let to = r.to_polity;
+            let Some(import) = self.polities[&to].market.goods.get(&r.good) else {
+                continue;
+            };
+            let (delivered, lost) = TradeRoute {
+                volume: sent,
+                ..r.clone()
+            }
+            .delivered_and_loss();
+            if delivered <= 0 || import.stock.checked_add(delivered).is_none() {
+                continue;
+            }
+            // Duty is withheld from the supplier's gross invoice, subsidy adds to it.
+            let Some(gross) = delivered.checked_mul(base_price_of(r.good)) else {
+                continue;
+            };
+            let duty = mul_bps(gross, import.tariff_bps.clamp(-2500, 5000));
+            let Some(paid) = gross.checked_sub(duty) else {
+                continue;
+            };
+            if cash[&to] < paid || self.polities[&from].treasury.checked_add(paid).is_none() {
+                continue;
+            }
+            *cash.get_mut(&to).expect("buyer") -= paid;
+            let seller = self.polities.get_mut(&from).expect("supplier");
+            seller
+                .market
+                .goods
+                .get_mut(&r.good)
+                .expect("reserved")
+                .stock -= sent;
+            seller.treasury += paid;
+            seller.market.trade_income_last_q =
+                seller.market.trade_income_last_q.saturating_add(paid);
+            let buyer = self.polities.get_mut(&to).expect("buyer");
+            buyer.market.goods.get_mut(&r.good).expect("import").stock += delivered;
+            buyer.treasury -= paid;
+            buyer.market.tariff_revenue_last_q =
+                buyer.market.tariff_revenue_last_q.saturating_add(duty);
+            self.last_shipments.insert(
+                r.id,
+                Shipment {
+                    sent,
+                    delivered,
+                    lost,
+                    paid,
+                    duty,
+                },
+            );
+        }
+    }
+
     fn refresh_all_markets(&mut self) {
         let epoch_idx = self.epoch.index();
         let pids: Vec<u64> = self.polities.keys().copied().collect();
@@ -1591,24 +1707,7 @@ impl StrategyWorldV2 {
             let _ = mapi_market_spread_bps(node.market_access_bps, 400);
         }
 
-        // 4. Advance Trade Routes & Tariffs.
-        for route in &self.trade_routes {
-            if !route.active {
-                continue;
-            }
-            let (delivered, _loss) = route.delivered_and_loss();
-            if let Some(p_to) = self.polities.get_mut(&route.to_polity)
-                && let Some(g) = p_to.market.goods.get_mut(&route.good)
-            {
-                g.stock = g.stock.saturating_add(delivered / 5);
-                let tariff_rev = mul_bps(
-                    delivered * base_price_of(route.good) / 5,
-                    g.tariff_bps.max(0),
-                );
-                p_to.treasury = p_to.treasury.saturating_add(tariff_rev.max(0));
-                p_to.market.tariff_revenue_last_q = tariff_rev.max(0);
-            }
-        }
+        self.settle_routes();
 
         // 5. Advance Polity Treasury, Focus Trees, Law Enactments, Era Score & Random Events.
         let pids: Vec<u64> = self.polities.keys().copied().collect();

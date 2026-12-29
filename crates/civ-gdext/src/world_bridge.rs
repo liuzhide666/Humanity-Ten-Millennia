@@ -387,20 +387,46 @@ impl HtmWorld {
         }
     }
 
+    /// One read-only batch. Empty string means eligible at this exact snapshot.
+    #[func]
+    fn map_order_checks(&self, site: i64, peer: i64) -> GString {
+        let Some(w) = self.v2_causal.as_ref() else {
+            return "{}".into();
+        };
+        let checks: std::collections::BTreeMap<_, _> =
+            civ_gameplay_proto::v3_stage1_catalog::all_stage1_actions()
+                .iter()
+                .map(|a| {
+                    (
+                        a.id,
+                        w.check_stage1(w.player_polity_id, site as u64, peer as u64, a)
+                            .err()
+                            .unwrap_or_default(),
+                    )
+                })
+                .collect();
+        serialize(&checks)
+    }
+
     /// Advance the causal 64-node world by `quarters` (1, 4, 20, or 40).
     #[func]
     fn v2_causal_step(&mut self, quarters: i64) -> GString {
         let Some(world) = self.v2_causal.as_mut() else {
             return serialize(&serde_json::json!({"error": "V2 causal world not opened"}));
         };
-        let steps = quarters.clamp(1, 40) as usize;
+        if !(1..=40).contains(&quarters) {
+            return serialize(&serde_json::json!({"error":"步数必须在 1 至 40 之间"}));
+        }
+        let steps = quarters as usize;
+        let mut staged = world.clone();
         let mut last_err = (0i64, 0i64);
         for _ in 0..steps {
-            match world.step_quarter() {
+            match staged.step_quarter() {
                 Ok(err) => last_err = err,
                 Err(msg) => return serialize(&serde_json::json!({"error": msg})),
             }
         }
+        *world = staged;
         serialize(&causal_snapshot_json(world, last_err, None))
     }
 
@@ -414,10 +440,12 @@ impl HtmWorld {
             Ok(parsed) => parsed,
             Err(err) => return serialize(&serde_json::json!({"error": err.to_string()})),
         };
-        if let Err(err) = world.apply_command(cmd) {
+        let mut candidate = world.clone();
+        if let Err(err) = candidate.apply_command(cmd) {
             return serialize(&serde_json::json!({"error": err}));
         }
-        serialize(&causal_snapshot_json(world, (0, 0), None))
+        *world = candidate;
+        serialize(&causal_snapshot_json(world, (0, 0), Some("command")))
     }
 
     /// Return static catalog of HoI4 Focus Tree, Laws, Events, Traditions & Dedications.
@@ -520,7 +548,10 @@ impl HtmWorld {
             Ok(parsed) => parsed,
             Err(err) => return serialize(&serde_json::json!({"error": err.to_string()})),
         };
-        let steps = quarters.clamp(1, 40) as usize;
+        if !(1..=40).contains(&quarters) {
+            return serialize(&serde_json::json!({"error":"步数必须在 1 至 40 之间"}));
+        }
+        let steps = quarters as usize;
         match world.preview_fork(cmd, steps) {
             Ok(digest) => serialize(&serde_json::json!({
                 "ok": true,
@@ -578,6 +609,8 @@ fn causal_snapshot_json(
             "owner": node.owner_polity,
             "pop": node.total_pop(),
             "grain_g": node.grain_stock_g,
+            "capacity_g": node.granary_cap_g,
+            "pottery": node.has_pottery,
             "estate_g": node.local_estate_wealth_g,
             "control_bps": node.control_bps,
             "loyalty_bps": node.loyalty_bps,
@@ -827,6 +860,7 @@ fn causal_snapshot_json(
                 "to": r.to_polity,
                 "good": good_name_zh(r.good),
                 "volume": r.volume,
+                "shipment": world.last_shipments.get(&r.id),
                 "active": r.active,
             })
         })
@@ -853,6 +887,7 @@ fn causal_snapshot_json(
         "total_secessions": world.total_secessions,
         "total_wars_fought": world.total_wars_fought,
         "ai_commands": world.ai_commands_executed,
+        "residual_checked": note != Some("command") && world.quarter_index>0,
         "pop_err": last_err.0,
         "grain_err_g": last_err.1,
         "commands": world.command_count,
