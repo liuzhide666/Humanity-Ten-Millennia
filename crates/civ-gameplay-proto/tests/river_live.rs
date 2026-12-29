@@ -189,3 +189,49 @@ fn army_and_tech_use_live_prerequisites() {
     }
     assert!(w.works.finished.contains(&(1, 101, 6)));
 }
+
+#[test]
+fn kiln_uses_both_materials_or_neither_and_reduces_spoilage() {
+    use civ_protocol::v2::StrategicGood::StoneClay;
+    let mut w = world();
+    let kiln = CausalCommand::ToggleKiln { settlement_id: 101 };
+    assert!(w.apply_command(kiln.clone()).is_err());
+    w.works.finished.insert((1, 101, 6));
+    w.nodes.get_mut(&101).unwrap().line.active_pm_id = 2;
+    let mut b = w.clone();
+    w.apply_command(kiln.clone()).unwrap();
+    for s in [&mut w, &mut b] {
+        assert_eq!(s.step_quarter().unwrap(), (0, 0));
+    }
+    assert_eq!(
+        w.polities[&1].market.goods[&Timber].stock,
+        b.polities[&1].market.goods[&Timber].stock - 2
+    );
+    assert_eq!(
+        w.polities[&1].market.goods[&StoneClay].stock,
+        b.polities[&1].market.goods[&StoneClay].stock - 3
+    );
+    assert!(w.food_book[&101].protected > 0);
+    assert_eq!(
+        w.food_book[&101].protected,
+        b.food_book[&101].spoiled - w.food_book[&101].spoiled
+    );
+    w.polities
+        .get_mut(&1)
+        .unwrap()
+        .market
+        .goods
+        .get_mut(&StoneClay)
+        .unwrap()
+        .stock = 0;
+    let mut b = w.clone();
+    b.apply_command(kiln).unwrap();
+    for s in [&mut w, &mut b] {
+        s.step_quarter().unwrap();
+    }
+    assert_eq!(
+        w.polities[&1].market.goods[&Timber].stock,
+        b.polities[&1].market.goods[&Timber].stock
+    );
+    assert!(!w.food_book[&101].kiln);
+}

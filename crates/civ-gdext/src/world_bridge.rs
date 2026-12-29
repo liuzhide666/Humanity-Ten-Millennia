@@ -639,6 +639,7 @@ fn causal_snapshot_json(
             "troops": node.army.total_troops(),
             "org_bps": node.army.org_bps,
             "pm_id": node.line.active_pm_id,
+            "eff_bps":node.line.efficiency_bps,
         }));
     }
 

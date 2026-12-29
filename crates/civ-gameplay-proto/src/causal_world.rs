@@ -39,6 +39,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CausalCommand {
+    ToggleKiln {
+        settlement_id: u64,
+    },
     BeginWork {
         settlement_id: u64,
         kind: u8,
@@ -646,6 +649,23 @@ impl StrategyWorldV2 {
                 kind,
                 peer,
             } => self.start_project(actor, settlement_id, kind, peer)?,
+            CausalCommand::ToggleKiln { settlement_id } => {
+                if self
+                    .nodes
+                    .get(&settlement_id)
+                    .is_none_or(|n| n.owner_polity != actor)
+                {
+                    return Err("本邦聚落方可办理".into());
+                }
+                if !self.works.kilns.remove(&(actor, settlement_id)) {
+                    if !self.works.finished.contains(&(actor, settlement_id, 6))
+                        || self.nodes[&settlement_id].line.active_pm_id != 2
+                    {
+                        return Err("需在本地完成刻符授艺并使用工艺二".into());
+                    }
+                    self.works.kilns.insert((actor, settlement_id));
+                }
+            }
             CausalCommand::AbandonWork => {
                 let job = self.works.active.remove(&actor).ok_or("没有在建项目")?;
                 self.log_chronicle(format!("聚落 {} 停工，已付不退", job.site));
@@ -1486,6 +1506,22 @@ impl StrategyWorldV2 {
         if old_owner == new_owner {
             return;
         }
+        self.works.kilns.remove(&(old_owner, sid));
+        if self
+            .works
+            .active
+            .get(&old_owner)
+            .is_some_and(|job| job.site == sid)
+        {
+            self.works.active.remove(&old_owner);
+            self.chronicle.push(format!(
+                "Q{} · 聚落 {sid} 易主，工程中止",
+                self.quarter_index
+            ));
+            if self.chronicle.len() > 80 {
+                self.chronicle.remove(0);
+            }
+        }
         node.owner_polity = new_owner;
         // Civ 6 rule: captured city starts at 50% loyalty.
         node.loyalty_bps = 5000;
@@ -1752,6 +1788,7 @@ impl StrategyWorldV2 {
             .collect();
 
         // 3. Per-settlement agriculture, tax leakage, consumption, spoilage & army supply.
+        let fired = self.fire_kilns();
         let mut polity_tax_income: BTreeMap<u64, i64> = BTreeMap::new();
         for node in self.nodes.values_mut() {
             let owner = node.owner_polity;
@@ -1808,13 +1845,21 @@ impl StrategyWorldV2 {
             let inside = node.grain_stock_g.min(node.granary_cap_g);
             let outside = (node.grain_stock_g - node.granary_cap_g).max(0);
             let spoiled_g = mul_bps(inside, spoil_yr_bps / 4) + mul_bps(outside, 625);
-            let actual_spoil = spoiled_g.min(node.grain_stock_g);
+            let kiln = fired.contains(&node.settlement_id);
+            let protected = if kiln {
+                mul_bps(inside, spoil_yr_bps / 4) / 4
+            } else {
+                0
+            };
+            let actual_spoil = (spoiled_g - protected).min(node.grain_stock_g);
             node.grain_stock_g -= actual_spoil;
             spoiled_total += i128::from(actual_spoil);
 
             self.food_book.insert(
                 node.settlement_id,
                 crate::river_works::FoodBook {
+                    kiln,
+                    protected,
                     quarter: self.quarter_index + 1,
                     start,
                     production: prod_g,

@@ -75,7 +75,7 @@ pub const PLANS: [Plan; 7] = [
     ),
     plan(
         "刻符授艺",
-        "需完成一项国策，且本地使用工艺二。人文 +8，工坊效率 +15 个百分点。",
+        "需完成一项国策，且本地使用工艺二。人文 +8，工坊效率 +15 个百分点，开放陶瓮封藏。",
         52,
         8,
         5,
@@ -93,11 +93,15 @@ pub struct Job {
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Works {
+    #[serde(default)]
+    pub kilns: BTreeSet<(u64, u64)>,
     pub active: BTreeMap<u64, Job>,
     pub finished: BTreeSet<(u64, u64, u8)>,
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FoodBook {
+    pub protected: i64,
+    pub kiln: bool,
     pub quarter: u64,
     pub start: i64,
     pub production: i64,
@@ -108,6 +112,31 @@ pub struct FoodBook {
     pub end: i64,
 }
 impl StrategyWorldV2 {
+    // Reserve before trade. Site ID order is stable when several kilns share a market.
+    pub(crate) fn fire_kilns(&mut self) -> BTreeSet<u64> {
+        use civ_protocol::v2::StrategicGood::StoneClay;
+        let mut fired = BTreeSet::new();
+        for &(owner, id) in &self.works.kilns {
+            if self.nodes.get(&id).is_none_or(|n| {
+                n.owner_polity != owner || n.line.active_pm_id != 2 || n.grain_stock_g == 0
+            }) {
+                continue;
+            }
+            let Some(p) = self.polities.get_mut(&owner) else {
+                continue;
+            };
+            let stock = &mut p.market.goods;
+            if stock.get(&Timber).is_none_or(|g| g.stock < 2)
+                || stock.get(&StoneClay).is_none_or(|g| g.stock < 3)
+            {
+                continue;
+            }
+            stock.get_mut(&Timber).unwrap().stock -= 2;
+            stock.get_mut(&StoneClay).unwrap().stock -= 3;
+            fired.insert(id);
+        }
+        fired
+    }
     fn project_condition(&self, owner: u64, site: u64, kind: u8, peer: u64) -> Result<(), String> {
         let n = self.nodes.get(&site).ok_or("聚落不存在")?;
         if n.owner_polity != owner {
