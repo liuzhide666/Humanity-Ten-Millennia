@@ -2,7 +2,7 @@ class_name TimeScaleControl
 extends RefCounted
 ## Manual four-tier time granularity helper synchronized with `civ_protocol::v2::StepGranularity`.
 
-const START_YEAR := -8000
+const START_YEAR := -6000
 const MAX_QUARTER := 40000
 const SEASONS := ["春", "夏", "秋", "冬"]
 

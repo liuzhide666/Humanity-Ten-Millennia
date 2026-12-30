@@ -98,18 +98,103 @@ pub struct Works {
     pub active: BTreeMap<u64, Job>,
     pub finished: BTreeSet<(u64, u64, u8)>,
 }
+/// Double-entry receipt for an inter-settlement transfer, relief shipment, or edict delta.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TransferVoucher {
+    pub id: u64,
+    pub quarter: u64,
+    pub from_polity: u64,
+    pub to_polity: u64,
+    pub from_site: u64,
+    pub to_site: u64,
+    pub sent_g: i64,
+    pub delivered_g: i64,
+    pub loss_g: i64,
+    pub reason: String,
+}
+
+/// Per-quarter conservation audit receipt retained in `StrategyWorldV2::audit_log`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuditReceipt {
+    pub quarter: u64,
+    pub pop_err: i64,
+    pub grain_err_g: i64,
+    pub max_phase_gap_g: i64,
+    pub voucher_count: usize,
+    pub transit_loss_g: i64,
+    pub edict_net_g: i64,
+}
+
+/// Intra-quarter grain movements buffered until flushed into the current quarter's `FoodBook`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingGrainDelta {
+    pub aid_in: i64,
+    pub aid_out: i64,
+    pub freight_in: i64,
+    pub freight_out: i64,
+    pub freight_loss: i64,
+    pub edict: i64,
+    pub transit_loss: i64,
+    pub vouchers: Vec<TransferVoucher>,
+}
+
+impl PendingGrainDelta {
+    #[must_use]
+    pub const fn net_stock_delta(&self) -> i64 {
+        self.aid_in - self.aid_out + (self.freight_in - self.freight_out) + self.edict
+    }
+}
+
+/// Eight-phase double-entry per-settlement quarterly grain ledger.
+/// Legacy JSON keys (`start`, `end`, `production`, `estate`, `demand`, `eaten`,
+/// `spoiled`, `kiln`, `protected`, `quarter`) are preserved verbatim.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FoodBook {
     pub protected: i64,
     pub kiln: bool,
     pub quarter: u64,
     pub start: i64,
+    #[serde(default)]
+    pub opening: i64,
+    #[serde(default)]
+    pub aid_in: i64,
+    #[serde(default)]
+    pub aid_out: i64,
+    #[serde(default)]
+    pub freight_in: i64,
+    #[serde(default)]
+    pub freight_out: i64,
+    #[serde(default)]
+    pub freight_loss: i64,
+    #[serde(default)]
+    pub edict: i64,
+    #[serde(default)]
+    pub transit_loss: i64,
     pub production: i64,
     pub estate: i64,
     pub demand: i64,
     pub eaten: i64,
     pub spoiled: i64,
     pub end: i64,
+    #[serde(default)]
+    pub closing: i64,
+    #[serde(default)]
+    pub vouchers: Vec<TransferVoucher>,
+}
+
+impl FoodBook {
+    /// Exact 8-phase double-entry closing balance residual (must equal `0`).
+    #[must_use]
+    pub const fn phase_residual_g(&self) -> i64 {
+        let computed = self.opening + self.aid_in - self.aid_out
+            + (self.freight_in - self.freight_out)
+            + self.edict
+            + self.production
+            - self.estate
+            - self.eaten
+            - self.spoiled;
+        self.closing - computed
+    }
 }
 impl StrategyWorldV2 {
     // Reserve before trade. Site ID order is stable when several kilns share a market.
@@ -238,9 +323,12 @@ impl StrategyWorldV2 {
                             .last_shipments
                             .get(&r.id)
                             .is_some_and(|s| s.delivered > 0)
+                        && self.contracts.get(&r.id).is_some_and(
+                            crate::river_compact::DualTallyContract::is_verified_delivery,
+                        )
                 })
             {
-                reason = Some("等待指定邦实际到货".to_owned());
+                reason = Some("等待指定邦木契验讫到货".to_owned());
             }
             let p = self.polities.get_mut(&owner).unwrap();
             if reason.is_none() && p.stage1.corvee_pool < spec.labor {

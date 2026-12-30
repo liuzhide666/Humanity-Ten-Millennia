@@ -713,7 +713,12 @@ func ledger():
 转入庄产 −%.3f   实耗 −%.3f
 理论需求 %.3f   仓损 −%.3f
 农事末 %.3f   当前 %.3f"%[f.quarter,f.start/1e6,f.production/1e6,f.estate/1e6,f.eaten/1e6,f.demand/1e6,f.spoiled/1e6,f.end/1e6,node_data().grain_g/1e6])
-		line(body,"结算口径从当季自主行动之后开始。后续命令可能改变现存量。",JADE)
+		var aid_in:=float(f.get("aid_in",0))
+		var aid_out:=float(f.get("aid_out",0))
+		var edict_g:=float(f.get("edict",0))
+		if aid_in!=0 or aid_out!=0 or edict_g!=0:
+			line(body,"外援入 +%.3f  外援出 −%.3f  政令 %+.3f"%[aid_in/1e6,aid_out/1e6,edict_g/1e6],JADE)
+		line(body,"双录八相零误差核对（含外援/政令/仓损）。",JADE)
 	else:line(body,"尚未过季，无农事结算。")
 	line(body,"本邦 · 最近 32 个地图结算点",GOLD)
 	for j in range(recent.size()-1,-1,-1):

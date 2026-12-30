@@ -13,6 +13,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use std::path::Path;
 
 pub const SAVE_V3_SCHEMA_VERSION: u32 = 3;
+pub const SAVE_V3_SCHEMA_MINOR: u32 = 1;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckpointMeta {
@@ -69,6 +70,15 @@ impl SaveVaultV3 {
                  label TEXT NOT NULL,
                  PRIMARY KEY (world_id, label),
                  FOREIGN KEY (world_id, quarter) REFERENCES v3_checkpoints(world_id, quarter)
+             ) STRICT;
+             CREATE TABLE IF NOT EXISTS v3_cmd_log (
+                 world_id TEXT NOT NULL,
+                 seq INTEGER NOT NULL,
+                 quarter INTEGER NOT NULL,
+                 sha256 TEXT NOT NULL CHECK(length(sha256)=64),
+                 raw_len INTEGER NOT NULL CHECK(raw_len>=0),
+                 payload BLOB NOT NULL,
+                 PRIMARY KEY (world_id, seq)
              ) STRICT;
              PRAGMA user_version=3;",
         )
@@ -283,6 +293,131 @@ impl SaveVaultV3 {
         Ok(deleted)
     }
 
+    /// Append an immutable command-log payload at `(world_id, seq)` for intra-checkpoint replay.
+    /// Rejects conflicting bytes for an existing `(world_id, seq)`.
+    pub fn append_cmd_log(
+        &mut self,
+        world_id: &str,
+        seq: u64,
+        quarter: u64,
+        raw_payload: &[u8],
+    ) -> Result<(), String> {
+        let digest = sha256(raw_payload);
+        let existing: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT sha256 FROM v3_cmd_log WHERE world_id=?1 AND seq=?2",
+                params![world_id, seq as i64],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("check existing cmd_log: {e}"))?;
+        if let Some(prev) = existing {
+            if prev != digest {
+                return Err(format!(
+                    "refusing to overwrite immutable cmd_log {world_id}#seq{seq}"
+                ));
+            }
+            return Ok(());
+        }
+        self.conn
+            .execute(
+                "INSERT INTO v3_cmd_log (world_id, seq, quarter, sha256, raw_len, payload)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    world_id,
+                    seq as i64,
+                    quarter as i64,
+                    digest,
+                    raw_payload.len() as i64,
+                    raw_payload
+                ],
+            )
+            .map_err(|e| format!("insert cmd_log: {e}"))?;
+        Ok(())
+    }
+
+    /// Load all command-log entries strictly after `after_quarter`, ordered by `seq ASC`,
+    /// verifying byte length and SHA-256 integrity on every entry.
+    pub fn load_cmd_log_since(
+        &self,
+        world_id: &str,
+        after_quarter: u64,
+    ) -> Result<Vec<(u64, u64, Vec<u8>)>, String> {
+        self.query_cmd_log(
+            "SELECT seq, quarter, sha256, raw_len, payload FROM v3_cmd_log
+             WHERE world_id=?1 AND quarter>?2 ORDER BY seq ASC",
+            world_id,
+            after_quarter,
+        )
+    }
+
+    /// Load all command-log entries at or after `min_quarter`, ordered by `seq ASC`,
+    /// verifying byte length and SHA-256 integrity on every entry.
+    pub fn load_cmd_log_from_quarter(
+        &self,
+        world_id: &str,
+        min_quarter: u64,
+    ) -> Result<Vec<(u64, u64, Vec<u8>)>, String> {
+        self.query_cmd_log(
+            "SELECT seq, quarter, sha256, raw_len, payload FROM v3_cmd_log
+             WHERE world_id=?1 AND quarter>=?2 ORDER BY seq ASC",
+            world_id,
+            min_quarter,
+        )
+    }
+
+    /// Return the highest committed command-log `seq` for `world_id`, or `0` if empty.
+    pub fn latest_cmd_seq(&self, world_id: &str) -> Result<u64, String> {
+        let max_seq: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT MAX(seq) FROM v3_cmd_log WHERE world_id=?1",
+                params![world_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("query latest cmd_seq: {e}"))?;
+        Ok(max_seq.unwrap_or(0) as u64)
+    }
+
+    fn query_cmd_log(
+        &self,
+        sql: &str,
+        world_id: &str,
+        quarter_bound: u64,
+    ) -> Result<Vec<(u64, u64, Vec<u8>)>, String> {
+        let mut stmt = self
+            .conn
+            .prepare(sql)
+            .map_err(|e| format!("prepare cmd_log query: {e}"))?;
+        let rows = stmt
+            .query_map(params![world_id, quarter_bound as i64], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, i64>(3)?,
+                    r.get::<_, Vec<u8>>(4)?,
+                ))
+            })
+            .map_err(|e| format!("query cmd_log: {e}"))?;
+        let mut out = Vec::new();
+        for entry in rows {
+            let (seq, q, expected_sha, raw_len, payload) =
+                entry.map_err(|e| format!("row cmd_log: {e}"))?;
+            if payload.len() != raw_len as usize {
+                return Err(format!("cmd_log {world_id}#seq{seq} length mismatch"));
+            }
+            if sha256(&payload) != expected_sha {
+                return Err(format!(
+                    "corrupted cmd_log {world_id}#seq{seq}: sha256 mismatch"
+                ));
+            }
+            out.push((seq as u64, q as u64, payload));
+        }
+        Ok(out)
+    }
+
     #[must_use]
     pub const fn checkpoint_interval() -> u64 {
         CHECKPOINT_INTERVAL_QUARTERS
@@ -374,6 +509,45 @@ mod tests {
 
         let vault = SaveVaultV3::open(&db_path).expect("reopen");
         assert!(vault.load_latest("w2").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v3_cmd_log_is_immutable_ordered_and_fails_closed_on_corruption() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("htm-save-v3-cmdlog-{stamp}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("save_v3.sqlite");
+        {
+            let mut vault = SaveVaultV3::open(&db_path).expect("open");
+            vault.append_cmd_log("w3", 1, 10, b"cmd-a").unwrap();
+            vault.append_cmd_log("w3", 1, 10, b"cmd-a").unwrap(); // idempotent retry
+            assert!(vault.append_cmd_log("w3", 1, 10, b"tampered").is_err());
+            vault.append_cmd_log("w3", 2, 10, b"cmd-b").unwrap();
+            vault.append_cmd_log("w3", 3, 11, b"cmd-c").unwrap();
+            assert_eq!(vault.latest_cmd_seq("w3").unwrap(), 3);
+            let strictly_after = vault.load_cmd_log_since("w3", 10).unwrap();
+            assert_eq!(strictly_after.len(), 1);
+            assert_eq!(strictly_after[0].0, 3);
+            let from_q = vault.load_cmd_log_from_quarter("w3", 10).unwrap();
+            assert_eq!(
+                from_q.iter().map(|e| e.0).collect::<Vec<_>>(),
+                vec![1, 2, 3]
+            );
+        }
+        let raw_conn = Connection::open(&db_path).unwrap();
+        raw_conn
+            .execute(
+                "UPDATE v3_cmd_log SET payload=?1 WHERE world_id='w3' AND seq=2",
+                params![b"XXXXX".to_vec()],
+            )
+            .unwrap();
+        drop(raw_conn);
+        let vault = SaveVaultV3::open(&db_path).expect("reopen");
+        assert!(vault.load_cmd_log_from_quarter("w3", 10).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

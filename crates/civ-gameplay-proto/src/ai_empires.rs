@@ -296,13 +296,44 @@ pub fn run_ai_quarter(world: &mut StrategyWorldV2) {
             );
         }
 
-        // 8. Periodically send relief to allied or friendly famine-struck polities.
+        // 8. Periodically send relief to the neediest non-war famine-struck peer
+        // (preferring allies or trust >= 3000, strictly requiring peer avg_grain < 18M).
         if world.quarter_index % 12 == (pid % 12)
             && avg_grain > 24_000_000
-            && let Some(&peer) = world
+            && world
+                .nodes
+                .get(&pol_snap.capital_node)
+                .is_some_and(|n| n.grain_stock_g >= 1_000_000)
+            && let Some(peer) = world
                 .polities
                 .keys()
-                .find(|&&other| other != pid && !world.are_at_war(pid, other))
+                .copied()
+                .filter(|&other| other != pid && !world.are_at_war(pid, other))
+                .filter_map(|other| {
+                    let other_nodes: Vec<i64> = world
+                        .nodes
+                        .values()
+                        .filter(|n| n.owner_polity == other)
+                        .map(|n| n.grain_stock_g)
+                        .collect();
+                    if other_nodes.is_empty() {
+                        return None;
+                    }
+                    let peer_avg = other_nodes.iter().sum::<i64>() / (other_nodes.len() as i64);
+                    if peer_avg >= 18_000_000 {
+                        return None;
+                    }
+                    let key = if pid <= other {
+                        (pid, other)
+                    } else {
+                        (other, pid)
+                    };
+                    let rel = world.pairwise_relations.get(&key);
+                    let trusted = rel.is_some_and(|r| r.allied || r.trust_bps >= 3000);
+                    Some((!trusted, peer_avg, other))
+                })
+                .min()
+                .map(|(_, _, other)| other)
         {
             let _ = world.apply_command_as(
                 pid,

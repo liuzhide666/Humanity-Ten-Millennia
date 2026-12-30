@@ -1,5 +1,5 @@
 //! HTM-MILLENNIA-V2.0 protocol types: rulesets, manual step granularity,
-//! ten-epoch timeline (8000 BCE - 2000 CE), strategic goods, biomes, and
+//! ten-epoch timeline (6000 BCE - 2000 CE), strategic goods, biomes, and
 //! V2 world configuration.
 
 use crate::Checked;
@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 pub const V2_PROTOCOL_VERSION: &str = "HTM-MILLENNIA-V2.0";
 pub const DEFAULT_MAP_SETTLEMENTS: usize = 64;
 pub const MAX_QUARTER_INDEX: u64 = 40_000;
-pub const START_YEAR: i32 = -8_000;
+pub const START_YEAR: i32 = -6_000;
 pub const CHECKPOINT_INTERVAL_QUARTERS: u64 = 400;
 pub const BPS_SCALE: i64 = 10_000;
 
@@ -98,7 +98,7 @@ impl StepGranularity {
     }
 }
 
-/// Ten continuous non-resetting epochs covering 8000 BCE - 2000 CE.
+/// Ten continuous non-resetting epochs covering 6000 BCE - 2000 CE.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum EpochId {
@@ -147,8 +147,8 @@ impl EpochId {
     #[must_use]
     pub const fn start_year(self) -> i32 {
         match self {
-            Self::E01NeolithicDawn => -8000,
-            Self::E02PotterySettlement => -6000,
+            Self::E01NeolithicDawn => -6000,
+            Self::E02PotterySettlement => -5000,
             Self::E03RiverCouncilHydraulic => -4500,
             Self::E04BronzeOathCities => -3200,
             Self::E05PolityCodesRites => -1800,
@@ -163,7 +163,7 @@ impl EpochId {
     #[must_use]
     pub const fn end_year(self) -> i32 {
         match self {
-            Self::E01NeolithicDawn => -6000,
+            Self::E01NeolithicDawn => -5000,
             Self::E02PotterySettlement => -4500,
             Self::E03RiverCouncilHydraulic => -3200,
             Self::E04BronzeOathCities => -1800,
@@ -211,8 +211,8 @@ impl EpochId {
     #[must_use]
     pub const fn from_year(year: i32) -> Self {
         match year {
-            ..=-6001 => Self::E01NeolithicDawn,
-            -6000..=-4501 => Self::E02PotterySettlement,
+            ..=-5001 => Self::E01NeolithicDawn,
+            -5000..=-4501 => Self::E02PotterySettlement,
             -4500..=-3201 => Self::E03RiverCouncilHydraulic,
             -3200..=-1801 => Self::E04BronzeOathCities,
             -1800..=-1101 => Self::E05PolityCodesRites,
@@ -405,23 +405,27 @@ mod tests {
     fn calendar_formatting_handles_bce_ce_and_granularity() {
         assert_eq!(
             format_calendar_zh(0, StepGranularity::Quarter),
-            "公元前 8000 年 · 春"
+            "公元前 6000 年 · 春"
         );
         assert_eq!(
             format_calendar_zh(3, StepGranularity::Quarter),
-            "公元前 8000 年 · 冬"
+            "公元前 6000 年 · 冬"
         );
         assert_eq!(
             format_calendar_zh(4, StepGranularity::Year),
-            "公元前 7999 年 · 岁次"
+            "公元前 5999 年 · 岁次"
         );
-        // Quarter 32000 == year 0 raw -> 公元 1 年
         assert_eq!(
-            format_calendar_zh(32_000, StepGranularity::Quarter),
+            format_calendar_zh(23_999, StepGranularity::Quarter),
+            "公元前 1 年 · 冬"
+        );
+        // Quarter 24000 == year 0 raw -> 公元 1 年
+        assert_eq!(
+            format_calendar_zh(24_000, StepGranularity::Quarter),
             "公元 1 年 · 春"
         );
         assert_eq!(
-            format_calendar_zh(39_996, StepGranularity::Decade),
+            format_calendar_zh(31_996, StepGranularity::Decade),
             "公元 2000 年 · 岁次"
         );
     }
@@ -446,12 +450,13 @@ mod tests {
     #[test]
     fn epoch_timeline_covers_ten_millennia_contiguously() {
         assert_eq!(EpochId::ALL.len(), 10);
-        assert_eq!(EpochId::ALL[0].start_year(), -8000);
+        assert_eq!(EpochId::ALL[0].start_year(), -6000);
         assert_eq!(EpochId::ALL[9].end_year(), 2000);
         for pair in EpochId::ALL.windows(2) {
             assert_eq!(pair[0].end_year(), pair[1].start_year());
         }
-        assert_eq!(EpochId::from_year(-8000), EpochId::E01NeolithicDawn);
+        assert_eq!(EpochId::from_year(-6000), EpochId::E01NeolithicDawn);
+        assert_eq!(EpochId::from_year(-5000), EpochId::E02PotterySettlement);
         assert_eq!(EpochId::from_year(1999), EpochId::E10IndustrialModern);
     }
 }

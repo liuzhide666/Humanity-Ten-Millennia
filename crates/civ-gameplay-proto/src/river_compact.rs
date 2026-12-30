@@ -1,0 +1,811 @@
+//! Dual-tally wooden contract (`双联木契`) state machine and deterministic
+//! integer Successive Shortest Augmenting Path (SSP) + Johnson-potential
+//! minimum-cost flow solver for river/ferry/corridor capacity competition.
+//!
+//! Zero external crates, zero `HashMap`/`HashSet`, zero `#[allow]`.
+
+use crate::topology::{EdgeKind, GovernanceTopology, SettlementId};
+use crate::v2_mechanics::mul_bps;
+use civ_protocol::v2::StrategicGood;
+use serde::{Deserialize, Serialize};
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap};
+
+/// Lifecycle state of a dual-tally wooden contract (`双联木契`).
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TallyState {
+    #[default]
+    Draft,
+    Sent,
+    Countersigned,
+    AwaitingLoad,
+    InTransit,
+    Partial,
+    Completed,
+    Defaulted,
+}
+
+impl TallyState {
+    #[must_use]
+    pub const fn can_transition_to(self, next: Self) -> bool {
+        matches!(
+            (self, next),
+            (Self::Draft, Self::Sent | Self::Defaulted)
+                | (Self::Sent, Self::Countersigned | Self::Defaulted)
+                | (Self::Countersigned, Self::AwaitingLoad | Self::Defaulted)
+                | (Self::AwaitingLoad, Self::InTransit | Self::Defaulted)
+                | (
+                    Self::InTransit,
+                    Self::Partial | Self::Completed | Self::Defaulted
+                )
+                | (Self::Partial, Self::Completed | Self::Defaulted)
+        )
+    }
+
+    #[must_use]
+    pub const fn is_terminal(self) -> bool {
+        matches!(self, Self::Completed | Self::Defaulted)
+    }
+
+    #[must_use]
+    pub const fn label_zh(self) -> &'static str {
+        match self {
+            Self::Draft => "草拟",
+            Self::Sent => "发出",
+            Self::Countersigned => "回签",
+            Self::AwaitingLoad => "待装",
+            Self::InTransit => "在途",
+            Self::Partial => "部分交割",
+            Self::Completed => "完成",
+            Self::Defaulted => "违约",
+        }
+    }
+}
+
+/// Deterministic 64-bit mixing hash for left/right tally seals.
+#[must_use]
+pub const fn compute_tally_hash(
+    id: u64,
+    from_polity: u64,
+    to_polity: u64,
+    good_discriminant: u64,
+    contracted_qty: i64,
+    issued_q: u64,
+) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325_u64;
+    let vals = [
+        id,
+        from_polity,
+        to_polity,
+        good_discriminant,
+        contracted_qty as u64,
+        issued_q,
+    ];
+    let mut i = 0;
+    while i < vals.len() {
+        h ^= vals[i];
+        h = h.wrapping_mul(0x0000_0100_0000_01b3_u64);
+        h ^= h >> 29;
+        i += 1;
+    }
+    h
+}
+
+#[must_use]
+pub const fn good_priority_tier(good: StrategicGood) -> u8 {
+    match good {
+        StrategicGood::Grain => 1,
+        StrategicGood::Copper
+        | StrategicGood::Tin
+        | StrategicGood::Iron
+        | StrategicGood::StoneClay => 2,
+        StrategicGood::Timber | StrategicGood::Coal | StrategicGood::Oil => 3,
+    }
+}
+
+#[must_use]
+pub const fn good_id_u64(good: StrategicGood) -> u64 {
+    match good {
+        StrategicGood::Grain => 0,
+        StrategicGood::Timber => 1,
+        StrategicGood::StoneClay => 2,
+        StrategicGood::Copper => 3,
+        StrategicGood::Tin => 4,
+        StrategicGood::Iron => 5,
+        StrategicGood::Coal => 6,
+        StrategicGood::Oil => 7,
+    }
+}
+
+/// Bilateral dual-tally wooden contract (`双联木契`).
+/// Left tally stays with the issuing office; right tally travels with the boat/buyer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DualTallyContract {
+    pub id: u64,
+    pub left_tally_hash: u64,
+    pub right_tally_hash: u64,
+    pub from_polity: u64,
+    pub to_polity: u64,
+    pub from_site: u64,
+    pub to_site: u64,
+    pub good: StrategicGood,
+    pub contracted_qty: i64,
+    pub delivered_qty: i64,
+    pub lost_qty: i64,
+    pub unit_price: i64,
+    pub state: TallyState,
+    pub issued_q: u64,
+    pub due_q: u64,
+    pub priority_tier: u8,
+}
+
+/// Construction parameters for [`DualTallyContract::new`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContractTerms {
+    pub id: u64,
+    pub from_polity: u64,
+    pub to_polity: u64,
+    pub from_site: u64,
+    pub to_site: u64,
+    pub good: StrategicGood,
+    pub contracted_qty: i64,
+    pub unit_price: i64,
+    pub issued_q: u64,
+    pub due_q: u64,
+    pub priority_tier: u8,
+}
+
+impl DualTallyContract {
+    #[must_use]
+    pub fn new(terms: ContractTerms) -> Self {
+        let seal = compute_tally_hash(
+            terms.id,
+            terms.from_polity,
+            terms.to_polity,
+            good_id_u64(terms.good),
+            terms.contracted_qty,
+            terms.issued_q,
+        );
+        Self {
+            id: terms.id,
+            left_tally_hash: seal,
+            right_tally_hash: seal,
+            from_polity: terms.from_polity,
+            to_polity: terms.to_polity,
+            from_site: terms.from_site,
+            to_site: terms.to_site,
+            good: terms.good,
+            contracted_qty: terms.contracted_qty.max(0),
+            delivered_qty: 0,
+            lost_qty: 0,
+            unit_price: terms.unit_price.max(0),
+            state: TallyState::Draft,
+            issued_q: terms.issued_q,
+            due_q: terms.due_q,
+            priority_tier: terms.priority_tier.clamp(1, 3),
+        }
+    }
+
+    pub fn transition_to(&mut self, next: TallyState) -> Result<(), String> {
+        if !self.state.can_transition_to(next) {
+            return Err(format!(
+                "invalid tally transition {} -> {}",
+                self.state.label_zh(),
+                next.label_zh()
+            ));
+        }
+        self.state = next;
+        Ok(())
+    }
+
+    #[must_use]
+    pub const fn tallies_match(&self) -> bool {
+        self.left_tally_hash == self.right_tally_hash
+    }
+
+    #[must_use]
+    pub const fn is_verified_delivery(&self) -> bool {
+        self.tallies_match()
+            && self.delivered_qty > 0
+            && matches!(self.state, TallyState::Partial | TallyState::Completed)
+    }
+}
+
+/// Early insolvency check: can the buyer pay for at least one delivered unit
+/// after tariff/subvention adjustment? Used to exclude insolvent buyers BEFORE
+/// reserving opening warehouse stock or ferry capacity.
+#[must_use]
+pub fn buyer_can_afford_one_unit(cash: i64, unit_price: i64, tariff_bps: i64) -> bool {
+    if unit_price <= 0 {
+        return true;
+    }
+    let duty = mul_bps(unit_price, tariff_bps.clamp(-2500, 5000));
+    match unit_price.checked_sub(duty) {
+        Some(net_unit) => cash >= net_unit.max(0),
+        None => false,
+    }
+}
+
+/// Return seasonal ferry/wharf slot capacity for a topology edge.
+#[must_use]
+pub const fn edge_capacity(kind: EdgeKind, is_winter: bool) -> i64 {
+    match (kind, is_winter) {
+        (EdgeKind::RiverDownstream, false) => 200,
+        (EdgeKind::RiverDownstream, true) => 120,
+        (EdgeKind::RiverUpstream, false) => 160,
+        (EdgeKind::RiverUpstream, true) => 90,
+        (EdgeKind::OverlandTrack, false) => 100,
+        (EdgeKind::OverlandTrack, true) => 80,
+        (EdgeKind::MountainPass, false) => 60,
+        (EdgeKind::MountainPass, true) => 40,
+    }
+}
+
+/// Return seasonal traversal cost in integer bps for a topology edge.
+#[must_use]
+pub const fn edge_cost_bps(base_cost_bps: u32, winter_penalty_bps: u32, is_winter: bool) -> i64 {
+    (base_cost_bps as i64)
+        + if is_winter {
+            winter_penalty_bps as i64
+        } else {
+            0
+        }
+}
+
+/// One directed edge in the integer min-cost flow network.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FlowEdge {
+    pub from: usize,
+    pub to: usize,
+    pub cap: i64,
+    pub cost: i64,
+}
+
+#[derive(Clone, Debug)]
+struct RevEdge {
+    to: usize,
+    rev: usize,
+    cap: i64,
+    cost: i64,
+    orig_edge: Option<usize>,
+}
+
+/// Output of `mcf_ssp_johnson`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct McfResult {
+    pub total_flow: i64,
+    pub total_cost: i64,
+    pub edge_flows: Vec<i64>,
+}
+
+/// Deterministic integer Successive Shortest Augmenting Path (SSP) solver
+/// using Johnson node potentials and a min-heap Dijkstra pass with strict
+/// `(reduced_cost, node_idx, edge_idx)` tie-breaking.
+#[must_use]
+pub fn mcf_ssp_johnson(
+    node_count: usize,
+    edges: &[FlowEdge],
+    source: usize,
+    sink: usize,
+    max_flow: i64,
+) -> McfResult {
+    if node_count == 0
+        || source >= node_count
+        || sink >= node_count
+        || source == sink
+        || max_flow <= 0
+    {
+        return McfResult {
+            total_flow: 0,
+            total_cost: 0,
+            edge_flows: vec![0; edges.len()],
+        };
+    }
+
+    let mut adj: Vec<Vec<RevEdge>> = vec![Vec::new(); node_count];
+    let mut has_neg_cost = false;
+    let mut edge_locs: Vec<(usize, usize)> = Vec::with_capacity(edges.len());
+
+    for (idx, e) in edges.iter().enumerate() {
+        if e.from >= node_count || e.to >= node_count || e.cap <= 0 {
+            edge_locs.push((0, usize::MAX));
+            continue;
+        }
+        if e.cost < 0 {
+            has_neg_cost = true;
+        }
+        let fwd_idx = adj[e.from].len();
+        let rev_idx = adj[e.to].len();
+        adj[e.from].push(RevEdge {
+            to: e.to,
+            rev: rev_idx,
+            cap: e.cap,
+            cost: e.cost,
+            orig_edge: Some(idx),
+        });
+        adj[e.to].push(RevEdge {
+            to: e.from,
+            rev: fwd_idx,
+            cap: 0,
+            cost: -e.cost,
+            orig_edge: None,
+        });
+        edge_locs.push((e.from, fwd_idx));
+    }
+
+    // Johnson potentials: zero when all costs are non-negative; Bellman-Ford otherwise.
+    const INF: i64 = i64::MAX / 4;
+    let mut pi = vec![0i64; node_count];
+    if has_neg_cost {
+        pi.fill(INF);
+        pi[source] = 0;
+        for _ in 0..node_count.saturating_sub(1) {
+            let mut updated = false;
+            for u in 0..node_count {
+                if pi[u] >= INF {
+                    continue;
+                }
+                for e in &adj[u] {
+                    if e.cap > 0 {
+                        let cand = pi[u].saturating_add(e.cost);
+                        if cand < pi[e.to] {
+                            pi[e.to] = cand;
+                            updated = true;
+                        }
+                    }
+                }
+            }
+            if !updated {
+                break;
+            }
+        }
+        for p in &mut pi {
+            if *p >= INF {
+                *p = 0;
+            }
+        }
+    }
+
+    let mut total_flow = 0i64;
+    let mut total_cost = 0i64;
+    let mut dist = vec![INF; node_count];
+    let mut prev_node = vec![usize::MAX; node_count];
+    let mut prev_edge = vec![usize::MAX; node_count];
+    let mut settled = vec![false; node_count];
+
+    while total_flow < max_flow {
+        dist.fill(INF);
+        prev_node.fill(usize::MAX);
+        prev_edge.fill(usize::MAX);
+        settled.fill(false);
+        dist[source] = 0;
+
+        let mut heap: BinaryHeap<Reverse<(i64, usize, usize)>> = BinaryHeap::new();
+        heap.push(Reverse((0, source, 0)));
+
+        while let Some(Reverse((d, u, _tie))) = heap.pop() {
+            if settled[u] || d != dist[u] {
+                continue;
+            }
+            settled[u] = true;
+            for (ei, e) in adj[u].iter().enumerate() {
+                if e.cap <= 0 || settled[e.to] {
+                    continue;
+                }
+                let rc = e.cost.saturating_add(pi[u]).saturating_sub(pi[e.to]);
+                let nd = d.saturating_add(rc.max(0));
+                if nd < dist[e.to] {
+                    dist[e.to] = nd;
+                    prev_node[e.to] = u;
+                    prev_edge[e.to] = ei;
+                    heap.push(Reverse((nd, e.to, ei)));
+                }
+            }
+        }
+
+        if dist[sink] >= INF {
+            break;
+        }
+
+        for v in 0..node_count {
+            if dist[v] < INF {
+                pi[v] = pi[v].saturating_add(dist[v]);
+            }
+        }
+
+        let mut push = max_flow - total_flow;
+        let mut cur = sink;
+        while cur != source {
+            let u = prev_node[cur];
+            let ei = prev_edge[cur];
+            push = push.min(adj[u][ei].cap);
+            cur = u;
+        }
+
+        cur = sink;
+        while cur != source {
+            let u = prev_node[cur];
+            let ei = prev_edge[cur];
+            let rev = adj[u][ei].rev;
+            adj[u][ei].cap -= push;
+            adj[cur][rev].cap += push;
+            cur = u;
+        }
+
+        total_flow += push;
+        total_cost = total_cost.saturating_add(push.saturating_mul(pi[sink] - pi[source]));
+    }
+
+    let mut edge_flows = vec![0i64; edges.len()];
+    for (idx, &(u, ei)) in edge_locs.iter().enumerate() {
+        if ei == usize::MAX {
+            continue;
+        }
+        let e = &adj[u][ei];
+        if e.orig_edge == Some(idx) {
+            edge_flows[idx] = edges[idx].cap - e.cap;
+        }
+    }
+
+    McfResult {
+        total_flow,
+        total_cost,
+        edge_flows,
+    }
+}
+
+/// Demand request passed to the 3-tier capacity-constrained allocator.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RouteRequest {
+    pub id: u64,
+    pub from_polity: u64,
+    pub to_polity: u64,
+    pub from_site: u64,
+    pub to_site: u64,
+    pub good: StrategicGood,
+    pub requested_qty: i64,
+    pub priority_tier: u8,
+}
+
+/// Allocation outcome for a single route request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AllocationResult {
+    pub allocated: BTreeMap<u64, i64>,
+    pub residual_edge_caps: BTreeMap<(u64, u64), i64>,
+    pub mcf_cost: i64,
+}
+
+/// Compute initial residual edge capacities directly from `GovernanceTopology`.
+#[must_use]
+pub fn topology_edge_caps(
+    topology: &GovernanceTopology,
+    is_winter: bool,
+) -> BTreeMap<(u64, u64), i64> {
+    let mut caps = BTreeMap::new();
+    for e in topology.all_edges() {
+        caps.insert((e.from.0, e.to.0), edge_capacity(e.kind, is_winter));
+    }
+    caps
+}
+
+/// Allocate a single priority tier (Tier 1 or Tier 2) across the topology graph
+/// using `mcf_ssp_johnson`, consuming both per-`(from_polity, good)` stock and
+/// directed topology edge capacities.
+fn allocate_tier_mcf(
+    topology: &GovernanceTopology,
+    is_winter: bool,
+    requests: &[&RouteRequest],
+    stock: &mut BTreeMap<(u64, StrategicGood), i64>,
+    edge_caps: &mut BTreeMap<(u64, u64), i64>,
+    allocated: &mut BTreeMap<u64, i64>,
+) -> i64 {
+    if requests.is_empty() {
+        return 0;
+    }
+
+    // Group by good in deterministic StrategicGood order.
+    let mut by_good: BTreeMap<StrategicGood, Vec<&RouteRequest>> = BTreeMap::new();
+    for &req in requests {
+        if req.requested_qty > 0 {
+            by_good.entry(req.good).or_default().push(req);
+        }
+    }
+
+    // Pre-index topology settlement IDs deterministically.
+    let mut site_ids: Vec<u64> = topology
+        .all_edges()
+        .into_iter()
+        .flat_map(|e| [e.from.0, e.to.0])
+        .collect();
+    for &req in requests {
+        site_ids.push(req.from_site);
+        site_ids.push(req.to_site);
+    }
+    site_ids.sort_unstable();
+    site_ids.dedup();
+    let site_idx: BTreeMap<u64, usize> =
+        site_ids.iter().enumerate().map(|(i, &s)| (s, i)).collect();
+    let n_sites = site_ids.len();
+    let topo_edges: Vec<(u64, u64, usize, usize, i64)> = topology
+        .all_edges()
+        .into_iter()
+        .filter_map(|e| {
+            let u = *site_idx.get(&e.from.0)?;
+            let v = *site_idx.get(&e.to.0)?;
+            let cost = edge_cost_bps(e.base_cost_bps, e.winter_penalty_bps, is_winter);
+            Some((e.from.0, e.to.0, u, v, cost))
+        })
+        .collect();
+
+    let mut total_cost = 0i64;
+    for (good, mut reqs) in by_good {
+        reqs.sort_by_key(|r| (r.from_polity, r.id));
+
+        // Build super-source -> per-seller-site (bounded by seller opening stock)
+        // -> topology graph (bounded by residual edge caps)
+        // -> per-request-demand node (bounded by requested_qty) -> super-sink.
+        let mut seller_sites: BTreeMap<(u64, u64), i64> = BTreeMap::new();
+        for r in &reqs {
+            let avail = stock
+                .get(&(r.from_polity, good))
+                .copied()
+                .unwrap_or(0)
+                .max(0);
+            seller_sites
+                .entry((r.from_polity, r.from_site))
+                .or_insert(avail);
+        }
+
+        // To prevent a single seller with multiple from_sites from double-counting
+        // stock, add one intermediate supply node per seller polity.
+        let mut sellers: Vec<u64> = seller_sites.keys().map(|&(p, _)| p).collect();
+        sellers.sort_unstable();
+        sellers.dedup();
+        let seller_node_base = n_sites;
+        let seller_idx: BTreeMap<u64, usize> = sellers
+            .iter()
+            .enumerate()
+            .map(|(i, &p)| (p, seller_node_base + i))
+            .collect();
+
+        let req_node_base = seller_node_base + sellers.len();
+        let source = req_node_base + reqs.len();
+        let sink = source + 1;
+        let total_nodes = sink + 1;
+
+        let mut flow_edges: Vec<FlowEdge> = Vec::new();
+        let mut total_req_cap = 0i64;
+
+        // Super-source -> seller polity node (stock cap).
+        for &pid in &sellers {
+            let avail = stock.get(&(pid, good)).copied().unwrap_or(0).max(0);
+            if avail > 0 {
+                flow_edges.push(FlowEdge {
+                    from: source,
+                    to: seller_idx[&pid],
+                    cap: avail,
+                    cost: 0,
+                });
+            }
+        }
+        // Seller polity node -> seller capital site.
+        for &(pid, from_site) in seller_sites.keys() {
+            let avail = stock.get(&(pid, good)).copied().unwrap_or(0).max(0);
+            if avail > 0 {
+                flow_edges.push(FlowEdge {
+                    from: seller_idx[&pid],
+                    to: site_idx[&from_site],
+                    cap: avail,
+                    cost: 0,
+                });
+            }
+        }
+
+        // Topology edges (residual capacity + seasonal cost).
+        let topo_edge_start = flow_edges.len();
+        for &(from_id, to_id, u, v, cost) in &topo_edges {
+            let cap = edge_caps
+                .get(&(from_id, to_id))
+                .copied()
+                .unwrap_or(0)
+                .max(0);
+            flow_edges.push(FlowEdge {
+                from: u,
+                to: v,
+                cap,
+                cost,
+            });
+        }
+        let topo_edge_end = flow_edges.len();
+
+        // Destination site -> request node -> super-sink.
+        let mut req_edge_indices: Vec<(usize, u64, u64)> = Vec::with_capacity(reqs.len());
+        for (ri, r) in reqs.iter().enumerate() {
+            let rn = req_node_base + ri;
+            let req_cap = r.requested_qty.max(0);
+            total_req_cap = total_req_cap.saturating_add(req_cap);
+            flow_edges.push(FlowEdge {
+                from: site_idx[&r.to_site],
+                to: rn,
+                cap: req_cap,
+                cost: 0,
+            });
+            let sink_edge_idx = flow_edges.len();
+            flow_edges.push(FlowEdge {
+                from: rn,
+                to: sink,
+                cap: req_cap,
+                cost: 0,
+            });
+            req_edge_indices.push((sink_edge_idx, r.id, r.from_polity));
+        }
+
+        let res = mcf_ssp_johnson(total_nodes, &flow_edges, source, sink, total_req_cap);
+        total_cost = total_cost.saturating_add(res.total_cost);
+
+        // Deduct consumed topology edge capacities.
+        for (offset, idx) in (topo_edge_start..topo_edge_end).enumerate() {
+            let used = res.edge_flows[idx];
+            if used > 0 {
+                let (from_id, to_id, _, _, _) = topo_edges[offset];
+                if let Some(c) = edge_caps.get_mut(&(from_id, to_id)) {
+                    *c = (*c - used).max(0);
+                }
+            }
+        }
+
+        // Record per-request allocations and deduct seller stock.
+        for (sink_edge_idx, req_id, from_polity) in req_edge_indices {
+            let got = res.edge_flows[sink_edge_idx];
+            if got > 0 {
+                *allocated.entry(req_id).or_insert(0) += got;
+                if let Some(s) = stock.get_mut(&(from_polity, good)) {
+                    *s = (*s - got).max(0);
+                }
+            }
+        }
+    }
+
+    total_cost
+}
+
+/// Three-tier deterministic capacity allocator:
+/// - Tier 1 (relief / tribute / military grain): SSP + Johnson min-cost flow.
+/// - Tier 2 (strategic metals / stone & clay): SSP + Johnson min-cost flow over residual caps.
+/// - Tier 3 (merchant trade routes): Hamilton largest-remainder over residual stock & edge caps.
+#[must_use]
+pub fn allocate_three_tier(
+    topology: &GovernanceTopology,
+    is_winter: bool,
+    requests: &[RouteRequest],
+    opening_stock: &BTreeMap<(u64, StrategicGood), i64>,
+) -> AllocationResult {
+    let mut stock = opening_stock.clone();
+    let mut edge_caps = topology_edge_caps(topology, is_winter);
+    let mut allocated: BTreeMap<u64, i64> = BTreeMap::new();
+    let mut mcf_cost = 0i64;
+
+    let tier1: Vec<&RouteRequest> = requests.iter().filter(|r| r.priority_tier == 1).collect();
+    let tier2: Vec<&RouteRequest> = requests.iter().filter(|r| r.priority_tier == 2).collect();
+    mcf_cost = mcf_cost.saturating_add(allocate_tier_mcf(
+        topology,
+        is_winter,
+        &tier1,
+        &mut stock,
+        &mut edge_caps,
+        &mut allocated,
+    ));
+    mcf_cost = mcf_cost.saturating_add(allocate_tier_mcf(
+        topology,
+        is_winter,
+        &tier2,
+        &mut stock,
+        &mut edge_caps,
+        &mut allocated,
+    ));
+
+    // Tier 3 (merchant): Hamilton largest-remainder sorted by (-(n % total), contract_id).
+    let mut groups: BTreeMap<(u64, StrategicGood), Vec<&RouteRequest>> = BTreeMap::new();
+    for r in requests {
+        if r.priority_tier >= 3 && r.requested_qty > 0 {
+            groups.entry((r.from_polity, r.good)).or_default().push(r);
+        }
+    }
+    for ((source, good), routes) in groups {
+        let avail = stock.get(&(source, good)).copied().unwrap_or(0).max(0);
+        if avail <= 0 {
+            continue;
+        }
+        let total: i128 = routes.iter().map(|r| i128::from(r.requested_qty)).sum();
+        if total <= 0 {
+            continue;
+        }
+        let supply = total.min(i128::from(avail));
+        let mut left = supply;
+        let mut shares: Vec<(i128, u64, i64, &RouteRequest)> = routes
+            .into_iter()
+            .map(|r| {
+                let n = supply * i128::from(r.requested_qty);
+                left -= n / total;
+                (-(n % total), r.id, (n / total) as i64, r)
+            })
+            .collect();
+        shares.sort_by_key(|s| (s.0, s.1));
+        for (i, (_, _, q, r)) in shares.into_iter().enumerate() {
+            let want = q + i64::from(i < left as usize);
+            // Respect residual topology corridor capacity if a direct edge exists.
+            let got = if let Some(cap) = edge_caps.get_mut(&(r.from_site, r.to_site)) {
+                let take = want.min(*cap).max(0);
+                *cap -= take;
+                take
+            } else {
+                want
+            };
+            if got > 0 {
+                *allocated.entry(r.id).or_insert(0) += got;
+                if let Some(s) = stock.get_mut(&(source, good)) {
+                    *s = (*s - got).max(0);
+                }
+            }
+        }
+    }
+
+    AllocationResult {
+        allocated,
+        residual_edge_caps: edge_caps,
+        mcf_cost,
+    }
+}
+
+/// Deterministic helper checking whether a direct topology edge between two sites
+/// is a river edge (or falling back to checking shortest path river crossings).
+#[must_use]
+pub fn topology_has_river_crossing(
+    topology: &GovernanceTopology,
+    from_sid: u64,
+    to_sid: u64,
+) -> bool {
+    let from = SettlementId(from_sid);
+    let to = SettlementId(to_sid);
+    if from == to {
+        return false;
+    }
+    let edges = topology.all_edges();
+    // 1. Direct edge check (either direction).
+    for e in &edges {
+        if (e.from == from && e.to == to) || (e.from == to && e.to == from) {
+            return matches!(e.kind, EdgeKind::RiverDownstream | EdgeKind::RiverUpstream);
+        }
+    }
+    // 2. Non-adjacent pair: deterministic BFS/Dijkstra shortest hop path; check if any river edge crossed.
+    let mut adj: BTreeMap<u64, Vec<(u64, bool)>> = BTreeMap::new();
+    for e in &edges {
+        let is_river = matches!(e.kind, EdgeKind::RiverDownstream | EdgeKind::RiverUpstream);
+        adj.entry(e.from.0).or_default().push((e.to.0, is_river));
+    }
+    for links in adj.values_mut() {
+        links.sort_by_key(|&(n, _)| n);
+    }
+    let mut queue = std::collections::VecDeque::new();
+    let mut seen: BTreeMap<u64, bool> = BTreeMap::new();
+    queue.push_back((from_sid, false));
+    seen.insert(from_sid, false);
+    while let Some((u, crossed)) = queue.pop_front() {
+        if u == to_sid {
+            return crossed;
+        }
+        if let Some(links) = adj.get(&u) {
+            for &(v, is_river) in links {
+                if let std::collections::btree_map::Entry::Vacant(e) = seen.entry(v) {
+                    let next_crossed = crossed || is_river;
+                    e.insert(next_crossed);
+                    queue.push_back((v, next_crossed));
+                }
+            }
+        }
+    }
+    false
+}

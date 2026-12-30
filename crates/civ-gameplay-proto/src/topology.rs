@@ -75,11 +75,34 @@ pub struct CachedDistances {
     pub distances: BTreeMap<SettlementId, Option<u64>>,
 }
 
+mod pair_cache_serde {
+    use super::{CachedDistances, Season, SettlementId};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::collections::BTreeMap;
+
+    pub fn serialize<S: Serializer>(
+        map: &BTreeMap<(SettlementId, Season), CachedDistances>,
+        ser: S,
+    ) -> Result<S::Ok, S::Error> {
+        let entries: Vec<((SettlementId, Season), &CachedDistances)> =
+            map.iter().map(|(&k, v)| (k, v)).collect();
+        entries.serialize(ser)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        de: D,
+    ) -> Result<BTreeMap<(SettlementId, Season), CachedDistances>, D::Error> {
+        let entries = Vec::<((SettlementId, Season), CachedDistances)>::deserialize(de)?;
+        Ok(entries.into_iter().collect())
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct GovernanceTopology {
     version: u64,
     nodes: BTreeMap<SettlementId, ()>,
     adjacency: BTreeMap<SettlementId, Vec<TopologyEdge>>,
+    #[serde(with = "pair_cache_serde")]
     cache: BTreeMap<(SettlementId, Season), CachedDistances>,
     recompute_count: u64,
 }

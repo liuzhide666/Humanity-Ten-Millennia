@@ -26,6 +26,8 @@ struct HtmWorld {
     v2_config: Option<Config>,
     v2_granularity: u8,
     v2_causal: Option<StrategyWorldV2>,
+    v2_causal_slot: Option<i64>,
+    v2_causal_cmd_seq: u64,
 }
 
 impl Drop for HtmWorld {
@@ -381,6 +383,8 @@ impl HtmWorld {
             Ok(world) => {
                 let out = causal_snapshot_json(&world, (0, 0), None);
                 self.v2_causal = Some(world);
+                self.v2_causal_slot = None;
+                self.v2_causal_cmd_seq = 0;
                 serialize(&out)
             }
             Err(err) => serialize(&serde_json::json!({"error": err})),
@@ -418,6 +422,7 @@ impl HtmWorld {
             return serialize(&serde_json::json!({"error":"步数必须在 1 至 40 之间"}));
         }
         let steps = quarters as usize;
+        let pre_q = world.quarter_index;
         let mut staged = world.clone();
         let mut last_err = (0i64, 0i64);
         for _ in 0..steps {
@@ -427,6 +432,29 @@ impl HtmWorld {
             }
         }
         *world = staged;
+        let digest = world.state_digest_v2();
+        let post_q = world.quarter_index;
+        if let Some(slot) = self.v2_causal_slot {
+            let next_seq = self.v2_causal_cmd_seq.saturating_add(1);
+            let rec = CmdLogRecord::Step {
+                quarters: steps as u64,
+                expected_digest: digest,
+            };
+            if let Ok(raw) = serde_json::to_vec(&rec)
+                && let Ok(mut vault) = open_strategy_v3_vault(slot)
+                && vault
+                    .append_cmd_log(&strategy_world_id(slot), next_seq, pre_q, &raw)
+                    .is_ok()
+                && vault
+                    .record_head_quarter(&strategy_world_id(slot), post_q)
+                    .is_ok()
+            {
+                self.v2_causal_cmd_seq = next_seq;
+            }
+        }
+        let Some(world) = self.v2_causal.as_ref() else {
+            return serialize(&serde_json::json!({"error": "V2 causal world missing"}));
+        };
         serialize(&causal_snapshot_json(world, last_err, None))
     }
 
@@ -456,11 +484,126 @@ impl HtmWorld {
             Err(err) => return serialize(&serde_json::json!({"error": err.to_string()})),
         };
         let mut candidate = world.clone();
-        if let Err(err) = candidate.apply_command(cmd) {
+        if let Err(err) = candidate.apply_command(cmd.clone()) {
             return serialize(&serde_json::json!({"error": err}));
         }
         *world = candidate;
+        let digest = world.state_digest_v2();
+        let q = world.quarter_index;
+        if let Some(slot) = self.v2_causal_slot {
+            let next_seq = self.v2_causal_cmd_seq.saturating_add(1);
+            let rec = CmdLogRecord::Command {
+                cmd,
+                expected_digest: digest,
+            };
+            if let Ok(raw) = serde_json::to_vec(&rec)
+                && let Ok(mut vault) = open_strategy_v3_vault(slot)
+                && vault
+                    .append_cmd_log(&strategy_world_id(slot), next_seq, q, &raw)
+                    .is_ok()
+                && vault
+                    .record_head_quarter(&strategy_world_id(slot), q)
+                    .is_ok()
+            {
+                self.v2_causal_cmd_seq = next_seq;
+            }
+        }
+        let Some(world) = self.v2_causal.as_ref() else {
+            return serialize(&serde_json::json!({"error": "V2 causal world missing"}));
+        };
         serialize(&causal_snapshot_json(world, (0, 0), Some("command")))
+    }
+
+    /// Save the active `StrategyWorldV2` into `SaveVaultV3` (V3.1 + `v3_cmd_log`) without
+    /// touching frozen `SAVE V2` desktop slots.
+    #[func]
+    fn v2_causal_save(&mut self, slot: i64) -> GString {
+        if !(1..=9).contains(&slot) {
+            return serialize(&serde_json::json!({"error": "invalid strategy slot"}));
+        }
+        let Some(world) = self.v2_causal.as_ref() else {
+            return serialize(&serde_json::json!({"error": "V2 causal world not opened"}));
+        };
+        let digest = world.state_digest_v2();
+        let q = world.quarter_index;
+        let world_bytes = match world.to_checkpoint_bytes() {
+            Ok(b) => b,
+            Err(err) => return serialize(&serde_json::json!({"error": err})),
+        };
+        let mut vault = match open_strategy_v3_vault(slot) {
+            Ok(v) => v,
+            Err(err) => return serialize(&serde_json::json!({"error": err})),
+        };
+        let wid = strategy_world_id(slot);
+        let cur_seq = match vault.latest_cmd_seq(&wid) {
+            Ok(s) => s,
+            Err(err) => return serialize(&serde_json::json!({"error": err})),
+        };
+        let env = CheckpointEnvelope {
+            version: 31,
+            digest_v2: digest.clone(),
+            cmd_seq: cur_seq,
+            world_bytes: world_bytes.clone(),
+        };
+        let env_bytes = match serde_json::to_vec(&env) {
+            Ok(b) => b,
+            Err(err) => return serialize(&serde_json::json!({"error": err.to_string()})),
+        };
+        match vault.save_checkpoint(&wid, q, &env_bytes) {
+            Ok(meta) => {
+                let _ = vault.record_head_quarter(&wid, q);
+                self.v2_causal_slot = Some(slot);
+                self.v2_causal_cmd_seq = cur_seq;
+                serialize(&serde_json::json!({
+                    "ok": true,
+                    "slot": slot,
+                    "quarter": q,
+                    "seq": cur_seq,
+                    "sha256": meta.sha256_hex,
+                    "digest_v2": digest,
+                }))
+            }
+            Err(_) => {
+                // Immutable checkpoint already exists at this quarter with different bytes:
+                // persist the updated mid-quarter snapshot into `v3_cmd_log`.
+                let next_seq = cur_seq.saturating_add(1);
+                let rec = CmdLogRecord::Snapshot {
+                    expected_digest: digest.clone(),
+                    world_bytes,
+                };
+                let raw = match serde_json::to_vec(&rec) {
+                    Ok(b) => b,
+                    Err(err) => return serialize(&serde_json::json!({"error": err.to_string()})),
+                };
+                if let Err(err) = vault.append_cmd_log(&wid, next_seq, q, &raw) {
+                    return serialize(&serde_json::json!({"error": err}));
+                }
+                let _ = vault.record_head_quarter(&wid, q);
+                self.v2_causal_slot = Some(slot);
+                self.v2_causal_cmd_seq = next_seq;
+                serialize(&serde_json::json!({
+                    "ok": true,
+                    "slot": slot,
+                    "quarter": q,
+                    "seq": next_seq,
+                    "digest_v2": digest,
+                    "cmd_log_snapshot": true,
+                }))
+            }
+        }
+    }
+
+    /// Load the latest verified `SaveVaultV3` checkpoint (fails closed on SHA-256 or digest mismatch).
+    #[func]
+    fn v2_causal_load(&mut self, slot: i64) -> GString {
+        self.load_strategy_slot(slot, false)
+    }
+
+    /// Resume the active strategy slot by loading the latest checkpoint and replaying all
+    /// subsequent `v3_cmd_log` entries, failing closed on any digest mismatch.
+    #[func]
+    fn v2_causal_resume(&mut self, slot: i64) -> GString {
+        self.load_strategy_slot(slot, true)
     }
 
     /// Return static catalog of HoI4 Focus Tree, Laws, Events, Traditions & Dedications.
@@ -882,7 +1025,7 @@ fn causal_snapshot_json(
         })
         .collect();
 
-    serde_json::json!({
+    let mut out = serde_json::json!({
         "ok": true,
         "seed": world.seed.to_string(),
         "quarter": world.quarter_index,
@@ -918,10 +1061,26 @@ fn causal_snapshot_json(
         "trade_routes": routes_json,
         "works": world.works,
         "plans": civ_gameplay_proto::river_works::PLANS,
-        "food_book":world.food_book,
+        "food_book": world.food_book,
         "chronicle": world.chronicle,
         "note": note.unwrap_or(""),
-    })
+    });
+    if let Some(obj) = out.as_object_mut() {
+        obj.insert(
+            "digest_v2".into(),
+            serde_json::json!(world.state_digest_v2()),
+        );
+        obj.insert(
+            "food_book_ring_len".into(),
+            serde_json::json!(world.food_book_ring.len()),
+        );
+        obj.insert(
+            "audit_log_len".into(),
+            serde_json::json!(world.audit_log.len()),
+        );
+        obj.insert("contracts".into(), serde_json::json!(world.contracts));
+    }
+    out
 }
 
 impl HtmWorld {
@@ -971,6 +1130,160 @@ impl HtmWorld {
             Err(_) => false,
         }
     }
+
+    fn load_strategy_slot(&mut self, slot: i64, replay_cmd_log: bool) -> GString {
+        if !(1..=9).contains(&slot) {
+            return serialize(&serde_json::json!({"error": "invalid strategy slot"}));
+        }
+        let vault = match open_strategy_v3_vault(slot) {
+            Ok(v) => v,
+            Err(err) => return serialize(&serde_json::json!({"error": err})),
+        };
+        let wid = strategy_world_id(slot);
+        let loaded = match vault.load_latest(&wid) {
+            Ok(l) => l,
+            Err(err) => return serialize(&serde_json::json!({"error": err})),
+        };
+        let env: CheckpointEnvelope = match serde_json::from_slice(&loaded.payload) {
+            Ok(e) => e,
+            Err(err) => return serialize(&serde_json::json!({"error": err.to_string()})),
+        };
+        let mut world = match StrategyWorldV2::from_checkpoint_bytes(&env.world_bytes) {
+            Ok(w) => w,
+            Err(err) => return serialize(&serde_json::json!({"error": err})),
+        };
+        if world.state_digest_v2() != env.digest_v2 {
+            return serialize(&serde_json::json!({
+                "error": "checkpoint state_digest_v2 mismatch"
+            }));
+        }
+        let mut last_seq = env.cmd_seq;
+        let mut replayed = 0usize;
+        if replay_cmd_log {
+            let entries = match vault.load_cmd_log_from_quarter(&wid, loaded.checkpoint_quarter) {
+                Ok(e) => e,
+                Err(err) => return serialize(&serde_json::json!({"error": err})),
+            };
+            for (seq, _q, raw) in entries {
+                if seq <= env.cmd_seq {
+                    continue;
+                }
+                let rec: CmdLogRecord = match serde_json::from_slice(&raw) {
+                    Ok(r) => r,
+                    Err(err) => {
+                        return serialize(&serde_json::json!({
+                            "error": format!("decode cmd_log seq={seq}: {err}")
+                        }));
+                    }
+                };
+                match rec {
+                    CmdLogRecord::Command {
+                        cmd,
+                        expected_digest,
+                    } => {
+                        if let Err(err) = world.apply_command(cmd) {
+                            return serialize(&serde_json::json!({
+                                "error": format!("replay command seq={seq} failed: {err}")
+                            }));
+                        }
+                        if world.state_digest_v2() != expected_digest {
+                            return serialize(&serde_json::json!({
+                                "error": format!("replay digest mismatch after command seq={seq}")
+                            }));
+                        }
+                    }
+                    CmdLogRecord::Step {
+                        quarters,
+                        expected_digest,
+                    } => {
+                        for _ in 0..quarters {
+                            if let Err(err) = world.step_quarter() {
+                                return serialize(&serde_json::json!({
+                                    "error": format!("replay step seq={seq} failed: {err}")
+                                }));
+                            }
+                        }
+                        if world.state_digest_v2() != expected_digest {
+                            return serialize(&serde_json::json!({
+                                "error": format!("replay digest mismatch after step seq={seq}")
+                            }));
+                        }
+                    }
+                    CmdLogRecord::Snapshot {
+                        expected_digest,
+                        world_bytes,
+                    } => {
+                        world = match StrategyWorldV2::from_checkpoint_bytes(&world_bytes) {
+                            Ok(w) => w,
+                            Err(err) => {
+                                return serialize(&serde_json::json!({
+                                    "error": format!("decode snapshot seq={seq}: {err}")
+                                }));
+                            }
+                        };
+                        if world.state_digest_v2() != expected_digest {
+                            return serialize(&serde_json::json!({
+                                "error": format!("snapshot digest mismatch at seq={seq}")
+                            }));
+                        }
+                    }
+                }
+                last_seq = seq;
+                replayed += 1;
+            }
+        }
+        let mut snap = causal_snapshot_json(&world, (0, 0), Some("loaded"));
+        if let Some(obj) = snap.as_object_mut() {
+            obj.insert("slot".into(), serde_json::json!(slot));
+            obj.insert("replayed_entries".into(), serde_json::json!(replayed));
+            obj.insert("cmd_seq".into(), serde_json::json!(last_seq));
+        }
+        self.v2_causal = Some(world);
+        self.v2_causal_slot = Some(slot);
+        self.v2_causal_cmd_seq = last_seq;
+        serialize(&snap)
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct CheckpointEnvelope {
+    version: u32,
+    digest_v2: String,
+    cmd_seq: u64,
+    world_bytes: Vec<u8>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+enum CmdLogRecord {
+    Command {
+        cmd: CausalCommand,
+        expected_digest: String,
+    },
+    Step {
+        quarters: u64,
+        expected_digest: String,
+    },
+    Snapshot {
+        expected_digest: String,
+        world_bytes: Vec<u8>,
+    },
+}
+
+fn strategy_world_id(slot: i64) -> String {
+    format!("strategy-slot-{slot}")
+}
+
+fn open_strategy_v3_vault(slot: i64) -> Result<civ_storage::save_v3::SaveVaultV3, String> {
+    let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
+    let exe_dir = exe
+        .parent()
+        .ok_or_else(|| "executable parent missing".to_string())?;
+    let dir = civ_storage::location::user_dir(exe_dir)
+        .map_err(|e| e.to_string())?
+        .join("strategy-v3")
+        .join(format!("slot-{slot}"));
+    std::fs::create_dir_all(&dir).map_err(|e| format!("create strategy-v3 dir: {e}"))?;
+    civ_storage::save_v3::SaveVaultV3::open(&dir.join("save_v3.sqlite"))
 }
 
 fn serialize(value: &impl serde::Serialize) -> GString {

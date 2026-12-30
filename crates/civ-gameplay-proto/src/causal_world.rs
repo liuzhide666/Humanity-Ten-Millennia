@@ -35,7 +35,7 @@ use crate::world_gen_v2::{WorldMapV2, generate_continent_v2};
 use civ_protocol::numeric::sha256;
 use civ_protocol::v2::{BPS_SCALE, EpochId, StrategicGood, calendar_year_season};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CausalCommand {
@@ -201,6 +201,28 @@ mod age_serde {
     }
 }
 
+mod pair_rel_serde {
+    use super::BilateralRelation;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::collections::BTreeMap;
+
+    pub fn serialize<S: Serializer>(
+        map: &BTreeMap<(u64, u64), BilateralRelation>,
+        ser: S,
+    ) -> Result<S::Ok, S::Error> {
+        let entries: Vec<((u64, u64), &BilateralRelation)> =
+            map.iter().map(|(&k, v)| (k, v)).collect();
+        entries.serialize(ser)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        de: D,
+    ) -> Result<BTreeMap<(u64, u64), BilateralRelation>, D::Error> {
+        let entries = Vec::<((u64, u64), BilateralRelation)>::deserialize(de)?;
+        Ok(entries.into_iter().collect())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NodeCausalState {
     pub settlement_id: u64,
@@ -259,6 +281,14 @@ pub struct StrategyWorldV2 {
     pub works: crate::river_works::Works,
     #[serde(default)]
     pub food_book: BTreeMap<u64, crate::river_works::FoodBook>,
+    #[serde(default)]
+    pub food_book_ring: VecDeque<BTreeMap<u64, crate::river_works::FoodBook>>,
+    #[serde(default)]
+    pub audit_log: VecDeque<crate::river_works::AuditReceipt>,
+    #[serde(default)]
+    pub contracts: BTreeMap<u64, crate::river_compact::DualTallyContract>,
+    #[serde(default)]
+    pub pending_grain_deltas: BTreeMap<u64, crate::river_works::PendingGrainDelta>,
     pub seed: u64,
     pub quarter_index: u64,
     pub epoch: EpochId,
@@ -273,6 +303,7 @@ pub struct StrategyWorldV2 {
     /// Legacy player-centric relations view (kept synced with bilateral matrix).
     pub relations: BTreeMap<u64, BilateralRelation>,
     /// Symmetric-keyed `(min_id, max_id)` bilateral relations matrix for all polities.
+    #[serde(with = "pair_rel_serde")]
     pub pairwise_relations: BTreeMap<(u64, u64), BilateralRelation>,
     pub embargoes: BTreeSet<(u64, u64)>,
     pub trade_routes: Vec<TradeRoute>,
@@ -287,6 +318,10 @@ pub struct StrategyWorldV2 {
     pub total_wars_fought: u32,
     #[serde(default)]
     pub stage1_grain_net_g: i128,
+    #[serde(default)]
+    pub edict_grain_net_g: i128,
+    #[serde(default)]
+    pub next_voucher_id: u64,
     pub next_entity_id: u64,
     pub command_count: u64,
     pub ai_commands_executed: u64,
@@ -393,10 +428,16 @@ impl StrategyWorldV2 {
             total_secessions: 0,
             total_wars_fought: 0,
             stage1_grain_net_g: 0,
+            edict_grain_net_g: 0,
+            next_voucher_id: 1,
             next_entity_id: 100,
             command_count: 0,
             works: Default::default(),
             food_book: Default::default(),
+            food_book_ring: VecDeque::new(),
+            audit_log: VecDeque::new(),
+            contracts: BTreeMap::new(),
+            pending_grain_deltas: BTreeMap::new(),
             ai_commands_executed: 0,
         };
         world.refresh_all_markets();
@@ -689,20 +730,41 @@ impl StrategyWorldV2 {
                 }
             }
             CausalCommand::AggressiveLevyNeglect { settlement_id } => {
-                let node = self
-                    .nodes
-                    .get_mut(&settlement_id)
-                    .ok_or_else(|| format!("unknown settlement {settlement_id}"))?;
-                let levied = mul_bps(node.grain_stock_g, 2800);
-                let (state_part, estate_part) = collect_tax_with_estate_leakage(levied, 3500);
-                node.grain_stock_g -= estate_part;
-                node.local_estate_wealth_g += estate_part;
-                let (delivered, loss) = apply_transit_loss(state_part, TransportMode::Land);
-                node.grain_stock_g = node.grain_stock_g - state_part + delivered;
-                self.total_transit_loss_g += loss;
-                node.control_bps = clamp_bps(node.control_bps - 1200, 0, BPS_SCALE);
-                node.loyalty_bps = clamp_bps(node.loyalty_bps - 900, 0, BPS_SCALE);
-                node.soil_fertility_bps = clamp_bps(node.soil_fertility_bps - 900, 2000, 12_000);
+                let (estate_part, loss) = {
+                    let node = self
+                        .nodes
+                        .get_mut(&settlement_id)
+                        .ok_or_else(|| format!("unknown settlement {settlement_id}"))?;
+                    let levied = mul_bps(node.grain_stock_g, 2800);
+                    let (state_part, estate_part) = collect_tax_with_estate_leakage(levied, 3500);
+                    node.grain_stock_g -= estate_part;
+                    node.local_estate_wealth_g += estate_part;
+                    let (delivered, loss) = apply_transit_loss(state_part, TransportMode::Land);
+                    node.grain_stock_g = node.grain_stock_g - state_part + delivered;
+                    self.total_transit_loss_g += loss;
+                    node.control_bps = clamp_bps(node.control_bps - 1200, 0, BPS_SCALE);
+                    node.loyalty_bps = clamp_bps(node.loyalty_bps - 900, 0, BPS_SCALE);
+                    node.soil_fertility_bps =
+                        clamp_bps(node.soil_fertility_bps - 900, 2000, 12_000);
+                    (estate_part, loss)
+                };
+                let vid = self.next_voucher_id;
+                self.next_voucher_id = self.next_voucher_id.saturating_add(1);
+                let delta = self.pending_grain_deltas.entry(settlement_id).or_default();
+                delta.edict = delta.edict.saturating_sub(estate_part.saturating_add(loss));
+                delta.transit_loss = delta.transit_loss.saturating_add(loss);
+                delta.vouchers.push(crate::river_works::TransferVoucher {
+                    id: vid,
+                    quarter: self.quarter_index + 1,
+                    from_polity: actor,
+                    to_polity: actor,
+                    from_site: settlement_id,
+                    to_site: settlement_id,
+                    sent_g: estate_part.saturating_add(loss),
+                    delivered_g: 0,
+                    loss_g: loss,
+                    reason: "AGGRESSIVE_LEVY".to_string(),
+                });
                 if let Some(p) = self.polities.get_mut(&actor) {
                     p.legitimacy_bps = clamp_bps(p.legitimacy_bps - 900, 0, BPS_SCALE);
                     p.unity_bps = clamp_bps(p.unity_bps - 800, 0, BPS_SCALE);
@@ -904,6 +966,27 @@ impl StrategyWorldV2 {
                 self.nodes.get_mut(&cap_id).expect("checked").grain_stock_g -= grain_g;
                 self.nodes.get_mut(&peer_id).expect("checked").grain_stock_g = stock;
                 self.total_transit_loss_g = losses;
+                let vid = self.next_voucher_id;
+                self.next_voucher_id = self.next_voucher_id.saturating_add(1);
+                let voucher = crate::river_works::TransferVoucher {
+                    id: vid,
+                    quarter: self.quarter_index + 1,
+                    from_polity: actor,
+                    to_polity: peer_polity,
+                    from_site: cap_id,
+                    to_site: peer_id,
+                    sent_g: grain_g,
+                    delivered_g: delivered,
+                    loss_g: loss,
+                    reason: "FAMINE_RELIEF".to_string(),
+                };
+                let out_delta = self.pending_grain_deltas.entry(cap_id).or_default();
+                out_delta.aid_out = out_delta.aid_out.saturating_add(grain_g);
+                out_delta.vouchers.push(voucher.clone());
+                let in_delta = self.pending_grain_deltas.entry(peer_id).or_default();
+                in_delta.aid_in = in_delta.aid_in.saturating_add(delivered);
+                in_delta.transit_loss = in_delta.transit_loss.saturating_add(loss);
+                in_delta.vouchers.push(voucher);
                 let rel = self
                     .pairwise_relations
                     .entry(Self::rel_key(actor, peer_polity))
@@ -1204,7 +1287,20 @@ impl StrategyWorldV2 {
                     p.civ.civic_points += 4;
                     p.active_event_id = None;
                 }
+                let mut applied_grain_delta: i64 = 0;
                 if let Some(node) = self.nodes.get_mut(&cap_id) {
+                    if choice.grain_t != 0 {
+                        let old_stock = i128::from(node.grain_stock_g);
+                        let delta_i128 = i128::from(choice.grain_t).saturating_mul(1_000_000);
+                        let next_stock = old_stock
+                            .saturating_add(delta_i128)
+                            .clamp(0, i128::from(i64::MAX))
+                            as i64;
+                        node.grain_stock_g = next_stock;
+                        let exact_delta = i128::from(next_stock) - old_stock;
+                        self.edict_grain_net_g = self.edict_grain_net_g.saturating_add(exact_delta);
+                        applied_grain_delta = exact_delta as i64;
+                    }
                     if choice.canal_capital {
                         node.has_canal = true;
                         node.has_drainage = true;
@@ -1212,6 +1308,24 @@ impl StrategyWorldV2 {
                     if choice.upgrade_capital_road {
                         node.road_tier = RoadTier::StonePaved;
                     }
+                }
+                if applied_grain_delta != 0 {
+                    let vid = self.next_voucher_id;
+                    self.next_voucher_id = self.next_voucher_id.saturating_add(1);
+                    let delta = self.pending_grain_deltas.entry(cap_id).or_default();
+                    delta.edict = delta.edict.saturating_add(applied_grain_delta);
+                    delta.vouchers.push(crate::river_works::TransferVoucher {
+                        id: vid,
+                        quarter: self.quarter_index + 1,
+                        from_polity: actor,
+                        to_polity: actor,
+                        from_site: cap_id,
+                        to_site: cap_id,
+                        sent_g: applied_grain_delta.abs(),
+                        delivered_g: applied_grain_delta.max(0),
+                        loss_g: 0,
+                        reason: format!("EVENT:{event_id}:{choice_idx}"),
+                    });
                 }
                 if actor == self.player_polity_id {
                     self.log_chronicle(format!(
@@ -1243,6 +1357,7 @@ impl StrategyWorldV2 {
                     .saturating_sub(i128::from(grain_cost_g));
                 let mut phase_up: Option<u8> = None;
                 let mut built_wonder_now = false;
+                let mut applied_s1_delta: i64 = 0;
                 // Apply settlement-level mutations and record exact applied delta.
                 if let Some(node) = self.nodes.get_mut(&target_sid) {
                     let old_stock = i128::from(node.grain_stock_g);
@@ -1252,6 +1367,7 @@ impl StrategyWorldV2 {
                     node.grain_stock_g = next_stock;
                     let applied_delta = i128::from(next_stock) - old_stock;
                     self.stage1_grain_net_g = self.stage1_grain_net_g.saturating_add(applied_delta);
+                    applied_s1_delta = applied_delta as i64;
                     if e.granary_cap_t != 0 {
                         node.granary_cap_g = (node
                             .granary_cap_g
@@ -1300,6 +1416,24 @@ impl StrategyWorldV2 {
                         node.has_wonder = true;
                         built_wonder_now = true;
                     }
+                }
+                if applied_s1_delta != 0 {
+                    let vid = self.next_voucher_id;
+                    self.next_voucher_id = self.next_voucher_id.saturating_add(1);
+                    let delta = self.pending_grain_deltas.entry(target_sid).or_default();
+                    delta.edict = delta.edict.saturating_add(applied_s1_delta);
+                    delta.vouchers.push(crate::river_works::TransferVoucher {
+                        id: vid,
+                        quarter: self.quarter_index + 1,
+                        from_polity: actor,
+                        to_polity: actor,
+                        from_site: target_sid,
+                        to_site: target_sid,
+                        sent_g: applied_s1_delta.abs(),
+                        delivered_g: applied_s1_delta.max(0),
+                        loss_g: 0,
+                        reason: format!("STAGE1:{action_id}"),
+                    });
                 }
                 // Apply polity-level mutations.
                 let pname = self.polity_name(actor);
@@ -1603,59 +1737,103 @@ impl StrategyWorldV2 {
         self.spawn_war(att, def, PlayDemand::LiberateSubject);
     }
 
-    // Reserve opening stock proportionally. Incoming goods and proceeds cannot
-    // fund re-exports in this same pass. Unaffordable reservations stay at origin.
+    // Reserve opening stock with dual-tally wooden contracts (`双联木契`), early
+    // insolvent-buyer exclusion, and 3-tier capacity allocation (SSP+Johnson for
+    // Tiers 1/2, Hamilton largest-remainder for Tier 3).
     fn settle_routes(&mut self) {
+        use crate::river_compact::{
+            ContractTerms, DualTallyContract, RouteRequest, TallyState, allocate_three_tier,
+            buyer_can_afford_one_unit, good_priority_tier,
+        };
         self.last_shipments.clear();
+        self.contracts.clear();
         let mut cash = BTreeMap::new();
+        let mut opening_stock: BTreeMap<(u64, StrategicGood), i64> = BTreeMap::new();
         for (&id, p) in &mut self.polities {
             cash.insert(id, p.treasury);
             p.market.tariff_revenue_last_q = 0;
             p.market.trade_income_last_q = 0;
+            for (&good, st) in &p.market.goods {
+                opening_stock.insert((id, good), st.stock.max(0));
+            }
         }
-        let mut groups: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        let is_winter = (self.quarter_index % 4) == 3;
+        let mut requests: Vec<RouteRequest> = Vec::new();
+        let mut routes_by_id: BTreeMap<u64, TradeRoute> = BTreeMap::new();
+
         for r in &self.trade_routes {
-            if r.active
-                && r.from_polity != r.to_polity
-                && r.volume > 0
-                && !self
+            if !r.active
+                || r.from_polity == r.to_polity
+                || r.volume <= 0
+                || self
                     .embargoes
                     .contains(&Self::rel_key(r.from_polity, r.to_polity))
-                && self.polities.contains_key(&r.to_polity)
+                || !self.polities.contains_key(&r.from_polity)
+                || !self.polities.contains_key(&r.to_polity)
             {
-                groups.entry((r.from_polity, r.good)).or_default().push(r);
+                continue;
             }
+            let from_site = self.polities[&r.from_polity].capital_node;
+            let to_site = self.polities[&r.to_polity].capital_node;
+            let unit_price = base_price_of(r.good);
+            let tier = good_priority_tier(r.good);
+            let mut contract = DualTallyContract::new(ContractTerms {
+                id: r.id,
+                from_polity: r.from_polity,
+                to_polity: r.to_polity,
+                from_site,
+                to_site,
+                good: r.good,
+                contracted_qty: r.volume,
+                unit_price,
+                issued_q: self.quarter_index,
+                due_q: self.quarter_index + 1,
+                priority_tier: tier,
+            });
+            let _ = contract.transition_to(TallyState::Sent);
+            let tariff_bps = self.polities[&r.to_polity]
+                .market
+                .goods
+                .get(&r.good)
+                .map(|g| g.tariff_bps)
+                .unwrap_or(0);
+            // Early insolvent-buyer exclusion: exclude before stock/ferry allocation
+            // so bankrupt buyers never lock stock or ferry slots away from solvent peers.
+            if !buyer_can_afford_one_unit(cash[&r.to_polity], unit_price, tariff_bps) {
+                let _ = contract.transition_to(TallyState::Defaulted);
+                self.contracts.insert(r.id, contract);
+                continue;
+            }
+            let _ = contract.transition_to(TallyState::Countersigned);
+            let _ = contract.transition_to(TallyState::AwaitingLoad);
+            self.contracts.insert(r.id, contract);
+            routes_by_id.insert(r.id, r.clone());
+            requests.push(RouteRequest {
+                id: r.id,
+                from_polity: r.from_polity,
+                to_polity: r.to_polity,
+                from_site,
+                to_site,
+                good: r.good,
+                requested_qty: r.volume,
+                priority_tier: tier,
+            });
         }
-        let mut reservations = Vec::new();
-        for ((source, good), routes) in groups {
-            let Some(g) = self
-                .polities
-                .get(&source)
-                .and_then(|p| p.market.goods.get(&good))
-            else {
+
+        let alloc = allocate_three_tier(&self.map.topology, is_winter, &requests, &opening_stock);
+        for (route_id, r) in routes_by_id {
+            let sent = alloc.allocated.get(&route_id).copied().unwrap_or(0);
+            let Some(contract) = self.contracts.get_mut(&route_id) else {
                 continue;
             };
-            let total: i128 = routes.iter().map(|r| i128::from(r.volume)).sum();
-            let supply = total.min(i128::from(g.stock.max(0)));
-            let mut left = supply;
-            let mut shares: Vec<_> = routes
-                .into_iter()
-                .map(|r| {
-                    let n = supply * i128::from(r.volume);
-                    left -= n / total;
-                    (-(n % total), r.id, (n / total) as i64, r)
-                })
-                .collect();
-            shares.sort_by_key(|s| (s.0, s.1));
-            for (i, (_, _, q, r)) in shares.into_iter().enumerate() {
-                reservations.push((r, q + i64::from(i < left as usize)));
+            if sent <= 0 {
+                let _ = contract.transition_to(TallyState::Defaulted);
+                continue;
             }
-        }
-        reservations.sort_by_key(|s| s.0.id);
-        for (r, sent) in reservations {
             let from = r.from_polity;
             let to = r.to_polity;
             let Some(import) = self.polities[&to].market.goods.get(&r.good) else {
+                let _ = contract.transition_to(TallyState::Defaulted);
                 continue;
             };
             let (delivered, lost) = TradeRoute {
@@ -1664,19 +1842,33 @@ impl StrategyWorldV2 {
             }
             .delivered_and_loss();
             if delivered <= 0 || import.stock.checked_add(delivered).is_none() {
+                let _ = contract.transition_to(TallyState::Defaulted);
                 continue;
             }
             // Duty is withheld from the supplier's gross invoice, subsidy adds to it.
             let Some(gross) = delivered.checked_mul(base_price_of(r.good)) else {
+                let _ = contract.transition_to(TallyState::Defaulted);
                 continue;
             };
             let duty = mul_bps(gross, import.tariff_bps.clamp(-2500, 5000));
             let Some(paid) = gross.checked_sub(duty) else {
+                let _ = contract.transition_to(TallyState::Defaulted);
                 continue;
             };
             if cash[&to] < paid || self.polities[&from].treasury.checked_add(paid).is_none() {
+                let _ = contract.transition_to(TallyState::Defaulted);
                 continue;
             }
+            let _ = contract.transition_to(TallyState::InTransit);
+            contract.delivered_qty = delivered;
+            contract.lost_qty = lost;
+            let final_state = if sent >= r.volume {
+                TallyState::Completed
+            } else {
+                TallyState::Partial
+            };
+            let _ = contract.transition_to(final_state);
+
             *cash.get_mut(&to).expect("buyer") -= paid;
             let seller = self.polities.get_mut(&from).expect("supplier");
             seller
@@ -1753,19 +1945,22 @@ impl StrategyWorldV2 {
     /// Advance one conserved quarter across ALL polities, AI, markets, politics, focuses,
     /// diplomatic plays, wars, loyalty pressure, secessions, and historical events.
     pub fn step_quarter(&mut self) -> Result<(i64, i64), String> {
-        // 1. Run autonomous AI decisions for all non-player polities BEFORE conservation bracket.
-        run_ai_quarter(self);
-
-        // 2. Conservation bracket starts here.
+        // 1. Conservation bracket starts BEFORE autonomous AI decisions.
         let pop_before = self.total_population();
         let cas_before = self.total_war_casualties;
         let wealth_before = self.total_grain_and_estate_g();
+        let transit_loss_before = self.total_transit_loss_g;
+        let stage1_net_before = self.stage1_grain_net_g;
+        let edict_net_before = self.edict_grain_net_g;
         let mut produced_total: i128 = 0;
         let mut consumed_total: i128 = 0;
         let mut spoiled_total: i128 = 0;
 
+        // 2. Run autonomous AI decisions inside the conservation bracket.
+        run_ai_quarter(self);
+
         let winter_fallow = (self.quarter_index % 4) == 3;
-        let polity_mods: BTreeMap<u64, (i64, i64, i64, i64)> = self
+        let polity_mods: BTreeMap<u64, (i64, i64, i64, i64, u64)> = self
             .polities
             .iter()
             .map(|(&pid, p)| {
@@ -1782,6 +1977,7 @@ impl StrategyWorldV2 {
                         m.spoilage_reduction_bps,
                         m.control_bonus_bps + p.stage1.accounting_control_bonus_bps(),
                         m.army_org_bonus_bps,
+                        p.capital_node,
                     ),
                 )
             })
@@ -1789,13 +1985,18 @@ impl StrategyWorldV2 {
 
         // 3. Per-settlement agriculture, tax leakage, consumption, spoilage & army supply.
         let fired = self.fire_kilns();
+        let mut pending = std::mem::take(&mut self.pending_grain_deltas);
         let mut polity_tax_income: BTreeMap<u64, i64> = BTreeMap::new();
+        let mut max_phase_gap_g: i64 = 0;
+        let mut voucher_count: usize = 0;
         for node in self.nodes.values_mut() {
             let owner = node.owner_polity;
-            let (farm_bonus, spoil_red, ctrl_bonus, _org_bonus) =
-                polity_mods.get(&owner).copied().unwrap_or((0, 0, 0, 0));
+            let (farm_bonus, spoil_red, ctrl_bonus, _org_bonus, cap_id) =
+                polity_mods.get(&owner).copied().unwrap_or((0, 0, 0, 0, 0));
             let pop = node.total_pop();
-            let start = node.grain_stock_g;
+            let p_delta = pending.remove(&node.settlement_id).unwrap_or_default();
+            let opening = node.grain_stock_g.saturating_sub(p_delta.net_stock_delta());
+            voucher_count = voucher_count.saturating_add(p_delta.vouchers.len());
             let (new_fert, new_sal) = soil_step_bps(
                 node.soil_fertility_bps,
                 node.salinity_bps,
@@ -1855,21 +2056,41 @@ impl StrategyWorldV2 {
             node.grain_stock_g -= actual_spoil;
             spoiled_total += i128::from(actual_spoil);
 
-            self.food_book.insert(
-                node.settlement_id,
-                crate::river_works::FoodBook {
-                    kiln,
-                    protected,
-                    quarter: self.quarter_index + 1,
-                    start,
-                    production: prod_g,
-                    estate: estate_grain,
-                    demand: demand_g,
-                    eaten: eaten_g,
-                    spoiled: actual_spoil,
-                    end: node.grain_stock_g,
-                },
-            );
+            let book = crate::river_works::FoodBook {
+                kiln,
+                protected,
+                quarter: self.quarter_index + 1,
+                start: opening,
+                opening,
+                aid_in: p_delta.aid_in,
+                aid_out: p_delta.aid_out,
+                freight_in: p_delta.freight_in,
+                freight_out: p_delta.freight_out,
+                freight_loss: p_delta.freight_loss,
+                edict: p_delta.edict,
+                transit_loss: p_delta.transit_loss,
+                production: prod_g,
+                estate: estate_grain,
+                demand: demand_g,
+                eaten: eaten_g,
+                spoiled: actual_spoil,
+                end: node.grain_stock_g,
+                closing: node.grain_stock_g,
+                vouchers: p_delta.vouchers,
+            };
+            let res = book.phase_residual_g().abs();
+            if res > max_phase_gap_g {
+                max_phase_gap_g = res;
+            }
+            self.food_book.insert(node.settlement_id, book);
+
+            // Recompute real supply status before attrition tick.
+            let garrison_need_g = node.army.total_troops().saturating_mul(2_000);
+            let has_local_food =
+                node.grain_stock_g >= garrison_need_g && (eaten_g >= demand_g || demand_g == 0);
+            let supply_linked =
+                node.settlement_id == cap_id || node.market_access_bps.unwrap_or(0) >= 2000;
+            node.army.supplied = has_local_food && supply_linked;
             node.army.tick_supply();
             let _ = mapi_market_spread_bps(node.market_access_bps, 400);
         }
@@ -1897,6 +2118,10 @@ impl StrategyWorldV2 {
                         clamp_bps(p.legitimacy_bps + def.reward.legitimacy_bps, 0, BPS_SCALE);
                     p.unity_bps = clamp_bps(p.unity_bps + def.reward.unity_bps, 0, BPS_SCALE);
                     p.civ.era_score += def.reward.era_score;
+                    if def.reward.mapi_bps != 0 {
+                        p.market.base_mapi_bps =
+                            clamp_bps(p.market.base_mapi_bps + def.reward.mapi_bps, 0, BPS_SCALE);
+                    }
                     if let Some(g) = p.market.goods.get_mut(&StrategicGood::Timber) {
                         g.stock = g.stock.saturating_add(def.reward.timber);
                     }
@@ -1923,6 +2148,57 @@ impl StrategyWorldV2 {
                 (done, rev, enacted, p.capital_node, age_ch)
             };
             if let Some(def) = done_focus {
+                if def.reward.grain_t != 0 {
+                    let mut exact_delta_i64: i64 = 0;
+                    if let Some(n) = self.nodes.get_mut(&cap_id) {
+                        let old_stock = i128::from(n.grain_stock_g);
+                        let delta_i128 = i128::from(def.reward.grain_t).saturating_mul(1_000_000);
+                        let next_stock = old_stock
+                            .saturating_add(delta_i128)
+                            .clamp(0, i128::from(i64::MAX))
+                            as i64;
+                        n.grain_stock_g = next_stock;
+                        let exact = i128::from(next_stock) - old_stock;
+                        self.edict_grain_net_g = self.edict_grain_net_g.saturating_add(exact);
+                        exact_delta_i64 = exact as i64;
+                    }
+                    if exact_delta_i64 != 0
+                        && let Some(fb) = self.food_book.get_mut(&cap_id)
+                    {
+                        let vid = self.next_voucher_id;
+                        self.next_voucher_id = self.next_voucher_id.saturating_add(1);
+                        fb.edict = fb.edict.saturating_add(exact_delta_i64);
+                        fb.end = fb.end.saturating_add(exact_delta_i64);
+                        fb.closing = fb.closing.saturating_add(exact_delta_i64);
+                        fb.vouchers.push(crate::river_works::TransferVoucher {
+                            id: vid,
+                            quarter: self.quarter_index + 1,
+                            from_polity: pid,
+                            to_polity: pid,
+                            from_site: cap_id,
+                            to_site: cap_id,
+                            sent_g: exact_delta_i64.abs(),
+                            delivered_g: exact_delta_i64.max(0),
+                            loss_g: 0,
+                            reason: format!("FOCUS:{}", def.id),
+                        });
+                        voucher_count = voucher_count.saturating_add(1);
+                        let res = fb.phase_residual_g().abs();
+                        if res > max_phase_gap_g {
+                            max_phase_gap_g = res;
+                        }
+                    }
+                }
+                if def.reward.army_org_bps != 0 {
+                    for n in self.nodes.values_mut() {
+                        if n.owner_polity == pid
+                            && (n.settlement_id == cap_id || n.army.total_troops() > 0)
+                        {
+                            n.army.org_bps =
+                                clamp_bps(n.army.org_bps + def.reward.army_org_bps, 0, BPS_SCALE);
+                        }
+                    }
+                }
                 if def.reward.canal_capital
                     && let Some(n) = self.nodes.get_mut(&cap_id)
                 {
@@ -2023,13 +2299,18 @@ impl StrategyWorldV2 {
                 let att_org = self.nodes[&anid].army.org_bps;
                 let def_org = self.nodes[&dnid].army.org_bps;
                 let fort_lvl = self.nodes[&dnid].fort_level;
+                let river_crossing = crate::river_compact::topology_has_river_crossing(
+                    &self.map.topology,
+                    anid,
+                    dnid,
+                );
                 let (aloss, dloss, aorg_d, dorg_d) = resolve_battle_exchange(BattleCtx {
                     att_troops,
                     def_troops,
                     att_org_bps: att_org,
                     def_org_bps: def_org,
                     fort_level: fort_lvl,
-                    river_crossing: false,
+                    river_crossing,
                     att_posture: war.attacker_posture,
                     def_posture: war.defender_posture,
                 });
@@ -2182,81 +2463,159 @@ impl StrategyWorldV2 {
         let pop_after = self.total_population();
         let cas_after = self.total_war_casualties;
         let wealth_after = self.total_grain_and_estate_g();
+        let transit_loss_delta =
+            i128::from(self.total_transit_loss_g) - i128::from(transit_loss_before);
+        let stage1_net_delta = self.stage1_grain_net_g - stage1_net_before;
+        let edict_net_delta = self.edict_grain_net_g - edict_net_before;
         let pop_err = (pop_after + (cas_after - cas_before)) - pop_before;
         let grain_err = (wealth_after
-            - (wealth_before + produced_total - consumed_total - spoiled_total))
-            as i64;
-        if pop_err != 0 || grain_err != 0 {
+            - (wealth_before + produced_total
+                - consumed_total
+                - spoiled_total
+                - transit_loss_delta
+                + stage1_net_delta
+                + edict_net_delta)) as i64;
+
+        // Retain bounded 32-quarter ledger ring and 80-entry audit log.
+        self.food_book_ring.push_back(self.food_book.clone());
+        while self.food_book_ring.len() > 32 {
+            self.food_book_ring.pop_front();
+        }
+        self.audit_log.push_back(crate::river_works::AuditReceipt {
+            quarter: self.quarter_index,
+            pop_err,
+            grain_err_g: grain_err,
+            max_phase_gap_g,
+            voucher_count,
+            transit_loss_g: transit_loss_delta as i64,
+            edict_net_g: (stage1_net_delta + edict_net_delta) as i64,
+        });
+        while self.audit_log.len() > 80 {
+            self.audit_log.pop_front();
+        }
+
+        if pop_err != 0 || grain_err != 0 || max_phase_gap_g != 0 {
             return Err(format!(
-                "causal world conservation error at q={}: pop_err={pop_err}, grain_err={grain_err}",
+                "causal world conservation error at q={}: pop_err={pop_err}, grain_err={grain_err}, phase_gap={max_phase_gap_g}",
                 self.quarter_index
             ));
         }
         Ok((pop_err, grain_err))
     }
 
+    /// Full-field deterministic state digest covering every mutable simulation field
+    /// required for V3.1 save/load/resume equivalence (`A2`).
     #[must_use]
-    pub fn state_digest(&self) -> String {
-        let total_slaves: i128 = self
-            .polities
-            .values()
-            .map(|p| i128::from(p.stage1.slaves_total))
-            .sum();
-        let total_s1_execs: u32 = self
-            .polities
-            .values()
-            .map(|p| p.stage1.total_executions)
-            .sum();
+    pub fn state_digest_v2(&self) -> String {
         let mut buf = format!(
-            "HTM-V3.0-STAGE1|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            "HTM-V3.1-FULL|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
             self.seed,
             self.quarter_index,
+            self.epoch.index(),
+            self.player_polity_id,
+            self.next_entity_id,
+            self.next_voucher_id,
+            self.command_count,
+            self.ai_commands_executed,
             self.total_population(),
             self.total_war_casualties,
             self.total_grain_and_estate_g(),
             self.total_transit_loss_g,
-            self.polities.len(),
-            total_slaves,
-            total_s1_execs,
+            self.total_secessions,
+            self.total_wars_fought,
             self.stage1_grain_net_g,
-            self.wars.len(),
-            self.diplomatic_plays.len(),
-            self.trade_routes.len()
+            self.edict_grain_net_g,
+            self.polities.len(),
         );
+        // Unconditionally hash works (including kilns when active & finished are empty).
+        buf.push_str(&format!("|W:{:?}", self.works));
+        // Hash full current FoodBook, bounded ring, shipments, contracts, pending deltas & audit log.
+        buf.push_str(&format!("|FB:{:?}", self.food_book));
+        buf.push_str(&format!("|FBR:{}", self.food_book_ring.len()));
+        for snap in &self.food_book_ring {
+            buf.push_str(&format!(
+                "|RQ:{}",
+                snap.values().next().map(|b| b.quarter).unwrap_or(0)
+            ));
+            for (&sid, fb) in snap {
+                buf.push_str(&format!(
+                    ":{sid}={},{},{},{},{},{},{}",
+                    fb.opening,
+                    fb.aid_in,
+                    fb.aid_out,
+                    fb.edict,
+                    fb.production,
+                    fb.spoiled,
+                    fb.closing
+                ));
+            }
+        }
+        buf.push_str(&format!("|SH:{:?}", self.last_shipments));
+        buf.push_str(&format!("|CT:{:?}", self.contracts));
+        buf.push_str(&format!("|PG:{:?}", self.pending_grain_deltas));
+        buf.push_str(&format!(
+            "|AL:{}:{:?}",
+            self.audit_log.len(),
+            self.audit_log.back()
+        ));
+
         for p in self.polities.values() {
             buf.push_str(&format!(
-                "|P{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
+                "|P{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{:?}:{:?}",
                 p.id,
                 p.treasury,
                 p.legitimacy_bps,
                 p.unity_bps,
+                p.ai_enabled,
+                p.capital_node,
                 p.politics.radicals_bps,
+                p.politics.loyalists_bps,
+                p.politics.cancel_cooldown_q,
                 p.civ.era_score,
+                p.civ.civic_points,
                 p.civ.wonders_built,
                 p.stage1.slaves_total,
                 p.stage1.corvee_pool,
                 p.stage1.temple_piety_bps,
-                p.stage1.cowrie_credit,
-                p.stage1.clay_token_level,
                 p.stage1.stage1_phase,
+                p.active_event_id,
+                p.civ.active_dedication,
             ));
-            for id in &p.stage1.executed_ids {
-                buf.push(',');
-                buf.push_str(id);
-            }
+            buf.push_str(&format!(
+                "|SC:{}:{}:{:?}",
+                p.stage1.cowrie_credit, p.stage1.clay_token_level, p.stage1.cooldowns
+            ));
+            buf.push_str(&format!(
+                "|EX:{:?}|FC:{:?}|PL:{:?}:{:?}|CV:{:?}:{:?}",
+                p.stage1.executed_ids,
+                p.focus,
+                p.politics.active_enactment,
+                p.politics.enacted_tiers,
+                p.civ.age,
+                p.civ.unlocked_traditions,
+            ));
+            buf.push_str(&format!("|MP:{}", p.market.base_mapi_bps));
             for (&g, st) in &p.market.goods {
-                buf.push_str(&format!("|G{g:?}:{}", st.stock));
+                buf.push_str(&format!("|G{g:?}:{}:{}", st.stock, st.tariff_bps));
             }
         }
         for (&(a, b), rel) in &self.pairwise_relations {
-            buf.push_str(&format!("|R{a}-{b}:{}:{}", rel.trust_bps, rel.allied));
+            buf.push_str(&format!(
+                "|R{a}-{b}:{}:{}:{}:{}",
+                rel.trust_bps, rel.favors_owed_bps, rel.ae_bps, rel.allied
+            ));
         }
+        buf.push_str(&format!("|EM:{:?}", self.embargoes));
+        buf.push_str(&format!("|TR:{:?}", self.trade_routes));
+        buf.push_str(&format!("|DP:{:?}", self.diplomatic_plays));
+        buf.push_str(&format!("|WR:{:?}", self.wars));
         for n in self.nodes.values() {
             buf.push_str(&format!(
-                "|N{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
+                "|N{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{:?}",
                 n.settlement_id,
                 n.owner_polity,
                 n.grain_stock_g,
+                n.granary_cap_g,
                 n.local_estate_wealth_g,
                 n.control_bps,
                 n.loyalty_bps,
@@ -2268,18 +2627,41 @@ impl StrategyWorldV2 {
                 n.road_tier.cost_bps(),
                 n.soil_fertility_bps,
                 n.salinity_bps,
+                n.line.active_pm_id,
+                n.line.family_id,
+                n.line.efficiency_bps,
+                n.army.total_troops(),
+                n.army.org_bps,
+                n.army.supplied,
+                n.goods,
             ));
         }
-        if !self.works.active.is_empty() || !self.works.finished.is_empty() {
-            buf.push_str(&format!("|RIVER1{:?}", self.works));
-            for n in self.nodes.values() {
-                buf.push_str(&format!(
-                    "|{}:{}:{}",
-                    n.granary_cap_g, n.line.efficiency_bps, n.army.org_bps
-                ));
-            }
-        }
         sha256(buf)
+    }
+
+    #[must_use]
+    pub fn state_digest(&self) -> String {
+        self.state_digest_v2()
+    }
+
+    /// Serialize full strategic state into checkpoint bytes (no `rusqlite`/`zstd` in this crate).
+    pub fn to_checkpoint_bytes(&self) -> Result<Vec<u8>, String> {
+        serde_json::to_vec(self).map_err(|e| format!("encode strategy checkpoint: {e}"))
+    }
+
+    /// Restore full strategic state from checkpoint bytes.
+    pub fn from_checkpoint_bytes(bytes: &[u8]) -> Result<Self, String> {
+        serde_json::from_slice(bytes).map_err(|e| format!("decode strategy checkpoint: {e}"))
+    }
+
+    /// Serialize a committed `CausalCommand` entry for `SaveVaultV3::append_cmd_log`.
+    pub fn encode_cmd_log_entry(cmd: &CausalCommand) -> Result<Vec<u8>, String> {
+        serde_json::to_vec(cmd).map_err(|e| format!("encode cmd_log entry: {e}"))
+    }
+
+    /// Deserialize a `CausalCommand` entry from `SaveVaultV3::load_cmd_log_*`.
+    pub fn decode_cmd_log_entry(bytes: &[u8]) -> Result<CausalCommand, String> {
+        serde_json::from_slice(bytes).map_err(|e| format!("decode cmd_log entry: {e}"))
     }
 
     /// Read-only deterministic policy fork preview.

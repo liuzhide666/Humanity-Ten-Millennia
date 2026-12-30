@@ -74,9 +74,18 @@ fn five_quarter_workshop_and_ledger_identity() {
         for b in w.food_book.values() {
             assert_eq!(b.quarter, q);
             assert!(b.eaten <= b.demand);
+            assert_eq!(b.opening, b.start);
+            assert_eq!(b.closing, b.end);
+            assert_eq!(b.phase_residual_g(), 0);
             assert_eq!(
-                b.start + b.production - b.estate - b.eaten - b.spoiled,
-                b.end
+                b.opening + b.aid_in - b.aid_out
+                    + (b.freight_in - b.freight_out)
+                    + b.edict
+                    + b.production
+                    - b.estate
+                    - b.eaten
+                    - b.spoiled,
+                b.closing
             );
         }
     }
