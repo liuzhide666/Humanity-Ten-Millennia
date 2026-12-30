@@ -169,7 +169,7 @@ func _ready() -> void:
 		var raw_args := OS.get_cmdline_args()
 		if "--script" in raw_args or "-s" in raw_args:
 			printerr("ERROR: Exported release binary does not execute bare --script probes (would hang preview loop). Use `-- --htm-smoke-fast` or `-- --htm-qa-export`.")
-			get_tree().quit(2)
+			drain_and_quit.call_deferred(2)
 			return
 	if has_smoke_fast:
 		landing.hide()
@@ -300,9 +300,7 @@ func _run_smoke_fast() -> void:
 		"platform": OS.get_name(),
 	}
 	print(JSON.stringify(payload))
-	stop_clock()
-	audio.shutdown()
-	get_tree().quit(0 if ok else 1)
+	drain_and_quit(0 if ok else 1)
 
 func _build() -> void:
 	backdrop = ColorRect.new()
