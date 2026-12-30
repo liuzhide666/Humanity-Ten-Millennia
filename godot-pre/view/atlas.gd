@@ -194,14 +194,14 @@ func _run_smoke_fast() -> void:
 	if welcome_node == null:
 		errors.append("WelcomeV2Millennia node missing")
 
-	var relief_pieces := [
+	var relief_pieces: Array[String] = [
 		"stilt_granary", "pottery_kiln", "irrigation_weir", "palisade_tower",
 		"rammed_earth_wall", "neolithic_pit_hut", "jade_altar_terrace", "stone_quay_dock",
 		"reed_river_boat", "copper_foundry", "standing_stone_dial", "liangzhu_jade_altar",
 	]
 	var reliefs_ok := 0
 	for piece in relief_pieces:
-		var rp := "res://assets/packs/map_reliefs/" + piece + ".png"
+		var rp: String = "res://assets/packs/map_reliefs/" + piece + ".png"
 		if ResourceLoader.exists(rp) and load(rp) is Texture2D:
 			reliefs_ok += 1
 		else:
