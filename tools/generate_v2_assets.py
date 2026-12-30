@@ -50,20 +50,20 @@ EPOCHS = [
 STEMS = ["ambient", "economy", "tension", "war"]
 
 BIOME_TEXTURES = [
-    ("river_bend", (76, 134, 96), (118, 152, 92), 0.55),
-    ("alluvial_fan", (112, 148, 86), (156, 142, 96), 0.68),
-    ("loess_terrace", (184, 154, 102), (144, 118, 76), 0.82),
-    ("marsh_edge", (68, 108, 92), (96, 118, 76), 0.42),
+    ("river_bend", (76, 134, 96), (118, 152, 92), 0.78),
+    ("alluvial_fan", (112, 148, 86), (156, 142, 96), 0.82),
+    ("loess_terrace", (184, 154, 102), (144, 118, 76), 0.88),
+    ("marsh_edge", (68, 108, 92), (96, 118, 76), 0.76),
     ("foothills", (124, 118, 92), (92, 88, 72), 0.86),
-    ("dense_forest", (44, 92, 58), (74, 108, 62), 0.78),
-    ("highland_steppe", (148, 142, 96), (116, 104, 72), 0.84),
-    ("mountain_pass", (112, 110, 116), (168, 166, 172), 0.74),
-    ("coastal_delta", (86, 146, 134), (168, 158, 122), 0.46),
-    ("island_arc", (102, 144, 126), (186, 174, 142), 0.52),
-    ("rammed_earth", (184, 149, 106), (146, 114, 78), 0.88),
-    ("terracotta", (188, 98, 60), (142, 72, 46), 0.78),
-    ("weathered_bronze", (166, 130, 68), (88, 122, 104), 0.36),
-    ("river_timber", (126, 86, 52), (92, 62, 38), 0.74),
+    ("dense_forest", (44, 92, 58), (74, 108, 62), 0.82),
+    ("highland_steppe", (148, 142, 96), (116, 104, 72), 0.86),
+    ("mountain_pass", (112, 110, 116), (168, 166, 172), 0.84),
+    ("coastal_delta", (86, 146, 134), (168, 158, 122), 0.78),
+    ("island_arc", (102, 144, 126), (186, 174, 142), 0.76),
+    ("rammed_earth", (184, 149, 106), (146, 114, 78), 0.92),
+    ("terracotta", (188, 98, 60), (142, 72, 46), 0.84),
+    ("weathered_bronze", (166, 130, 68), (88, 122, 104), 0.65),
+    ("river_timber", (126, 86, 52), (92, 62, 38), 0.80),
 ]
 
 STAGE1_EXTRA_TRACKS = [
@@ -74,7 +74,7 @@ STAGE1_EXTRA_TRACKS = [
     ("s1_mus_copper", "红铜熔炉打铁谣", [164.81, 196.0, 246.94, 293.66, 329.63], 88, "horn"),
     ("s1_mus_oath", "诸酋盟誓角鼓引", [130.81, 155.56, 196.0, 233.08, 261.63], 84, "horn"),
     ("s1_mus_barter", "石码头易物早市", [233.08, 261.63, 311.13, 349.23, 392.0], 92, "lute"),
-    ("s1_mus_ziggurat", "阶梯神塔圣邦颂", [138.59, 164.81, 207.65, 246.94, 277.18], 72, "brass"),
+    ("s1_mus_liangzhu", "良渚玉琮祭祀乐", [164.81, 196.0, 220.0, 261.63, 293.66], 68, "chime"),
 ]
 
 
@@ -103,15 +103,15 @@ def _encode_ogg(ffmpeg: str, wav_path: Path, ogg_path: Path, quality: str = "7")
 
 
 def _apply_seamless_loop(stereo: np.ndarray, fade_sec: float = 1.5) -> np.ndarray:
-    fade = min(int(SR * fade_sec), stereo.shape[0] // 8)
+    fade = min(int(SR * fade_sec), stereo.shape[0] // 4)
     if fade <= 0:
         return stereo
-    out = stereo.copy()
-    w = np.linspace(0.0, 1.0, fade, dtype=np.float32)[:, None]
-    head = out[:fade] * w + out[-fade:] * (1.0 - w)
-    out[:fade] = head
-    out[-fade:] *= np.linspace(1.0, 0.0, fade, dtype=np.float32)[:, None]
-    return out
+    core = stereo[:-fade].copy()
+    tail = stereo[-fade:]
+    theta = np.linspace(0.0, 0.5 * math.pi, fade, dtype=np.float32)[:, None]
+    # Equal-power crossfade: tail[0] continues core[-1] seamlessly without zeroing the tail.
+    core[:fade] = stereo[:fade] * np.sin(theta) + tail * np.cos(theta)
+    return core
 
 
 def _synth_voice(t: np.ndarray, freq: float, timbre: str, stem: str) -> np.ndarray:
@@ -337,7 +337,9 @@ def _generate_pbr_set(out_dir: Path, name: str, c1: tuple[int, int, int], c2: tu
     normal = np.stack([(nx / norm * 0.5 + 0.5), (ny / norm * 0.5 + 0.5), (nz / norm * 0.5 + 0.5)], axis=-1)
     Image.fromarray(np.clip(normal * 255.0, 0, 255).astype(np.uint8), "RGB").save(folder / "normal.png", "PNG", compress_level=3)
 
-    rough = np.clip((rough_base + (detail - 0.5) * 0.32) * 255.0, 0, 255).astype(np.uint8)
+    rough_min = 0.55 if name == "weathered_bronze" else 0.72
+    rough_f = np.clip(rough_base + (detail - 0.5) * 0.16, rough_min, 0.98)
+    rough = (rough_f * 255.0).astype(np.uint8)
     Image.fromarray(rough, "L").save(folder / "roughness.png", "PNG", compress_level=3)
 
 

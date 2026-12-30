@@ -62,19 +62,51 @@ func _initialize() -> void:
 		if int(step_snap.get("pop_err", 1)) != 0 or int(step_snap.get("grain_err_g", 1)) != 0:
 			errors.append("conservation error pop=%s grain=%s" % [str(step_snap.get("pop_err")), str(step_snap.get("grain_err_g"))])
 
-	# Verify 12 real OBJ models manifest + files present
+	# Verify 12 uncompressed GLB models manifest + PackedScenes + reliefs (zero legacy OBJ/MTL/ziggurat)
 	var mf := "res://assets/packs/v3_models/models_manifest.json"
 	if not FileAccess.file_exists(mf):
 		errors.append("missing models_manifest.json")
 	else:
 		var mdata = JSON.parse_string(FileAccess.get_file_as_string(mf))
+		if not mdata is Dictionary or str(mdata.get("schema", "")) != "htm-v3-models-2":
+			errors.append("models_manifest.json schema must be htm-v3-models-2")
 		var mlist: Array = mdata.get("models", []) if mdata is Dictionary else []
 		if mlist.size() != 12:
 			errors.append("expected 12 3D models, got %d" % mlist.size())
+		var saw_liangzhu := false
 		for m in mlist:
-			var p := "res://assets/packs/v3_models/" + str(m.get("file", ""))
-			if not FileAccess.file_exists(p):
-				errors.append("missing model file " + p)
+			var fname := str(m.get("file", ""))
+			if not fname.ends_with(".glb"):
+				errors.append("non-glb model file " + fname)
+			if str(m.get("id", "")) == "liangzhu_jade_altar":
+				saw_liangzhu = true
+			if str(m.get("id", "")).contains("ziggurat"):
+				errors.append("stale ziggurat id in manifest: " + str(m.get("id", "")))
+			var p := "res://assets/packs/v3_models/" + fname
+			if not ResourceLoader.exists(p):
+				errors.append("missing GLB resource " + p)
+			else:
+				var ps := ResourceLoader.load(p) as PackedScene
+				if ps == null:
+					errors.append("failed to load GLB PackedScene " + p)
+				else:
+					var inst := ps.instantiate()
+					var has_mesh := inst is MeshInstance3D or not inst.find_children("*", "MeshInstance3D", true, false).is_empty()
+					inst.free()
+					if not has_mesh:
+						errors.append("GLB has no MeshInstance3D: " + p)
+		if not saw_liangzhu:
+			errors.append("missing liangzhu_jade_altar in manifest")
+	for forbidden in [
+		"res://assets/packs/v3_models/ziggurat_temple.obj",
+		"res://assets/packs/v3_models/ziggurat_temple.glb",
+		"res://assets/packs/v3_models/stage1_materials.mtl",
+		"res://assets/packs/map_reliefs/ziggurat_temple.png",
+	]:
+		if FileAccess.file_exists(forbidden):
+			errors.append("forbidden legacy asset present: " + forbidden)
+	if not ResourceLoader.exists("res://assets/packs/map_reliefs/liangzhu_jade_altar.png"):
+		errors.append("missing liangzhu_jade_altar.png relief")
 
 	# Verify phase-5 action rejected while in phase 0
 	var p5_raw: String = bridge.call("v2_causal_command", JSON.stringify({"ExecuteStage1Action": {"action_id": "S1-215", "settlement_id": 101, "peer_polity": 2}}))

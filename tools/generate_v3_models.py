@@ -346,28 +346,8 @@ def build_copper_foundry() -> MeshBuilder:
     return m
 
 
-def build_ziggurat_temple() -> MeshBuilder:
-    m = MeshBuilder()
-    m.mat("rammed_earth")
-    # Monumental 3-tier stepped mud-brick ziggurat with battered slopes.
-    m.tapered_box(0.0, 0.0, 1.85, 0.0, 6.8, 5.4, 6.1, 4.7)
-    m.tapered_box(0.0, 1.85, 3.35, 0.0, 4.8, 3.7, 4.2, 3.15)
-    m.tapered_box(0.0, 3.35, 4.55, 0.0, 3.1, 2.35, 2.7, 1.95)
-    # Recessed pilaster buttresses on lower tier front face.
-    for px in (-2.5, -1.6, 1.6, 2.5):
-        m.box(px, 0.92, 2.58, 0.36, 1.78, 0.32)
-    # Grand front ceremonial stair ramp + two angled side flights.
-    m.mat("stone")
-    for s in range(9):
-        m.box(0.0, (s + 1) * 0.19, 3.65 - s * 0.24, 1.35, 0.22, 0.34)
-    m.box(0.0, 2.48, 1.98, 0.95, 1.45, 0.72)
-    # Crowning shrine sanctuary.
-    m.mat("terracotta")
-    m.box(0.0, 5.18, 0.0, 1.85, 1.25, 1.35)
-    m.mat("bronze")
-    m.box(0.0, 5.88, 0.0, 2.02, 0.18, 1.52)
-    m.box(0.0, 5.02, 0.72, 0.56, 0.88, 0.12)
-    return m
+# Deprecated Mesopotamian ziggurat_temple removed in Phase 0;
+# replaced by procedural Liangzhu Jade Altar in tools/convert_v3_models_to_glb.py.
 
 
 def build_stone_quay_dock() -> MeshBuilder:
@@ -502,9 +482,8 @@ SPECS = [
     ("irrigation_weir", "木石分水堰闸", 2, "river_bend", "大河冲积平原引洪灌溉枢纽，以夯土翼堤与活动木闸调配春汛来水。", build_irrigation_weir),
     ("palisade_tower", "木栅了望哨楼", 2, "dense_forest", "削尖圆木构成的环壕寨墙与角楼瞭望台，抵御游部突袭与保护牲畜。", build_palisade_tower),
     ("rammed_earth_wall", "版筑夯土城垣", 3, "loess_terrace", "收分斜壁板筑城墙配过梁城门与泥砖垛口，象征酋邦向早期城邦跃迁。", build_rammed_earth_wall),
-    ("jade_altar_terrace", "三层玉琮祭坛", 3, "mountain_pass", "良渚风格三重圆台祭坛与四方石阶，顶端伫立玉琮礼柱与青铜火盆。", build_jade_altar_terrace),
-    ("copper_foundry", "鼓风冶铜作坊", 3, "foothills", "铜石并用期封闭庭院冶炼炉，陶管鼓风铸造铜斧与牛皮形铜锭储备。", build_copper_foundry),
-    ("ziggurat_temple", "三阶泥砖神塔", 5, "alluvial_fan", "乌鲁克/苏美尔风格层叠泥砖圣塔，三重祭道直抵山顶神庙，彰显早期奴隶城邦秩序。", build_ziggurat_temple),
+    ("jade_altar_terrace", "三层圆丘礼台", 3, "mountain_pass", "三重圆台石砌礼坛配四方仪仗石阶，顶端陈设礼玉柱与青铜火盆。", build_jade_altar_terrace),
+    ("copper_foundry", "鼓风冶铜作坊", 3, "foothills", "铜石并用期封闭庭院冶炼炉，陶管鼓风铸造铜斧与铜锭储备。", build_copper_foundry),
     ("stone_quay_dock", "石砌河港码头", 4, "coastal_delta", "梯级青石河岸码头配系船石墩、木栈桥与遮阳货棚，支撑易物早市与漕运。", build_stone_quay_dock),
     ("reed_river_boat", "束苇曲首河舟", 2, "marsh_edge", "弯月形捆扎芦苇平底驳船，前后翘首破浪，装载陶罐粮袋通航河网。", build_reed_river_boat),
     ("standing_stone_dial", "立石日晷观象圈", 4, "highland_steppe", "十二方位立石与中心测影方尖碑，校正春分夏至农时与汛期预警历法。", build_standing_stone_dial),
@@ -512,47 +491,11 @@ SPECS = [
 
 
 def main() -> int:
-    out_dir = Path("godot-pre/assets/packs/v3_models")
-    out_dir.mkdir(parents=True, exist_ok=True)
-    mtl_name = "stage1_materials.mtl"
-    (out_dir / mtl_name).write_text(MTL_CONTENT, encoding="utf-8")
-
-    entries = []
-    total_verts = 0
-    total_tris = 0
-    for key, title, phase, pbr_biome, desc, builder in SPECS:
-        mesh = builder()
-        obj_path = out_dir / f"{key}.obj"
-        obj_path.write_text(mesh.to_obj(mtl_name, key), encoding="utf-8")
-        nv = len(mesh.verts)
-        nt = len(mesh.faces)
-        total_verts += nv
-        total_tris += nt
-        entries.append({
-            "id": key,
-            "file": f"{key}.obj",
-            "title": title,
-            "phase": phase,
-            "pbr_biome": pbr_biome,
-            "desc": desc,
-            "vertices": nv,
-            "triangles": nt,
-        })
-        print(f"[model] {key}.obj  verts={nv}  tris={nt}")
-
-    manifest = {
-        "schema": "htm-v3-models-1",
-        "mtl": mtl_name,
-        "count": len(entries),
-        "total_vertices": total_verts,
-        "total_triangles": total_tris,
-        "models": entries,
-    }
-    (out_dir / "models_manifest.json").write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
+    print(
+        "DEPRECATED: v3_models has migrated from OBJ+MTL (ziggurat_temple removed) to "
+        "uncompressed glTF 2.0 (.glb) with procedural liangzhu_jade_altar.glb. "
+        "Run `python3 -B tools/convert_v3_models_to_glb.py` instead."
     )
-    print(f"DONE {len(entries)} Stage-1 3D models ({total_verts} verts, {total_tris} tris) -> {out_dir}")
     return 0
 
 

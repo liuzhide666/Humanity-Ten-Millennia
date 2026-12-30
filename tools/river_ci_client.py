@@ -52,7 +52,8 @@ PROBES = {
     "v2_desk_probe": ("PASS V2 desk opened 64-node world", "PASS zero pop and grain conservation error", "PASS V2 desk closed cleanly"),
     "v3_stage1_probe": ("PASS V3.0 Stage-1 (540 actions, 12 models, 0 conservation error)",),
 }
-BAD = re.compile(r"^(FAIL |SCRIPT ERROR:|ERROR:)|ObjectDB instances were leaked", re.M)
+BAD = re.compile(r"^(FAIL |SCRIPT ERROR:|ERROR:|WARNING:)|ObjectDB instances were leaked", re.M)
+IMPORT_BAD = re.compile(r"^(FAIL |SCRIPT ERROR:|ERROR:|WARNING:)|ObjectDB instances were leaked", re.M)
 
 
 def sha(path: Path, algorithm: str = "sha256") -> str:
@@ -77,7 +78,14 @@ def extract_member(archive: zipfile.ZipFile, member: str, path: Path) -> None:
     path.chmod(0o755)
 
 
-def run_checked(args: list[str | Path], log: Path, env: dict[str, str], *, timeout: int = 120) -> str:
+def run_checked(
+    args: list[str | Path],
+    log: Path,
+    env: dict[str, str],
+    *,
+    timeout: int = 120,
+    bad_pattern: re.Pattern[str] = BAD,
+) -> str:
     command = [str(a) for a in args]
     try:
         r = subprocess.run(command, env=env, timeout=timeout,
@@ -87,7 +95,7 @@ def run_checked(args: list[str | Path], log: Path, env: dict[str, str], *, timeo
         raise
     log.write_bytes(r.stdout)
     output = r.stdout.decode("utf8", errors="replace")
-    if r.returncode != 0 or BAD.search(output):
+    if r.returncode != 0 or bad_pattern.search(output):
         raise RuntimeError(f"{log.name}: exit {r.returncode}\n{output[-3800:]}")
     return output
 
@@ -190,7 +198,9 @@ def main() -> None:
         if "4.7.2.stable.official.ed1daf0bf" not in version:
             raise ValueError("unexpected Godot runtime " + version)
         root=[editor,"--headless","--audio-driver","Dummy","--path",project]
-        run_checked([*root,"--import"],evidence/"import.log",env,timeout=900)
+        import_log = run_checked([*root,"--import"],evidence/"import.log",env,timeout=900,bad_pattern=IMPORT_BAD)
+        if "OBJ: Ambient light" in import_log or re.search(r"^WARNING:", import_log, re.M):
+            raise RuntimeError("import.log contains unexpected WARNING lines")
         for script, expected in PROBES.items():
             output=run_checked([*root,"--script",f"res://qa/{script}.gd"],evidence/(script+".log"),env,timeout=120)
             if not all(needle in output for needle in expected):
@@ -220,6 +230,34 @@ def main() -> None:
         shutil.copy2(product/runner,out/runner)
         if sha(out/dll)!=sha(product/dll):
             raise ValueError("packaged GDExtension does not match the native build")
+        import time as _time
+        bare_t0 = _time.monotonic()
+        bare_res = subprocess.run(
+            [str(exe), "--headless", "--audio-driver", "Dummy", "--script", "res://qa/v3_stage1_probe.gd"],
+            env=env, timeout=10, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False,
+        )
+        bare_elapsed = _time.monotonic() - bare_t0
+        (evidence / "package-bare-script.log").write_bytes(bare_res.stdout)
+        if bare_res.returncode != 2:
+            raise RuntimeError(f"bare --script guard returned {bare_res.returncode} (expected 2) in {bare_elapsed:.2f}s")
+        smoke_log = evidence / "package-smoke-fast.log"
+        smoke_t0 = _time.monotonic()
+        run_checked(
+            [exe, "--headless", "--audio-driver", "Dummy", "--log-file", smoke_log, "--", "--htm-smoke-fast"],
+            evidence / "package-smoke-fast-stdio.log", env, timeout=15,
+        )
+        smoke_elapsed = _time.monotonic() - smoke_t0
+        smoke_text = smoke_log.read_text("utf8", errors="replace")
+        if BAD.search(smoke_text):
+            raise ValueError("smoke-fast log error/warning:\n" + smoke_text[-3800:])
+        smoke_rows = [json.loads(l) for l in smoke_text.splitlines() if l.startswith("{") and '"smoke-fast"' in l]
+        if len(smoke_rows) != 1 or not smoke_rows[0].get("pass"):
+            raise ValueError(f"smoke-fast did not emit pass:true JSON: {smoke_text[-2000:]}")
+        smoke_rows[0]["elapsed_sec"] = round(smoke_elapsed, 3)
+        smoke_rows[0]["bare_script_exit"] = bare_res.returncode
+        smoke_rows[0]["bare_script_elapsed_sec"] = round(bare_elapsed, 3)
+        (evidence / "smoke-fast-proof.json").write_text(json.dumps(smoke_rows[0], indent=2) + "\n", encoding="utf8")
+        print(f"Smoke-fast PASS in {smoke_elapsed:.2f}s (bare --script exit={bare_res.returncode} in {bare_elapsed:.2f}s)")
         console_log=evidence/"package-runtime.log"
         run_checked([exe,"--headless","--audio-driver","Dummy","--log-file",console_log,"--","--htm-qa-export"],
                     evidence/"package-stdio.log",env,timeout=130)

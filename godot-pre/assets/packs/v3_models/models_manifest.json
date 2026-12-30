@@ -1,129 +1,341 @@
 {
-  "schema": "htm-v3-models-1",
-  "mtl": "stage1_materials.mtl",
+  "schema": "htm-v3-models-2",
+  "format": "glb",
+  "compression": "none",
   "count": 12,
-  "total_vertices": 12744,
-  "total_triangles": 4248,
+  "total_vertices": 14058,
+  "total_triangles": 4686,
+  "total_bytes": 519096,
   "models": [
     {
       "id": "neolithic_pit_hut",
-      "file": "neolithic_pit_hut.obj",
+      "file": "neolithic_pit_hut.glb",
       "title": "半地穴茅草居址",
       "phase": 0,
       "pbr_biome": "loess_terrace",
       "desc": "晚石器聚落常见半地穴圆形居室，木柱围护、茅草锥顶兼设烟孔，冬暖夏凉。",
       "vertices": 900,
-      "triangles": 300
+      "triangles": 300,
+      "bytes": 34504,
+      "sha256": "74f49120b86c3ca547a2da91e0f08b47ac213b4a52313e31e5d94898592a4ef8",
+      "bounds_min": [
+        -2.68,
+        0.0,
+        -2.68
+      ],
+      "bounds_max": [
+        2.68,
+        2.86,
+        2.73
+      ],
+      "materials": [
+        "rammed_earth",
+        "timber",
+        "thatch",
+        "terracotta"
+      ]
     },
     {
       "id": "stilt_granary",
-      "file": "stilt_granary.obj",
+      "file": "stilt_granary.glb",
       "title": "干栏式木桩公仓",
       "phase": 1,
       "pbr_biome": "dense_forest",
       "desc": "河姆渡与长江流域高脚干栏木仓，架空防潮防鼠并配活动木梯，守护初兴余粮。",
       "vertices": 1098,
-      "triangles": 366
+      "triangles": 366,
+      "bytes": 40320,
+      "sha256": "cb3291f75ee8bb9c19a1d22a5cd35f5dc7975ed7c4adbeb04e915a7816b21b91",
+      "bounds_min": [
+        -2.175,
+        0.0,
+        -1.525
+      ],
+      "bounds_max": [
+        2.175,
+        4.4,
+        1.89
+      ],
+      "materials": [
+        "timber",
+        "rammed_earth",
+        "thatch"
+      ]
     },
     {
       "id": "pottery_kiln",
-      "file": "pottery_kiln.obj",
+      "file": "pottery_kiln.glb",
       "title": "彩陶升焰窑址",
       "phase": 1,
       "pbr_biome": "loess_terrace",
       "desc": "双层陶窑控火烧制彩绘双耳瓶与灰陶储罐，标志着定居手工业与仓储革命。",
       "vertices": 1170,
-      "triangles": 390
+      "triangles": 390,
+      "bytes": 42752,
+      "sha256": "2e4f4589593f09bdc14d4ff2d07c8679925c657b8c208346f3610efa84a390da",
+      "bounds_min": [
+        -2.4,
+        0.0,
+        -1.9
+      ],
+      "bounds_max": [
+        2.4,
+        2.95,
+        1.9
+      ],
+      "materials": [
+        "stone",
+        "terracotta",
+        "timber"
+      ]
     },
     {
       "id": "irrigation_weir",
-      "file": "irrigation_weir.obj",
+      "file": "irrigation_weir.glb",
       "title": "木石分水堰闸",
       "phase": 2,
       "pbr_biome": "river_bend",
       "desc": "大河冲积平原引洪灌溉枢纽，以夯土翼堤与活动木闸调配春汛来水。",
       "vertices": 432,
-      "triangles": 144
+      "triangles": 144,
+      "bytes": 18532,
+      "sha256": "8c6c2bddee9de75ee962fe0d2c1fddabc597fa1ecbf20bbdc89af3efc5dca39c",
+      "bounds_min": [
+        -4.275,
+        0.0,
+        -1.2
+      ],
+      "bounds_max": [
+        4.275,
+        1.975,
+        2.375
+      ],
+      "materials": [
+        "stone",
+        "timber",
+        "rammed_earth",
+        "jade_water"
+      ]
     },
     {
       "id": "palisade_tower",
-      "file": "palisade_tower.obj",
+      "file": "palisade_tower.glb",
       "title": "木栅了望哨楼",
       "phase": 2,
       "pbr_biome": "dense_forest",
       "desc": "削尖圆木构成的环壕寨墙与角楼瞭望台，抵御游部突袭与保护牲畜。",
       "vertices": 2304,
-      "triangles": 768
+      "triangles": 768,
+      "bytes": 80420,
+      "sha256": "a1f5fd0a168ca143554bd311f259d2bd140834bbad9fe4c90e409d0408688dd4",
+      "bounds_min": [
+        -2.6461,
+        0.0,
+        -2.275
+      ],
+      "bounds_max": [
+        2.66,
+        5.03,
+        0.475
+      ],
+      "materials": [
+        "timber",
+        "thatch"
+      ]
     },
     {
       "id": "rammed_earth_wall",
-      "file": "rammed_earth_wall.obj",
+      "file": "rammed_earth_wall.glb",
       "title": "版筑夯土城垣",
       "phase": 3,
       "pbr_biome": "loess_terrace",
       "desc": "收分斜壁板筑城墙配过梁城门与泥砖垛口，象征酋邦向早期城邦跃迁。",
       "vertices": 486,
-      "triangles": 162
+      "triangles": 162,
+      "bytes": 18628,
+      "sha256": "6c08ef8942ae9b348761f33241016797ebe6d2d7cb170d7042210ab1db39080f",
+      "bounds_min": [
+        -3.85,
+        0.0,
+        -0.95
+      ],
+      "bounds_max": [
+        3.85,
+        3.94,
+        0.95
+      ],
+      "materials": [
+        "rammed_earth",
+        "timber"
+      ]
     },
     {
       "id": "jade_altar_terrace",
-      "file": "jade_altar_terrace.obj",
-      "title": "三层玉琮祭坛",
+      "file": "jade_altar_terrace.glb",
+      "title": "三层圆丘礼台",
       "phase": 3,
       "pbr_biome": "mountain_pass",
-      "desc": "良渚风格三重圆台祭坛与四方石阶，顶端伫立玉琮礼柱与青铜火盆。",
+      "desc": "三重圆台石砌礼坛配四方仪仗石阶，顶端陈设礼玉柱与青铜火盆。",
       "vertices": 1908,
-      "triangles": 636
+      "triangles": 636,
+      "bytes": 67904,
+      "sha256": "90a72927d1b678002504cbacfff8ca0bd8d3ea948eb29a5a93fef3ec0f72214d",
+      "bounds_min": [
+        -3.66,
+        0.0,
+        -3.66
+      ],
+      "bounds_max": [
+        3.66,
+        3.52,
+        3.66
+      ],
+      "materials": [
+        "stone",
+        "jade_water",
+        "bronze"
+      ]
     },
     {
       "id": "copper_foundry",
-      "file": "copper_foundry.obj",
+      "file": "copper_foundry.glb",
       "title": "鼓风冶铜作坊",
       "phase": 3,
       "pbr_biome": "foothills",
-      "desc": "铜石并用期封闭庭院冶炼炉，陶管鼓风铸造铜斧与牛皮形铜锭储备。",
+      "desc": "铜石并用期封闭庭院冶炼炉，陶管鼓风铸造铜斧与铜锭储备。",
       "vertices": 612,
-      "triangles": 204
+      "triangles": 204,
+      "bytes": 25508,
+      "sha256": "5e1b30e5b265c0486bc19aa3ef1bd40c44823fdac2580533aeab1055120d3125",
+      "bounds_min": [
+        -2.62,
+        0.0,
+        -2.22
+      ],
+      "bounds_max": [
+        2.6,
+        2.85,
+        2.2
+      ],
+      "materials": [
+        "rammed_earth",
+        "terracotta",
+        "stone",
+        "bronze",
+        "timber"
+      ]
     },
     {
-      "id": "ziggurat_temple",
-      "file": "ziggurat_temple.obj",
-      "title": "三阶泥砖神塔",
+      "id": "liangzhu_jade_altar",
+      "file": "liangzhu_jade_altar.glb",
+      "title": "良渚玉琮祭坛",
       "phase": 5,
       "pbr_biome": "alluvial_fan",
-      "desc": "乌鲁克/苏美尔风格层叠泥砖圣塔，三重祭道直抵山顶神庙，彰显早期奴隶城邦秩序。",
-      "vertices": 702,
-      "triangles": 234
+      "desc": "依反山与瑶山三色土祭坛形制所筑：方坛覆红土内院、四方石板踏道、四角礼柱与中空三节玉琮主器，前陈石案与双玉璧。",
+      "vertices": 2016,
+      "triangles": 672,
+      "bytes": 74216,
+      "sha256": "b9c905b782c8967d89b4d64bbdd1299776b21c3371ab15b84f3bbfbbd16688aa",
+      "bounds_min": [
+        -3.85,
+        0.0,
+        -3.85
+      ],
+      "bounds_max": [
+        3.85,
+        3.88,
+        3.85
+      ],
+      "materials": [
+        "rammed_earth",
+        "terracotta",
+        "stone",
+        "timber",
+        "jade_cong",
+        "bronze"
+      ]
     },
     {
       "id": "stone_quay_dock",
-      "file": "stone_quay_dock.obj",
+      "file": "stone_quay_dock.glb",
       "title": "石砌河港码头",
       "phase": 4,
       "pbr_biome": "coastal_delta",
       "desc": "梯级青石河岸码头配系船石墩、木栈桥与遮阳货棚，支撑易物早市与漕运。",
       "vertices": 1386,
-      "triangles": 462
+      "triangles": 462,
+      "bytes": 50980,
+      "sha256": "ffe2639d47c646873e2937f90bb4ad90d27a311b9b1f985c48f6c3ffaccc6b06",
+      "bounds_min": [
+        -2.9,
+        0.0,
+        -2.35
+      ],
+      "bounds_max": [
+        2.9,
+        3.29,
+        3.65
+      ],
+      "materials": [
+        "stone",
+        "timber",
+        "thatch",
+        "terracotta"
+      ]
     },
     {
       "id": "reed_river_boat",
-      "file": "reed_river_boat.obj",
+      "file": "reed_river_boat.glb",
       "title": "束苇曲首河舟",
       "phase": 2,
       "pbr_biome": "marsh_edge",
       "desc": "弯月形捆扎芦苇平底驳船，前后翘首破浪，装载陶罐粮袋通航河网。",
       "vertices": 972,
-      "triangles": 324
+      "triangles": 324,
+      "bytes": 36896,
+      "sha256": "baeea7f1752b804911d8642c41357c91329594edf0c861f15434d09ab6fc7e44",
+      "bounds_min": [
+        -3.5,
+        0.0,
+        -1.425
+      ],
+      "bounds_max": [
+        3.5,
+        3.45,
+        1.425
+      ],
+      "materials": [
+        "jade_water",
+        "thatch",
+        "timber",
+        "terracotta"
+      ]
     },
     {
       "id": "standing_stone_dial",
-      "file": "standing_stone_dial.obj",
+      "file": "standing_stone_dial.glb",
       "title": "立石日晷观象圈",
       "phase": 4,
       "pbr_biome": "highland_steppe",
       "desc": "十二方位立石与中心测影方尖碑，校正春分夏至农时与汛期预警历法。",
       "vertices": 774,
-      "triangles": 258
+      "triangles": 258,
+      "bytes": 28436,
+      "sha256": "5f0c27a55e36f6360b8e3ae547eebbf03181b7a8ef78312397b7243f89477ef6",
+      "bounds_min": [
+        -3.85,
+        0.0,
+        -3.85
+      ],
+      "bounds_max": [
+        3.85,
+        4.35,
+        3.85
+      ],
+      "materials": [
+        "stone",
+        "bronze"
+      ]
     }
   ]
 }

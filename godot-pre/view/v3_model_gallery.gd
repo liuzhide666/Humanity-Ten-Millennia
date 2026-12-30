@@ -1,6 +1,6 @@
 extends HBoxContainer
 ## V3.0 Interactive 3D Architectural Gallery & Museum Mural Hall.
-## Loads all 12 real OBJ+MTL models from `res://assets/packs/v3_models/`, builds ArrayMesh surfaces,
+## Loads all 12 real uncompressed GLB models from `res://assets/packs/v3_models/` via PackedScene,
 ## binds 2K PBR textures from `res://assets/packs/v2_pbr/` (with clean gl_compatibility material fallback),
 ## and displays curated Stage-1 historical murals.
 
@@ -12,23 +12,26 @@ const MAT_COLORS := {
 	"stone": Color("#9e998e"),
 	"timber": Color("#7a5434"),
 	"thatch": Color("#ad9456"),
-	"bronze": Color("#c79947"),
-	"jade_water": Color("#479e8f"),
+	"bronze": Color("#9f8347"),
+	"jade_water": Color("#4e8577"),
+	"jade_cong": Color("#4e8577"),
 }
 
 const MAT_ROUGHNESS := {
-	"rammed_earth": 0.90,
-	"terracotta": 0.78,
-	"stone": 0.82,
-	"timber": 0.76,
-	"thatch": 0.94,
-	"bronze": 0.34,
-	"jade_water": 0.28,
+	"rammed_earth": 0.92,
+	"terracotta": 0.84,
+	"stone": 0.86,
+	"timber": 0.80,
+	"thatch": 0.96,
+	"bronze": 0.62,
+	"jade_water": 0.74,
+	"jade_cong": 0.74,
 }
 
 const MAT_METALLIC := {
-	"bronze": 0.72,
-	"jade_water": 0.12,
+	"bronze": 0.78,
+	"jade_water": 0.04,
+	"jade_cong": 0.04,
 }
 
 var models: Array = []
@@ -329,8 +332,8 @@ func _make_material(mat_name: String, biome: String) -> Dictionary:
 	mat.roughness = float(MAT_ROUGHNESS.get(mat_name, 0.82))
 	mat.metallic = float(MAT_METALLIC.get(mat_name, 0.0))
 	var used_pbr := false
-	# Keep jade_water as pure translucent jade color without overriding with rocky biome textures.
-	if mat_name == "jade_water":
+	# Keep jade_water and jade_cong as pure matte nephrite jade without rocky biome textures.
+	if mat_name == "jade_water" or mat_name == "jade_cong":
 		return {"mat": mat, "pbr": false}
 	var pbr_folder := ""
 	if mat_name == "rammed_earth" and _asset_present("res://assets/packs/v2_pbr/rammed_earth/albedo.png"):
@@ -363,67 +366,43 @@ func _make_material(mat_name: String, biome: String) -> Dictionary:
 			mat.roughness = 1.0
 	return {"mat": mat, "pbr": used_pbr}
 
-func _parse_obj_mesh(path: String, biome: String) -> Dictionary:
-	var txt := FileAccess.get_file_as_string(path)
-	if txt.is_empty():
-		return {"mesh": null, "pbr": false}
-	var verts: Array[Vector3] = []
-	var uvs: Array[Vector2] = []
-	var norms: Array[Vector3] = []
-	var buckets: Dictionary = {}
-	var cur_mat := "rammed_earth"
-	for raw_line in txt.split("\n"):
-		var line := raw_line.strip_edges()
-		if line.begins_with("v "):
-			var p := line.split(" ", false)
-			if p.size() >= 4:
-				verts.append(Vector3(float(p[1]), float(p[2]), float(p[3])))
-		elif line.begins_with("vt "):
-			var p := line.split(" ", false)
-			if p.size() >= 3:
-				# Flip V for Godot top-left texture UV origin.
-				uvs.append(Vector2(float(p[1]), 1.0 - float(p[2])))
-		elif line.begins_with("vn "):
-			var p := line.split(" ", false)
-			if p.size() >= 4:
-				norms.append(Vector3(float(p[1]), float(p[2]), float(p[3])))
-		elif line.begins_with("usemtl "):
-			cur_mat = line.substr(7).strip_edges()
-		elif line.begins_with("f "):
-			var p := line.split(" ", false)
-			if p.size() < 4:
-				continue
-			if not buckets.has(cur_mat):
-				var st := SurfaceTool.new()
-				st.begin(Mesh.PRIMITIVE_TRIANGLES)
-				buckets[cur_mat] = st
-			var st: SurfaceTool = buckets[cur_mat]
-			# Reverse CCW OBJ winding to Godot 4 clockwise (CW) front-face winding while preserving outward normals.
-			for i in [1, 3, 2]:
-				var parts := p[i].split("/")
-				var vi := int(parts[0]) - 1
-				if parts.size() >= 2 and parts[1] != "":
-					var ti := int(parts[1]) - 1
-					if ti >= 0 and ti < uvs.size():
-						st.set_uv(uvs[ti])
-				if parts.size() >= 3 and parts[2] != "":
-					var ni := int(parts[2]) - 1
-					if ni >= 0 and ni < norms.size():
-						st.set_normal(norms[ni])
-				if vi >= 0 and vi < verts.size():
-					st.add_vertex(verts[vi])
-	var mesh := ArrayMesh.new()
+func _apply_glb_materials(node: Node, biome: String) -> bool:
 	var any_pbr := false
-	for mname in buckets:
-		var st: SurfaceTool = buckets[mname]
-		st.index()
-		st.generate_tangents()
-		var info := _make_material(str(mname), biome)
-		if bool(info["pbr"]):
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			var surf_count := mi.mesh.get_surface_count()
+			for si in range(surf_count):
+				var existing := mi.mesh.surface_get_material(si)
+				var mname := existing.resource_name if existing != null and not existing.resource_name.is_empty() else "rammed_earth"
+				var info := _make_material(mname, biome)
+				if bool(info["pbr"]):
+					any_pbr = true
+				mi.set_surface_override_material(si, info["mat"] as Material)
+	for child in node.get_children():
+		if _apply_glb_materials(child, biome):
 			any_pbr = true
-		st.set_material(info["mat"] as Material)
-		st.commit(mesh)
-	return {"mesh": mesh, "pbr": any_pbr}
+	return any_pbr
+
+func _collect_combined_aabb(node: Node, parent_xform: Transform3D) -> Dictionary:
+	var cur := parent_xform
+	if node is Node3D:
+		cur = parent_xform * (node as Node3D).transform
+	var has := false
+	var box := AABB()
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh != null:
+			var local_ab := mi.mesh.get_aabb()
+			box = cur * local_ab
+			has = true
+	for child in node.get_children():
+		var sub := _collect_combined_aabb(child, cur)
+		if bool(sub["has"]):
+			var sb: AABB = sub["aabb"]
+			box = sb if not has else box.merge(sb)
+			has = true
+	return {"has": has, "aabb": box}
 
 func _show_model(idx: int) -> void:
 	if idx < 0 or idx >= models.size():
@@ -433,20 +412,23 @@ func _show_model(idx: int) -> void:
 		turntable.remove_child(c)
 		c.queue_free()
 	var m: Dictionary = models[idx]
-	var obj_path := "res://assets/packs/v3_models/" + str(m.get("file", ""))
+	var glb_path := "res://assets/packs/v3_models/" + str(m.get("file", ""))
 	var biome := str(m.get("pbr_biome", "loess_terrace"))
-	var res := _parse_obj_mesh(obj_path, biome)
-	if res["mesh"] != null:
-		var am := res["mesh"] as ArrayMesh
-		var mi := MeshInstance3D.new()
-		mi.mesh = am
-		turntable.add_child(mi)
-		var ab := am.get_aabb()
-		cam_target = ab.get_center()
-		var radius := maxf(ab.size.length() * 0.5, 2.2)
-		auto_cam_dist = clampf(radius * 2.15, 6.2, 13.5)
-		cam_dist = auto_cam_dist
-		_update_cam()
+	var any_pbr := false
+	if ResourceLoader.exists(glb_path):
+		var packed := ResourceLoader.load(glb_path) as PackedScene
+		if packed != null:
+			var inst := packed.instantiate()
+			turntable.add_child(inst)
+			any_pbr = _apply_glb_materials(inst, biome)
+			var ab_info := _collect_combined_aabb(inst, Transform3D.IDENTITY)
+			if bool(ab_info["has"]):
+				var ab: AABB = ab_info["aabb"]
+				cam_target = ab.get_center()
+				var radius := maxf(ab.size.length() * 0.5, 2.2)
+				auto_cam_dist = clampf(radius * 2.15, 6.2, 13.5)
+				cam_dist = auto_cam_dist
+				_update_cam()
 	title_lbl.text = str(m.get("title", ""))
 	meta_lbl.text = "阶段：第 %d 期 ｜ 顶点：%d ｜ 三角面：%d ｜ 对应地貌材质：%s ｜ 拖拽旋转 · 滚轮缩放" % [
 		int(m.get("phase", 0)),
@@ -455,4 +437,4 @@ func _show_model(idx: int) -> void:
 		biome,
 	]
 	desc_lbl.text = str(m.get("desc", ""))
-	pbr_status_lbl.text = "材质状态：已挂载 2K PBR 贴图（albedo / normal / roughness + 切线空间）" if bool(res["pbr"]) else "材质状态：程序化博物色阶材质（CI 发布包内含完整 14 组 2K PBR 贴图集）"
+	pbr_status_lbl.text = "材质状态：已挂载 2K PBR 贴图（albedo / normal / roughness + GLB 原生切线）" if any_pbr else "材质状态：GLB 内置出土颜料哑光 PBR 材质（CI 发布包叠加 14 组 2K 贴图集）"

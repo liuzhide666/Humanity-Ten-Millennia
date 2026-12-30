@@ -162,11 +162,147 @@ func _ready() -> void:
 		_controls(false)
 	else:
 		_journal()
-	if "--htm-qa-export" in OS.get_cmdline_user_args():
+	var user_args := OS.get_cmdline_user_args()
+	var has_qa_export := "--htm-qa-export" in user_args
+	var has_smoke_fast := "--htm-smoke-fast" in user_args
+	if not OS.has_feature("editor") and not has_qa_export and not has_smoke_fast:
+		var raw_args := OS.get_cmdline_args()
+		if "--script" in raw_args or "-s" in raw_args:
+			printerr("ERROR: Exported release binary does not execute bare --script probes (would hang preview loop). Use `-- --htm-smoke-fast` or `-- --htm-qa-export`.")
+			get_tree().quit(2)
+			return
+	if has_smoke_fast:
+		landing.hide()
+		_run_smoke_fast.call_deferred()
+	elif has_qa_export:
 		landing.hide()
 		var probe := preload("res://qa/package_probe.gd").new()
 		add_child(probe)
 		probe.run.call_deferred(self)
+
+func _run_smoke_fast() -> void:
+	var errors: Array[String] = []
+	var t0 := Time.get_ticks_msec()
+	var checks := {}
+	var has_world := ClassDB.class_exists("HtmWorld")
+	checks["htm_world"] = has_world
+	if not has_world:
+		errors.append("HtmWorld missing")
+
+	var welcome_node := find_child("WelcomeV2Millennia", true, false)
+	checks["welcome_v2_millennia"] = welcome_node != null
+	if welcome_node == null:
+		errors.append("WelcomeV2Millennia node missing")
+
+	var relief_pieces := [
+		"stilt_granary", "pottery_kiln", "irrigation_weir", "palisade_tower",
+		"rammed_earth_wall", "neolithic_pit_hut", "jade_altar_terrace", "stone_quay_dock",
+		"reed_river_boat", "copper_foundry", "standing_stone_dial", "liangzhu_jade_altar",
+	]
+	var reliefs_ok := 0
+	for piece in relief_pieces:
+		var rp := "res://assets/packs/map_reliefs/" + piece + ".png"
+		if ResourceLoader.exists(rp) and load(rp) is Texture2D:
+			reliefs_ok += 1
+		else:
+			errors.append("missing relief texture: " + rp)
+	checks["reliefs_loaded"] = reliefs_ok
+	if FileAccess.file_exists("res://assets/packs/map_reliefs/ziggurat_temple.png"):
+		errors.append("stale ziggurat_temple.png still present")
+
+	var glb_ok := 0
+	var manifest_path := "res://assets/packs/v3_models/models_manifest.json"
+	if not FileAccess.file_exists(manifest_path):
+		errors.append("missing models_manifest.json")
+	else:
+		var mdata = JSON.parse_string(FileAccess.get_file_as_string(manifest_path))
+		if not mdata is Dictionary or str(mdata.get("schema", "")) != "htm-v3-models-2":
+			errors.append("models_manifest.json schema != htm-v3-models-2")
+		else:
+			var mlist: Array = mdata.get("models", [])
+			if mlist.size() != 12:
+				errors.append("expected 12 GLB models, got %d" % mlist.size())
+			for entry in mlist:
+				var gp := "res://assets/packs/v3_models/" + str(entry.get("file", ""))
+				if not gp.ends_with(".glb") or not ResourceLoader.exists(gp):
+					errors.append("missing GLB resource: " + gp)
+					continue
+				var ps := ResourceLoader.load(gp) as PackedScene
+				if ps == null:
+					errors.append("GLB did not load as PackedScene: " + gp)
+					continue
+				var inst := ps.instantiate()
+				var found_mesh := inst is MeshInstance3D or not inst.find_children("*", "MeshInstance3D", true, false).is_empty()
+				inst.free()
+				if found_mesh:
+					glb_ok += 1
+				else:
+					errors.append("GLB missing MeshInstance3D: " + gp)
+	checks["glbs_loaded"] = glb_ok
+	for forbidden in [
+		"res://assets/packs/v3_models/ziggurat_temple.obj",
+		"res://assets/packs/v3_models/stage1_materials.mtl",
+	]:
+		if FileAccess.file_exists(forbidden):
+			errors.append("legacy asset leaked into export: " + forbidden)
+
+	var save_resume_ok := false
+	var residual_count := 0
+	var digest_before := ""
+	var digest_after := ""
+	if has_world:
+		var bridge = ClassDB.instantiate("HtmWorld")
+		var open_snap = JSON.parse_string(bridge.call("v2_causal_open", "600001"))
+		if not open_snap is Dictionary or not open_snap.get("ok", false) or open_snap.get("nodes", []).size() != 64:
+			errors.append("v2_causal_open failed or nodes != 64")
+		else:
+			var step_snap = JSON.parse_string(bridge.call("v2_causal_step", 4))
+			if not step_snap is Dictionary or not step_snap.get("ok", false):
+				errors.append("v2_causal_step(4) failed")
+			else:
+				if int(step_snap.get("pop_err", 1)) != 0 or int(step_snap.get("grain_err_g", 1)) != 0:
+					errors.append("conservation err after 4q: pop=%s grain=%s" % [str(step_snap.get("pop_err")), str(step_snap.get("grain_err_g"))])
+				var fb: Dictionary = step_snap.get("food_book", {})
+				if fb.size() != 64:
+					errors.append("expected 64 food_book entries, got %d" % fb.size())
+				for k in fb:
+					var b: Dictionary = fb[k]
+					if b.has("opening") and b.has("closing"):
+						var lhs := int(b.get("opening", 0)) + int(b.get("aid_in", 0)) - int(b.get("aid_out", 0)) + int(b.get("freight_in", 0)) - int(b.get("freight_out", 0)) + int(b.get("edict", 0)) + int(b.get("production", 0)) - int(b.get("estate", 0)) - int(b.get("eaten", 0)) - int(b.get("spoiled", 0))
+						if lhs != int(b.get("closing", 0)):
+							residual_count += 1
+				if residual_count > 0:
+					errors.append("food_book 8-phase residual count=%d" % residual_count)
+				digest_before = str(step_snap.get("digest_v2", ""))
+				var save_res = JSON.parse_string(bridge.call("v2_causal_save", 9))
+				if not save_res is Dictionary or not save_res.get("ok", false):
+					errors.append("v2_causal_save(9) failed: " + str(save_res))
+				else:
+					var load_res = JSON.parse_string(bridge.call("v2_causal_load", 9))
+					var resume_res = JSON.parse_string(bridge.call("v2_causal_resume", 9))
+					digest_after = str(resume_res.get("digest_v2", "")) if resume_res is Dictionary else ""
+					var load_digest := str(load_res.get("digest_v2", "")) if load_res is Dictionary else ""
+					if load_res is Dictionary and load_res.get("ok", false) and resume_res is Dictionary and resume_res.get("ok", false) and not digest_before.is_empty() and digest_before == load_digest and digest_before == digest_after:
+						save_resume_ok = true
+					else:
+						errors.append("v2_causal save/load/resume digest mismatch")
+	checks["food_book_residual_sites"] = residual_count
+	checks["save_load_resume_ok"] = save_resume_ok
+	var elapsed_ms := Time.get_ticks_msec() - t0
+	var ok := errors.is_empty()
+	var payload := {
+		"mode": "smoke-fast",
+		"pass": ok,
+		"elapsed_ms": elapsed_ms,
+		"checks": checks,
+		"errors": errors,
+		"is_editor": OS.has_feature("editor"),
+		"platform": OS.get_name(),
+	}
+	print(JSON.stringify(payload))
+	stop_clock()
+	audio.shutdown()
+	get_tree().quit(0 if ok else 1)
 
 func _build() -> void:
 	backdrop = ColorRect.new()
@@ -1146,7 +1282,7 @@ func _welcome() -> void:
 	guide_dialog.dialog_text="""四时百工 · 空格运行或暂停，T 百工营造，L 四时簿。浏览不停表，拟令暂停。
 第一阶段 · 大河初兴（V3.1）  ·  点击欢迎页或右下角「万年」，进入 64 聚落大陆（6000 BCE 启幕，晚石器→早期奴隶城邦，严格前封建）。
 万象政令（540 项）  ·  12 领域 × 45 项独立可执行政令，覆盖采猎驯化、农耕地力、水工仓储、陶石青铜、奴隶徭役、祭祀历法、易物早市、血盟外交与战争掠俘。
-器物建筑 3D 博物  ·  旋转缩放浏览 12 件历史建筑 OBJ 模型（绑定 2K PBR 贴图）及定制历史壁画。
+器物建筑 3D 博物  ·  旋转缩放浏览 12 件历史建筑 GLB 模型（内置出土颜料哑光材质 + 2K PBR 贴图）及定制历史壁画。
 
 河谷基线（FrozenV251）  ·  点击「推进一年」观察四季粮食与人口变化；保留完整 2,000 季科研检验。
 

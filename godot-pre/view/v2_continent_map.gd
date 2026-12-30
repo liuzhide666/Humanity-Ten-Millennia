@@ -61,7 +61,7 @@ var contested_ids: Dictionary = {}
 func _ready() -> void:
 	name = "V2ContinentMap"
 	clip_contents = true
-	for piece in ["stilt_granary","pottery_kiln","irrigation_weir","palisade_tower","rammed_earth_wall","neolithic_pit_hut","jade_altar_terrace","stone_quay_dock","reed_river_boat","copper_foundry","standing_stone_dial","ziggurat_temple"]:
+	for piece in ["stilt_granary","pottery_kiln","irrigation_weir","palisade_tower","rammed_earth_wall","neolithic_pit_hut","jade_altar_terrace","stone_quay_dock","reed_river_boat","copper_foundry","standing_stone_dial","liangzhu_jade_altar"]:
 		var path="res://assets/packs/map_reliefs/"+piece+".png"
 		if ResourceLoader.exists(path):reliefs[piece]=load(path)
 	custom_minimum_size = Vector2(560, 380)
