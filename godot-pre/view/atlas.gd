@@ -123,6 +123,15 @@ func _gauge(parent: Control, key: String) -> void:
 	usage_bars[key]=meter
 
 func _ready() -> void:
+	var user_args := OS.get_cmdline_user_args()
+	var has_qa_export := "--htm-qa-export" in user_args
+	var has_smoke_fast := "--htm-smoke-fast" in user_args
+	if not OS.has_feature("editor") and not has_qa_export and not has_smoke_fast:
+		var raw_args := OS.get_cmdline_args()
+		if "--script" in raw_args or "-s" in raw_args:
+			printerr("ERROR: Exported release binary does not execute bare --script probes (would hang preview loop). Use `-- --htm-smoke-fast` or `-- --htm-qa-export`.")
+			get_tree().quit(2)
+			return
 	fixed_map = JSON.parse_string(FileAccess.get_file_as_string("res://data/map_static.json"))
 	if fixed_map.get("protocol") != "MAP-STATIC-DATA-V1" or fixed_map.get("source") != "ILLUSTRATIVE_LAYOUT":
 		push_error("地图表现数据协议不匹配")
@@ -130,8 +139,9 @@ func _ready() -> void:
 	theme = look.make_theme()
 	add_child(audio)
 	cue_player = audio.sfx_player
-	audio.set_season_music(0)
-	audio.play_biome_ambience("amb_river")
+	if not has_smoke_fast:
+		audio.set_season_music(0)
+		audio.play_biome_ambience("amb_river")
 	_build()
 	add_child(metric_tip)
 	for target in [population,grain]:
@@ -162,15 +172,6 @@ func _ready() -> void:
 		_controls(false)
 	else:
 		_journal()
-	var user_args := OS.get_cmdline_user_args()
-	var has_qa_export := "--htm-qa-export" in user_args
-	var has_smoke_fast := "--htm-smoke-fast" in user_args
-	if not OS.has_feature("editor") and not has_qa_export and not has_smoke_fast:
-		var raw_args := OS.get_cmdline_args()
-		if "--script" in raw_args or "-s" in raw_args:
-			printerr("ERROR: Exported release binary does not execute bare --script probes (would hang preview loop). Use `-- --htm-smoke-fast` or `-- --htm-qa-export`.")
-			drain_and_quit.call_deferred(2)
-			return
 	if has_smoke_fast:
 		landing.hide()
 		_run_smoke_fast.call_deferred()
