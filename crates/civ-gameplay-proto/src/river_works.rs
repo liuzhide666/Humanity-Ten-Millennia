@@ -134,6 +134,8 @@ pub struct PendingGrainDelta {
     pub freight_out: i64,
     pub freight_loss: i64,
     pub edict: i64,
+    #[serde(default)]
+    pub estate: i64,
     pub transit_loss: i64,
     pub vouchers: Vec<TransferVoucher>,
 }
@@ -141,7 +143,7 @@ pub struct PendingGrainDelta {
 impl PendingGrainDelta {
     #[must_use]
     pub const fn net_stock_delta(&self) -> i64 {
-        self.aid_in - self.aid_out + (self.freight_in - self.freight_out) + self.edict
+        self.aid_in - self.aid_out + (self.freight_in - self.freight_out) + self.edict - self.estate
     }
 }
 
@@ -323,9 +325,11 @@ impl StrategyWorldV2 {
                             .last_shipments
                             .get(&r.id)
                             .is_some_and(|s| s.delivered > 0)
-                        && self.contracts.get(&r.id).is_some_and(
-                            crate::river_compact::DualTallyContract::is_verified_delivery,
-                        )
+                        && self.contracts.get(&r.id).is_some_and(|c| {
+                            c.from_polity == peer
+                                && c.to_polity == owner
+                                && c.is_verified_delivery()
+                        })
                 })
             {
                 reason = Some("等待指定邦木契验讫到货".to_owned());

@@ -319,7 +319,10 @@ pub fn run_ai_quarter(world: &mut StrategyWorldV2) {
                     if other_nodes.is_empty() {
                         return None;
                     }
-                    let peer_avg = other_nodes.iter().sum::<i64>() / (other_nodes.len() as i64);
+                    let peer_avg = (other_nodes.iter().copied().map(i128::from).sum::<i128>()
+                        / (other_nodes.len() as i128))
+                        .clamp(i128::from(i64::MIN), i128::from(i64::MAX))
+                        as i64;
                     if peer_avg >= 18_000_000 {
                         return None;
                     }

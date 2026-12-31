@@ -787,11 +787,77 @@ def validate_glb(glb_path: Path) -> Dict[str, object]:
     }
 
 
+def validate_existing_manifest(v3_dir: Path) -> int:
+    import hashlib
+
+    manifest_path = v3_dir / "models_manifest.json"
+    if not manifest_path.is_file():
+        raise SystemExit(f"Missing manifest: {manifest_path}")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest.get("schema") != "htm-v3-models-2" or manifest.get("format") != "glb":
+        raise SystemExit("Unexpected manifest schema/format")
+    models = manifest.get("models", [])
+    if len(models) != len(MODEL_SPECS):
+        raise SystemExit(f"Expected {len(MODEL_SPECS)} models, got {len(models)}")
+    expected_ids = {str(s["id"]) for s in MODEL_SPECS}
+    seen_ids = set()
+    total_verts = 0
+    total_tris = 0
+    total_bytes = 0
+    for entry in models:
+        mid = str(entry["id"])
+        seen_ids.add(mid)
+        glb_path = v3_dir / str(entry["file"])
+        if not glb_path.is_file():
+            raise SystemExit(f"Missing GLB: {glb_path}")
+        raw = glb_path.read_bytes()
+        digest = hashlib.sha256(raw).hexdigest()
+        if len(raw) != int(entry["bytes"]) or digest != str(entry["sha256"]):
+            raise SystemExit(f"Manifest byte/sha256 mismatch for {glb_path.name}")
+        check = validate_glb(glb_path)
+        if int(check["vertices"]) != int(entry["vertices"]) or int(check["triangles"]) != int(entry["triangles"]):
+            raise SystemExit(f"Manifest geometry mismatch for {glb_path.name}")
+        if list(check["materials"]) != list(entry["materials"]):
+            raise SystemExit(f"Manifest materials mismatch for {glb_path.name}")
+        if abs(float(check["min_y"])) > 1e-5:
+            raise SystemExit(f"Grounding mismatch min_y={check['min_y']} for {glb_path.name}")
+        total_verts += int(check["vertices"])
+        total_tris += int(check["triangles"])
+        total_bytes += len(raw)
+        print(
+            f"[ok]  {glb_path.name:28s} bytes={len(raw):6d} "
+            f"verts={int(check['vertices']):4d} tris={int(check['triangles']):3d} "
+            f"min_y={float(check['min_y']):.4f} mats={','.join(check['materials'])}"
+        )
+    if seen_ids != expected_ids:
+        raise SystemExit(f"Model ID mismatch: missing={expected_ids - seen_ids} extra={seen_ids - expected_ids}")
+    if (
+        total_verts != int(manifest["total_vertices"])
+        or total_tris != int(manifest["total_triangles"])
+        or total_bytes != int(manifest["total_bytes"])
+    ):
+        raise SystemExit("Manifest aggregate totals mismatch")
+    print(f"VALIDATE_ONLY_OK {len(models)} GLBs ({total_verts} verts, {total_tris} tris, {total_bytes} B)")
+    return 0
+
+
 def main() -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Convert/validate V3 GLB building models.")
+    parser.add_argument(
+        "--validate-only",
+        action="store_true",
+        help="Validate shipped .glb files against models_manifest.json without requiring source .obj files.",
+    )
+    args = parser.parse_args()
+
     repo_root = Path(__file__).resolve().parents[1]
     v3_dir = repo_root / "godot-pre/assets/packs/v3_models"
     if not v3_dir.is_dir():
         raise SystemExit(f"Missing directory: {v3_dir}")
+    if args.validate_only:
+        return validate_existing_manifest(v3_dir)
 
     entries: List[Dict[str, object]] = []
     total_verts = 0

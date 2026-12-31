@@ -751,7 +751,8 @@ impl StrategyWorldV2 {
                 let vid = self.next_voucher_id;
                 self.next_voucher_id = self.next_voucher_id.saturating_add(1);
                 let delta = self.pending_grain_deltas.entry(settlement_id).or_default();
-                delta.edict = delta.edict.saturating_sub(estate_part.saturating_add(loss));
+                delta.estate = delta.estate.saturating_add(estate_part);
+                delta.edict = delta.edict.saturating_sub(loss);
                 delta.transit_loss = delta.transit_loss.saturating_add(loss);
                 delta.vouchers.push(crate::river_works::TransferVoucher {
                     id: vid,
@@ -938,6 +939,9 @@ impl StrategyWorldV2 {
             } => {
                 if peer_polity == actor || grain_g <= 0 {
                     return Err("须向他邦发送正量粮食".into());
+                }
+                if self.are_at_war(actor, peer_polity) {
+                    return Err("交战邦国之间不可赈粮".into());
                 }
                 let capital = |pid| {
                     self.polities
@@ -1761,18 +1765,74 @@ impl StrategyWorldV2 {
         let mut requests: Vec<RouteRequest> = Vec::new();
         let mut routes_by_id: BTreeMap<u64, TradeRoute> = BTreeMap::new();
 
-        for r in &self.trade_routes {
-            if !r.active
-                || r.from_polity == r.to_polity
-                || r.volume <= 0
-                || self
-                    .embargoes
-                    .contains(&Self::rel_key(r.from_polity, r.to_polity))
-                || !self.polities.contains_key(&r.from_polity)
-                || !self.polities.contains_key(&r.to_polity)
-            {
-                continue;
-            }
+        // Track running remaining budget per buyer so partial-insolvent buyers
+        // never reserve stock or corridor capacity they cannot pay for.
+        let mut budget_remaining = cash.clone();
+        let max_affordable_sent =
+            |avail_cash: i64, route: &TradeRoute, unit_price: i64, tariff_bps: i64| -> (i64, i64) {
+                let invoice = |sent: i64| -> Option<(i64, i64)> {
+                    let (delivered, _) = TradeRoute {
+                        volume: sent,
+                        ..route.clone()
+                    }
+                    .delivered_and_loss();
+                    let gross = delivered.checked_mul(unit_price)?;
+                    let duty = mul_bps(gross, tariff_bps.clamp(-2500, 5000));
+                    let paid = gross.checked_sub(duty)?;
+                    Some((delivered, paid))
+                };
+                if avail_cash < 0 || route.volume <= 0 {
+                    return (0, 0);
+                }
+                let mut lo = 0i64;
+                let mut hi = route.volume;
+                let mut best_sent = 0i64;
+                let mut best_paid = 0i64;
+                while lo <= hi {
+                    let mid = lo + (hi - lo) / 2;
+                    match invoice(mid) {
+                        Some((delivered, paid)) if paid <= avail_cash => {
+                            if mid == 0 || delivered > 0 {
+                                best_sent = mid;
+                                best_paid = paid.max(0);
+                            }
+                            lo = mid + 1;
+                        }
+                        _ => {
+                            if mid == 0 {
+                                break;
+                            }
+                            hi = mid - 1;
+                        }
+                    }
+                }
+                if best_sent > 0 {
+                    match invoice(best_sent) {
+                        Some((d, p)) if d > 0 && p <= avail_cash => (best_sent, best_paid),
+                        _ => (0, 0),
+                    }
+                } else {
+                    (0, 0)
+                }
+            };
+
+        let mut active_routes: Vec<&TradeRoute> = self
+            .trade_routes
+            .iter()
+            .filter(|r| {
+                r.active
+                    && r.from_polity != r.to_polity
+                    && r.volume > 0
+                    && !self
+                        .embargoes
+                        .contains(&Self::rel_key(r.from_polity, r.to_polity))
+                    && self.polities.contains_key(&r.from_polity)
+                    && self.polities.contains_key(&r.to_polity)
+            })
+            .collect();
+        active_routes.sort_by_key(|r| (good_priority_tier(r.good), r.id));
+
+        for r in active_routes {
             let from_site = self.polities[&r.from_polity].capital_node;
             let to_site = self.polities[&r.to_polity].capital_node;
             let unit_price = base_price_of(r.good);
@@ -1797,12 +1857,23 @@ impl StrategyWorldV2 {
                 .get(&r.good)
                 .map(|g| g.tariff_bps)
                 .unwrap_or(0);
-            // Early insolvent-buyer exclusion: exclude before stock/ferry allocation
-            // so bankrupt buyers never lock stock or ferry slots away from solvent peers.
-            if !buyer_can_afford_one_unit(cash[&r.to_polity], unit_price, tariff_bps) {
+            let avail_budget = budget_remaining.get(&r.to_polity).copied().unwrap_or(0);
+            let (affordable_sent, reserved_paid) =
+                if buyer_can_afford_one_unit(avail_budget, unit_price, tariff_bps) {
+                    max_affordable_sent(avail_budget, r, unit_price, tariff_bps)
+                } else {
+                    (0, 0)
+                };
+            // Early insolvent-buyer exclusion & partial-budget cap: exclude unaffordable
+            // volume before stock/ferry allocation so bankrupt or cash-tight buyers never
+            // lock stock or ferry slots away from solvent peers.
+            if affordable_sent <= 0 {
                 let _ = contract.transition_to(TallyState::Defaulted);
                 self.contracts.insert(r.id, contract);
                 continue;
+            }
+            if let Some(b) = budget_remaining.get_mut(&r.to_polity) {
+                *b = (*b - reserved_paid).max(0);
             }
             let _ = contract.transition_to(TallyState::Countersigned);
             let _ = contract.transition_to(TallyState::AwaitingLoad);
@@ -1815,7 +1886,7 @@ impl StrategyWorldV2 {
                 from_site,
                 to_site,
                 good: r.good,
-                requested_qty: r.volume,
+                requested_qty: affordable_sent,
                 priority_tier: tier,
             });
         }
@@ -1832,6 +1903,16 @@ impl StrategyWorldV2 {
             }
             let from = r.from_polity;
             let to = r.to_polity;
+            let seller_stock = self.polities[&from]
+                .market
+                .goods
+                .get(&r.good)
+                .map(|g| g.stock)
+                .unwrap_or(0);
+            if seller_stock < sent {
+                let _ = contract.transition_to(TallyState::Defaulted);
+                continue;
+            }
             let Some(import) = self.polities[&to].market.goods.get(&r.good) else {
                 let _ = contract.transition_to(TallyState::Defaulted);
                 continue;
@@ -1871,12 +1952,9 @@ impl StrategyWorldV2 {
 
             *cash.get_mut(&to).expect("buyer") -= paid;
             let seller = self.polities.get_mut(&from).expect("supplier");
-            seller
-                .market
-                .goods
-                .get_mut(&r.good)
-                .expect("reserved")
-                .stock -= sent;
+            let seller_good = seller.market.goods.get_mut(&r.good).expect("reserved");
+            debug_assert!(seller_good.stock >= sent);
+            seller_good.stock -= sent;
             seller.treasury += paid;
             seller.market.trade_income_last_q =
                 seller.market.trade_income_last_q.saturating_add(paid);
@@ -2070,7 +2148,7 @@ impl StrategyWorldV2 {
                 edict: p_delta.edict,
                 transit_loss: p_delta.transit_loss,
                 production: prod_g,
-                estate: estate_grain,
+                estate: p_delta.estate.saturating_add(estate_grain),
                 demand: demand_g,
                 eaten: eaten_g,
                 spoiled: actual_spoil,
@@ -2507,12 +2585,16 @@ impl StrategyWorldV2 {
     /// required for V3.1 save/load/resume equivalence (`A2`).
     #[must_use]
     pub fn state_digest_v2(&self) -> String {
+        use std::fmt::Write as _;
         let mut buf = format!(
-            "HTM-V3.1-FULL|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            "HTM-V3.1-FULL|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
             self.seed,
             self.quarter_index,
             self.epoch.index(),
             self.player_polity_id,
+            self.legitimacy_bps,
+            self.unity_bps,
+            self.map.map_hash,
             self.next_entity_id,
             self.next_voucher_id,
             self.command_count,
@@ -2527,98 +2609,131 @@ impl StrategyWorldV2 {
             self.edict_grain_net_g,
             self.polities.len(),
         );
-        // Unconditionally hash works (including kilns when active & finished are empty).
-        buf.push_str(&format!("|W:{:?}", self.works));
-        // Hash full current FoodBook, bounded ring, shipments, contracts, pending deltas & audit log.
-        buf.push_str(&format!("|FB:{:?}", self.food_book));
-        buf.push_str(&format!("|FBR:{}", self.food_book_ring.len()));
+        let _ = write!(
+            buf,
+            "|ST:{:?}|LW:{:?}|LR:{:?}|CH:{:?}|W:{:?}|FB:{:?}|SH:{:?}|CT:{:?}|PG:{:?}",
+            self.strata,
+            self.laws,
+            self.relations,
+            self.chronicle,
+            self.works,
+            self.food_book,
+            self.last_shipments,
+            self.contracts,
+            self.pending_grain_deltas,
+        );
+        let _ = write!(buf, "|FBR:{}", self.food_book_ring.len());
         for snap in &self.food_book_ring {
-            buf.push_str(&format!(
-                "|RQ:{}",
-                snap.values().next().map(|b| b.quarter).unwrap_or(0)
-            ));
+            let _ = write!(buf, "|RS:{}", snap.len());
             for (&sid, fb) in snap {
-                buf.push_str(&format!(
-                    ":{sid}={},{},{},{},{},{},{}",
-                    fb.opening,
-                    fb.aid_in,
-                    fb.aid_out,
-                    fb.edict,
-                    fb.production,
-                    fb.spoiled,
-                    fb.closing
-                ));
+                let _ = write!(buf, ":{sid}={fb:?}");
             }
         }
-        buf.push_str(&format!("|SH:{:?}", self.last_shipments));
-        buf.push_str(&format!("|CT:{:?}", self.contracts));
-        buf.push_str(&format!("|PG:{:?}", self.pending_grain_deltas));
-        buf.push_str(&format!(
-            "|AL:{}:{:?}",
-            self.audit_log.len(),
-            self.audit_log.back()
-        ));
+        let _ = write!(buf, "|AL:{}", self.audit_log.len());
+        for receipt in &self.audit_log {
+            let _ = write!(buf, ";{receipt:?}");
+        }
 
         for p in self.polities.values() {
-            buf.push_str(&format!(
-                "|P{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{:?}:{:?}",
+            let _ = write!(
+                buf,
+                "|P{}:{}:{}:{:?}:{}:{}:{}:{}:{}:{:?}:{}:{}:{}:{}:{}:{}:{}:{}:{:?}:{}:{}:{:?}:{:?}",
                 p.id,
+                p.name_zh,
+                p.color_hex,
+                p.personality,
                 p.treasury,
                 p.legitimacy_bps,
                 p.unity_bps,
                 p.ai_enabled,
+                p.is_rebel,
+                p.origin_polity,
                 p.capital_node,
                 p.politics.radicals_bps,
                 p.politics.loyalists_bps,
                 p.politics.cancel_cooldown_q,
+                p.politics.laws_passed_count,
                 p.civ.era_score,
                 p.civ.civic_points,
                 p.civ.wonders_built,
+                p.civ.last_epoch_evaluated,
                 p.stage1.slaves_total,
                 p.stage1.corvee_pool,
-                p.stage1.temple_piety_bps,
-                p.stage1.stage1_phase,
                 p.active_event_id,
                 p.civ.active_dedication,
-            ));
-            buf.push_str(&format!(
-                "|SC:{}:{}:{:?}",
-                p.stage1.cowrie_credit, p.stage1.clay_token_level, p.stage1.cooldowns
-            ));
-            buf.push_str(&format!(
-                "|EX:{:?}|FC:{:?}|PL:{:?}:{:?}|CV:{:?}:{:?}",
-                p.stage1.executed_ids,
-                p.focus,
+            );
+            let _ = write!(
+                buf,
+                "|PS:{:?}|PM:{:?}|PL:{:?}:{:?}",
+                p.politics.strata,
+                p.politics.movements,
                 p.politics.active_enactment,
                 p.politics.enacted_tiers,
+            );
+            let _ = write!(
+                buf,
+                "|SC:{}:{}:{}:{}:{}:{:?}|EX:{:?}|FC:{:?}|CV:{:?}:{:?}:{:?}",
+                p.stage1.temple_piety_bps,
+                p.stage1.stage1_phase,
+                p.stage1.cowrie_credit,
+                p.stage1.clay_token_level,
+                p.stage1.total_executions,
+                p.stage1.cooldowns,
+                p.stage1.executed_ids,
+                p.focus,
                 p.civ.age,
                 p.civ.unlocked_traditions,
-            ));
-            buf.push_str(&format!("|MP:{}", p.market.base_mapi_bps));
+                p.civ.triumphs,
+            );
+            let _ = write!(
+                buf,
+                "|MP:{}:{:?}:{}:{}:{}",
+                p.market.base_mapi_bps,
+                p.market.customs_union_leader,
+                p.market.trade_income_last_q,
+                p.market.tariff_revenue_last_q,
+                p.market.gdp_estimate,
+            );
             for (&g, st) in &p.market.goods {
-                buf.push_str(&format!("|G{g:?}:{}:{}", st.stock, st.tariff_bps));
+                let _ = write!(
+                    buf,
+                    "|G{g:?}:{}:{}:{}:{}:{}:{}:{}",
+                    st.buy_orders,
+                    st.sell_orders,
+                    st.price_ratio_bps,
+                    st.price_coins,
+                    st.shortage_penalty_bps,
+                    st.tariff_bps,
+                    st.stock,
+                );
             }
         }
         for (&(a, b), rel) in &self.pairwise_relations {
-            buf.push_str(&format!(
+            let _ = write!(
+                buf,
                 "|R{a}-{b}:{}:{}:{}:{}",
                 rel.trust_bps, rel.favors_owed_bps, rel.ae_bps, rel.allied
-            ));
+            );
         }
-        buf.push_str(&format!("|EM:{:?}", self.embargoes));
-        buf.push_str(&format!("|TR:{:?}", self.trade_routes));
-        buf.push_str(&format!("|DP:{:?}", self.diplomatic_plays));
-        buf.push_str(&format!("|WR:{:?}", self.wars));
+        let _ = write!(
+            buf,
+            "|EM:{:?}|TR:{:?}|DP:{:?}|WR:{:?}",
+            self.embargoes, self.trade_routes, self.diplomatic_plays, self.wars
+        );
         for n in self.nodes.values() {
-            buf.push_str(&format!(
-                "|N{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{:?}",
+            let _ = write!(
+                buf,
+                "|N{}:{}:{}:{}:{}:{}:{}:{}:{:?}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}:{:?}:{}:{}:{}:{:?}",
                 n.settlement_id,
                 n.owner_polity,
                 n.grain_stock_g,
                 n.granary_cap_g,
                 n.local_estate_wealth_g,
                 n.control_bps,
+                n.proximity_bps,
                 n.loyalty_bps,
+                n.market_access_bps,
+                n.local_grain_price_coins,
                 n.has_canal,
                 n.has_drainage,
                 n.has_pottery,
@@ -2630,11 +2745,20 @@ impl StrategyWorldV2 {
                 n.line.active_pm_id,
                 n.line.family_id,
                 n.line.efficiency_bps,
-                n.army.total_troops(),
+                n.line.level,
+                n.livestock.herd_head,
+                n.army.mobilized_by_slot,
                 n.army.org_bps,
+                n.army.equip_ratio_bps,
                 n.army.supplied,
                 n.goods,
-            ));
+            );
+            buf.push_str("|AQ:");
+            for (idx, &count) in n.age_quarters.iter().enumerate() {
+                if count != 0 {
+                    let _ = write!(buf, "{idx}={count},");
+                }
+            }
         }
         sha256(buf)
     }

@@ -59,6 +59,7 @@ var cursor_count := 0
 var usage_bars := {}
 var sound_key: Button
 var cue_player: AudioStreamPlayer
+var _smoke_fast_mode := false
 
 func cue(key: String) -> void:
 	audio.play_ui_sfx({"tap":"click_002","choose":"switch_002","done":"confirmation_002","error":"error_001"}[key])
@@ -126,10 +127,14 @@ func _ready() -> void:
 	var user_args := OS.get_cmdline_user_args()
 	var has_qa_export := "--htm-qa-export" in user_args
 	var has_smoke_fast := "--htm-smoke-fast" in user_args
+	_smoke_fast_mode = has_smoke_fast
 	if not OS.has_feature("editor") and not has_qa_export and not has_smoke_fast:
 		var raw_args := OS.get_cmdline_args()
 		if "--script" in raw_args or "-s" in raw_args:
 			printerr("ERROR: Exported release binary does not execute bare --script probes (would hang preview loop). Use `-- --htm-smoke-fast` or `-- --htm-qa-export`.")
+			for node in [drawer, audio, lab, v2_desk, metric_tip]:
+				if is_instance_valid(node):
+					node.free()
 			get_tree().quit(2)
 			return
 	fixed_map = JSON.parse_string(FileAccess.get_file_as_string("res://data/map_static.json"))
@@ -241,6 +246,7 @@ func _run_smoke_fast() -> void:
 					errors.append("GLB missing MeshInstance3D: " + gp)
 	checks["glbs_loaded"] = glb_ok
 	for forbidden in [
+		"res://assets/packs/v3_models/ziggurat_temple.glb",
 		"res://assets/packs/v3_models/ziggurat_temple.obj",
 		"res://assets/packs/v3_models/stage1_materials.mtl",
 	]:
@@ -272,15 +278,18 @@ func _run_smoke_fast() -> void:
 						var lhs := int(b.get("opening", 0)) + int(b.get("aid_in", 0)) - int(b.get("aid_out", 0)) + int(b.get("freight_in", 0)) - int(b.get("freight_out", 0)) + int(b.get("edict", 0)) + int(b.get("production", 0)) - int(b.get("estate", 0)) - int(b.get("eaten", 0)) - int(b.get("spoiled", 0))
 						if lhs != int(b.get("closing", 0)):
 							residual_count += 1
+					else:
+						residual_count += 1
+						errors.append("food_book entry %s missing opening/closing" % str(k))
 				if residual_count > 0:
 					errors.append("food_book 8-phase residual count=%d" % residual_count)
 				digest_before = str(step_snap.get("digest_v2", ""))
-				var save_res = JSON.parse_string(bridge.call("v2_causal_save", 9))
+				var save_res = JSON.parse_string(bridge.call("v2_causal_save", 0))
 				if not save_res is Dictionary or not save_res.get("ok", false):
-					errors.append("v2_causal_save(9) failed: " + str(save_res))
+					errors.append("v2_causal_save(0) failed: " + str(save_res))
 				else:
-					var load_res = JSON.parse_string(bridge.call("v2_causal_load", 9))
-					var resume_res = JSON.parse_string(bridge.call("v2_causal_resume", 9))
+					var load_res = JSON.parse_string(bridge.call("v2_causal_load", 0))
+					var resume_res = JSON.parse_string(bridge.call("v2_causal_resume", 0))
 					digest_after = str(resume_res.get("digest_v2", "")) if resume_res is Dictionary else ""
 					var load_digest := str(load_res.get("digest_v2", "")) if load_res is Dictionary else ""
 					if load_res is Dictionary and load_res.get("ok", false) and resume_res is Dictionary and resume_res.get("ok", false) and not digest_before.is_empty() and digest_before == load_digest and digest_before == digest_after:
@@ -705,13 +714,14 @@ func _frame(frame: Dictionary) -> void:
 	population.text = "%s 人" % frame.population
 	grain.text = "%.1f 吨" % (float(frame.grain_g)/1000000.0)
 	var season := int(frame.season_next)
-	audio.set_season_music(season)
+	if not _smoke_fast_mode:
+		audio.set_season_music(season)
 	date.text = "第 500 年 · 冬末" if q>=2000 else "第 %d 年 · %s" % [floori(q/4.0)+1,SEASONS[season]]
 	var overflow:PackedStringArray=[]
 	for a in frame.settlements:
 		if int(a.stocks.grain_g)>int(a.stocks.granary_capacity_g):
 			overflow.append(map_view.sites[a.id].label)
-	if not overflow.is_empty() and not notice.visible and not landing.visible:
+	if not _smoke_fast_mode and not overflow.is_empty() and not notice.visible and not landing.visible:
 		audio.play_alert_deduped("storage")
 	notice.visible=not overflow.is_empty() and not book.visible
 	notice.text="超仓 "+str(overflow.size())+" 处"

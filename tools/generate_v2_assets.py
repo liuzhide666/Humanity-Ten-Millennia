@@ -339,7 +339,7 @@ def _generate_pbr_set(out_dir: Path, name: str, c1: tuple[int, int, int], c2: tu
 
     rough_min = 0.55 if name == "weathered_bronze" else 0.72
     rough_f = np.clip(rough_base + (detail - 0.5) * 0.16, rough_min, 0.98)
-    rough = (rough_f * 255.0).astype(np.uint8)
+    rough = np.clip(np.ceil(rough_f * 255.0), 0, 255).astype(np.uint8)
     Image.fromarray(rough, "L").save(folder / "roughness.png", "PNG", compress_level=3)
 
 

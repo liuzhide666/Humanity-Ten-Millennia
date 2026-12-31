@@ -231,3 +231,40 @@ fn real_river_crossing_and_dynamic_army_supply_attrition() {
     assert!(!w.nodes[&101].army.supplied);
     assert!(w.nodes[&101].army.org_bps < org_before);
 }
+
+#[test]
+fn war_enemy_relief_rejected_and_aggressive_levy_books_estate_phase() {
+    let mut w = StrategyWorldV2::create(600_011).expect("world");
+    for p in w.polities.values_mut() {
+        p.ai_enabled = false;
+    }
+    // 1. AggressiveLevyNeglect books estate_part into fb.estate and only loss into fb.edict.
+    let estate_before = w.nodes[&101].local_estate_wealth_g;
+    w.apply_command(CausalCommand::AggressiveLevyNeglect { settlement_id: 101 })
+        .expect("levy");
+    let estate_delta = w.nodes[&101].local_estate_wealth_g - estate_before;
+    assert!(estate_delta > 0);
+    let pending = &w.pending_grain_deltas[&101];
+    assert_eq!(pending.estate, estate_delta);
+    assert_eq!(pending.edict, -pending.transit_loss);
+    assert_eq!(w.step_quarter().unwrap(), (0, 0));
+    let fb = &w.food_book[&101];
+    assert_eq!(fb.phase_residual_g(), 0);
+    assert!(fb.estate >= estate_delta);
+    assert_eq!(fb.edict, -fb.transit_loss);
+
+    // 2. SendFamineRelief to a war enemy must be rejected cleanly.
+    w.apply_command(CausalCommand::DeclareWar {
+        target_polity: 2,
+        demand: civ_gameplay_proto::diplomacy_war_secession::PlayDemand::OpenMarket,
+    })
+    .expect("declare war");
+    assert!(w.are_at_war(1, 2));
+    assert!(
+        w.apply_command(CausalCommand::SendFamineRelief {
+            peer_polity: 2,
+            grain_g: 500_000,
+        })
+        .is_err()
+    );
+}

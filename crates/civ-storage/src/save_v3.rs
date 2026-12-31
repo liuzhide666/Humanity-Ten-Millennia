@@ -33,6 +33,26 @@ pub struct LoadedSaveV3 {
     pub delta_quarters_to_replay: u64,
 }
 
+/// Explicit result of attempting to persist an immutable checkpoint.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CheckpointSaveOutcome {
+    Saved(CheckpointMeta),
+    AlreadyIdentical(CheckpointMeta),
+    Conflict { existing_sha256: String },
+}
+
+fn cmd_log_digest(world_id: &str, seq: u64, quarter: u64, raw_payload: &[u8]) -> String {
+    let mut preimage = Vec::with_capacity(16 + 8 + world_id.len() + 8 + 8 + 8 + raw_payload.len());
+    preimage.extend_from_slice(b"HTM-CMDLOG-V3.1\0");
+    preimage.extend_from_slice(&(world_id.len() as u64).to_le_bytes());
+    preimage.extend_from_slice(world_id.as_bytes());
+    preimage.extend_from_slice(&seq.to_le_bytes());
+    preimage.extend_from_slice(&quarter.to_le_bytes());
+    preimage.extend_from_slice(&(raw_payload.len() as u64).to_le_bytes());
+    preimage.extend_from_slice(raw_payload);
+    sha256(&preimage)
+}
+
 pub struct SaveVaultV3 {
     conn: Connection,
 }
@@ -49,16 +69,20 @@ impl SaveVaultV3 {
         conn.execute_batch(
             "PRAGMA synchronous=FULL;
              PRAGMA foreign_keys=ON;
+             CREATE TABLE IF NOT EXISTS v3_schema_info (
+                 key TEXT PRIMARY KEY NOT NULL,
+                 value TEXT NOT NULL
+             ) STRICT;
              CREATE TABLE IF NOT EXISTS v3_meta (
                  world_id TEXT PRIMARY KEY NOT NULL,
-                 head_quarter INTEGER NOT NULL,
+                 head_quarter INTEGER NOT NULL CHECK(head_quarter>=0),
                  parent_world_id TEXT,
                  parent_quarter INTEGER,
                  updated_at INTEGER NOT NULL DEFAULT 0
              ) STRICT;
              CREATE TABLE IF NOT EXISTS v3_checkpoints (
                  world_id TEXT NOT NULL,
-                 quarter INTEGER NOT NULL,
+                 quarter INTEGER NOT NULL CHECK(quarter>=0),
                  sha256 TEXT NOT NULL CHECK(length(sha256)=64),
                  raw_len INTEGER NOT NULL CHECK(raw_len>=0),
                  payload BLOB NOT NULL,
@@ -66,15 +90,15 @@ impl SaveVaultV3 {
              ) STRICT;
              CREATE TABLE IF NOT EXISTS v3_pinned_refs (
                  world_id TEXT NOT NULL,
-                 quarter INTEGER NOT NULL,
+                 quarter INTEGER NOT NULL CHECK(quarter>=0),
                  label TEXT NOT NULL,
                  PRIMARY KEY (world_id, label),
                  FOREIGN KEY (world_id, quarter) REFERENCES v3_checkpoints(world_id, quarter)
              ) STRICT;
              CREATE TABLE IF NOT EXISTS v3_cmd_log (
                  world_id TEXT NOT NULL,
-                 seq INTEGER NOT NULL,
-                 quarter INTEGER NOT NULL,
+                 seq INTEGER NOT NULL CHECK(seq>=0),
+                 quarter INTEGER NOT NULL CHECK(quarter>=0),
                  sha256 TEXT NOT NULL CHECK(length(sha256)=64),
                  raw_len INTEGER NOT NULL CHECK(raw_len>=0),
                  payload BLOB NOT NULL,
@@ -83,17 +107,53 @@ impl SaveVaultV3 {
              PRAGMA user_version=3;",
         )
         .map_err(|e| format!("init SAVE V3 schema: {e}"))?;
+        conn.execute(
+            "INSERT OR REPLACE INTO v3_schema_info (key, value) VALUES ('schema_major', ?1), ('schema_minor', ?2)",
+            params![
+                SAVE_V3_SCHEMA_VERSION.to_string(),
+                SAVE_V3_SCHEMA_MINOR.to_string()
+            ],
+        )
+        .map_err(|e| format!("persist SAVE V3 schema version: {e}"))?;
         Ok(Self { conn })
     }
 
-    /// Commit an immutable checkpoint atomically. Refuses to overwrite an existing
-    /// checkpoint at the same `(world_id, quarter)` with different bytes.
-    pub fn save_checkpoint(
+    /// Return the persisted `(schema_major, schema_minor)` tuple.
+    pub fn schema_version(&self) -> Result<(u32, u32), String> {
+        let major: String = self
+            .conn
+            .query_row(
+                "SELECT value FROM v3_schema_info WHERE key='schema_major'",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("read schema_major: {e}"))?;
+        let minor: String = self
+            .conn
+            .query_row(
+                "SELECT value FROM v3_schema_info WHERE key='schema_minor'",
+                [],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("read schema_minor: {e}"))?;
+        let maj = major
+            .parse::<u32>()
+            .map_err(|e| format!("parse schema_major: {e}"))?;
+        let min = minor
+            .parse::<u32>()
+            .map_err(|e| format!("parse schema_minor: {e}"))?;
+        Ok((maj, min))
+    }
+
+    /// Commit an immutable checkpoint atomically, distinguishing an identical-quarter
+    /// digest conflict from real storage/I/O errors.
+    pub fn save_checkpoint_outcome(
         &mut self,
         world_id: &str,
         quarter: u64,
         raw_payload: &[u8],
-    ) -> Result<CheckpointMeta, String> {
+    ) -> Result<CheckpointSaveOutcome, String> {
+        let q_i64 = i64::try_from(quarter).map_err(|_| "quarter exceeds i64::MAX".to_string())?;
         let digest = sha256(raw_payload);
         let compressed = zstd::bulk::compress(raw_payload, 3)
             .map_err(|e| format!("zstd compress checkpoint: {e}"))?;
@@ -104,47 +164,74 @@ impl SaveVaultV3 {
         let existing: Option<String> = tx
             .query_row(
                 "SELECT sha256 FROM v3_checkpoints WHERE world_id=?1 AND quarter=?2",
-                params![world_id, quarter as i64],
+                params![world_id, q_i64],
                 |r| r.get(0),
             )
             .optional()
             .map_err(|e| format!("check existing checkpoint: {e}"))?;
-        if let Some(prev_digest) = existing {
+        let already_identical = if let Some(prev_digest) = existing {
             if prev_digest != digest {
-                return Err(format!(
-                    "refusing to overwrite immutable checkpoint {world_id}@q{quarter}"
-                ));
+                return Ok(CheckpointSaveOutcome::Conflict {
+                    existing_sha256: prev_digest,
+                });
             }
+            true
         } else {
             tx.execute(
                 "INSERT INTO v3_checkpoints (world_id, quarter, sha256, raw_len, payload) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![world_id, quarter as i64, digest, raw_payload.len() as i64, compressed],
+                params![world_id, q_i64, digest, raw_payload.len() as i64, compressed],
             )
             .map_err(|e| format!("insert checkpoint: {e}"))?;
-        }
+            false
+        };
         tx.execute(
             "INSERT INTO v3_meta (world_id, head_quarter) VALUES (?1, ?2)
              ON CONFLICT(world_id) DO UPDATE SET head_quarter=MAX(head_quarter, excluded.head_quarter)",
-            params![world_id, quarter as i64],
+            params![world_id, q_i64],
         )
         .map_err(|e| format!("update head_quarter: {e}"))?;
         tx.commit().map_err(|e| format!("commit SAVE V3 tx: {e}"))?;
-        Ok(CheckpointMeta {
+        let meta = CheckpointMeta {
             world_id: world_id.to_string(),
             quarter,
             sha256_hex: digest,
             compressed_bytes: compressed.len(),
             pinned: false,
-        })
+        };
+        if already_identical {
+            Ok(CheckpointSaveOutcome::AlreadyIdentical(meta))
+        } else {
+            Ok(CheckpointSaveOutcome::Saved(meta))
+        }
+    }
+
+    /// Commit an immutable checkpoint atomically. Refuses to overwrite an existing
+    /// checkpoint at the same `(world_id, quarter)` with different bytes.
+    pub fn save_checkpoint(
+        &mut self,
+        world_id: &str,
+        quarter: u64,
+        raw_payload: &[u8],
+    ) -> Result<CheckpointMeta, String> {
+        match self.save_checkpoint_outcome(world_id, quarter, raw_payload)? {
+            CheckpointSaveOutcome::Saved(meta) | CheckpointSaveOutcome::AlreadyIdentical(meta) => {
+                Ok(meta)
+            }
+            CheckpointSaveOutcome::Conflict { .. } => Err(format!(
+                "refusing to overwrite immutable checkpoint {world_id}@q{quarter}"
+            )),
+        }
     }
 
     /// Update head quarter pointer (for delta progress between 400-quarter segments).
     pub fn record_head_quarter(&mut self, world_id: &str, head_quarter: u64) -> Result<(), String> {
+        let q_i64 =
+            i64::try_from(head_quarter).map_err(|_| "head_quarter exceeds i64::MAX".to_string())?;
         self.conn
             .execute(
                 "INSERT INTO v3_meta (world_id, head_quarter) VALUES (?1, ?2)
                  ON CONFLICT(world_id) DO UPDATE SET head_quarter=MAX(head_quarter, excluded.head_quarter)",
-                params![world_id, head_quarter as i64],
+                params![world_id, q_i64],
             )
             .map_err(|e| format!("record head quarter: {e}"))?;
         Ok(())
@@ -152,16 +239,19 @@ impl SaveVaultV3 {
 
     /// Pin an anchor checkpoint so retention/pruning can never remove it.
     pub fn pin_anchor(&mut self, world_id: &str, quarter: u64, label: &str) -> Result<(), String> {
+        let q_i64 = i64::try_from(quarter).map_err(|_| "quarter exceeds i64::MAX".to_string())?;
         self.conn
             .execute(
                 "INSERT OR REPLACE INTO v3_pinned_refs (world_id, quarter, label) VALUES (?1, ?2, ?3)",
-                params![world_id, quarter as i64, label],
+                params![world_id, q_i64, label],
             )
             .map_err(|e| format!("pin anchor: {e}"))?;
         Ok(())
     }
 
     /// Fork a parallel timeline starting from a pinned or existing checkpoint.
+    /// Rejects forking into a `new_world_id` that already holds `v3_cmd_log` entries
+    /// so stale command history past `source_quarter` can never leak into the fork.
     pub fn fork_timeline(
         &mut self,
         source_world_id: &str,
@@ -169,6 +259,19 @@ impl SaveVaultV3 {
         new_world_id: &str,
         label: &str,
     ) -> Result<(), String> {
+        let existing_cmds: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM v3_cmd_log WHERE world_id=?1",
+                params![new_world_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("check target fork cmd_log: {e}"))?;
+        if existing_cmds > 0 {
+            return Err(format!(
+                "fork target world_id '{new_world_id}' already has {existing_cmds} cmd_log entries"
+            ));
+        }
         let loaded = self.load_at(source_world_id, source_quarter)?;
         self.save_checkpoint(new_world_id, source_quarter, &loaded.payload)?;
         self.conn
@@ -191,20 +294,31 @@ impl SaveVaultV3 {
                 |r| r.get(0),
             )
             .map_err(|e| format!("load head quarter: {e}"))?;
+        if head < 0 {
+            return Err(format!("negative head_quarter {head} for {world_id}"));
+        }
         self.load_at(world_id, head as u64)
     }
 
     pub fn load_at(&self, world_id: &str, target_quarter: u64) -> Result<LoadedSaveV3, String> {
+        let target_i64 = i64::try_from(target_quarter)
+            .map_err(|_| "target_quarter exceeds i64::MAX".to_string())?;
         let row: (i64, String, i64, Vec<u8>) = self
             .conn
             .query_row(
                 "SELECT quarter, sha256, raw_len, payload FROM v3_checkpoints
                  WHERE world_id=?1 AND quarter<=?2
                  ORDER BY quarter DESC LIMIT 1",
-                params![world_id, target_quarter as i64],
+                params![world_id, target_i64],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .map_err(|e| format!("load checkpoint <= q{target_quarter}: {e}"))?;
+        if row.0 < 0 || row.2 < 0 {
+            return Err(format!(
+                "corrupted checkpoint metadata for {world_id}@q{}",
+                row.0
+            ));
+        }
         let cp_q = row.0 as u64;
         let expected_sha = row.1;
         let raw_len = row.2 as usize;
@@ -256,6 +370,9 @@ impl SaveVaultV3 {
         for entry in rows {
             let (q, expected_sha, raw_len, compressed, pinned) =
                 entry.map_err(|e| format!("row inspect_full: {e}"))?;
+            if q < 0 || raw_len < 0 {
+                return Err(format!("negative checkpoint field at q{q}"));
+            }
             let payload = zstd::bulk::decompress(&compressed, (raw_len as usize).saturating_add(1))
                 .map_err(|e| format!("corrupted payload q{q}: {e}"))?;
             if sha256(&payload) != expected_sha {
@@ -272,12 +389,44 @@ impl SaveVaultV3 {
         Ok(results)
     }
 
-    /// Prune unpinned checkpoints strictly older than `keep_after_quarter`.
+    /// Prune unpinned checkpoints strictly older than `keep_after_quarter`, always
+    /// protecting `head_quarter` and the latest checkpoint `<= head_quarter` so
+    /// pruning can never break `load_latest`.
     pub fn prune_unpinned(
         &mut self,
         world_id: &str,
         keep_after_quarter: u64,
     ) -> Result<usize, String> {
+        let head_opt: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT head_quarter FROM v3_meta WHERE world_id=?1",
+                params![world_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("query head_quarter for prune: {e}"))?;
+        let mut safe_cutoff = keep_after_quarter;
+        if let Some(head_q) = head_opt
+            && head_q >= 0
+        {
+            safe_cutoff = safe_cutoff.min(head_q as u64);
+            let latest_cp: Option<i64> = self
+                .conn
+                .query_row(
+                    "SELECT MAX(quarter) FROM v3_checkpoints WHERE world_id=?1 AND quarter<=?2",
+                    params![world_id, head_q],
+                    |r| r.get(0),
+                )
+                .optional()
+                .map_err(|e| format!("query latest checkpoint for prune: {e}"))?
+                .flatten();
+            if let Some(cp_q) = latest_cp
+                && cp_q >= 0
+            {
+                safe_cutoff = safe_cutoff.min(cp_q as u64);
+            }
+        }
         let deleted = self
             .conn
             .execute(
@@ -287,14 +436,15 @@ impl SaveVaultV3 {
                        SELECT 1 FROM v3_pinned_refs p
                        WHERE p.world_id=v3_checkpoints.world_id AND p.quarter=v3_checkpoints.quarter
                    )",
-                params![world_id, keep_after_quarter as i64],
+                params![world_id, safe_cutoff as i64],
             )
             .map_err(|e| format!("prune unpinned: {e}"))?;
         Ok(deleted)
     }
 
     /// Append an immutable command-log payload at `(world_id, seq)` for intra-checkpoint replay.
-    /// Rejects conflicting bytes for an existing `(world_id, seq)`.
+    /// Rejects conflicting `(quarter, payload)` for an existing `(world_id, seq)` and rejects
+    /// non-contiguous sequence gaps (`seq != latest_seq + 1`).
     pub fn append_cmd_log(
         &mut self,
         world_id: &str,
@@ -302,23 +452,34 @@ impl SaveVaultV3 {
         quarter: u64,
         raw_payload: &[u8],
     ) -> Result<(), String> {
-        let digest = sha256(raw_payload);
-        let existing: Option<String> = self
+        let seq_i64 = i64::try_from(seq).map_err(|_| "seq exceeds i64::MAX".to_string())?;
+        let q_i64 = i64::try_from(quarter).map_err(|_| "quarter exceeds i64::MAX".to_string())?;
+        let digest = cmd_log_digest(world_id, seq, quarter, raw_payload);
+        let existing: Option<(i64, String)> = self
             .conn
             .query_row(
-                "SELECT sha256 FROM v3_cmd_log WHERE world_id=?1 AND seq=?2",
-                params![world_id, seq as i64],
-                |r| r.get(0),
+                "SELECT quarter, sha256 FROM v3_cmd_log WHERE world_id=?1 AND seq=?2",
+                params![world_id, seq_i64],
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()
             .map_err(|e| format!("check existing cmd_log: {e}"))?;
-        if let Some(prev) = existing {
-            if prev != digest {
+        if let Some((prev_q, prev_digest)) = existing {
+            if prev_q != q_i64 || prev_digest != digest {
                 return Err(format!(
                     "refusing to overwrite immutable cmd_log {world_id}#seq{seq}"
                 ));
             }
             return Ok(());
+        }
+        let latest = self.latest_cmd_seq(world_id)?;
+        let expected_next = latest
+            .checked_add(1)
+            .ok_or_else(|| "cmd_log seq overflow".to_string())?;
+        if seq != expected_next {
+            return Err(format!(
+                "non-contiguous cmd_log seq for {world_id}: expected {expected_next}, got {seq}"
+            ));
         }
         self.conn
             .execute(
@@ -326,8 +487,8 @@ impl SaveVaultV3 {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![
                     world_id,
-                    seq as i64,
-                    quarter as i64,
+                    seq_i64,
+                    q_i64,
                     digest,
                     raw_payload.len() as i64,
                     raw_payload
@@ -338,7 +499,8 @@ impl SaveVaultV3 {
     }
 
     /// Load all command-log entries strictly after `after_quarter`, ordered by `seq ASC`,
-    /// verifying byte length and SHA-256 integrity on every entry.
+    /// verifying domain-separated SHA-256, byte length, non-negative bounds, and strict
+    /// contiguous `seq` ordering.
     pub fn load_cmd_log_since(
         &self,
         world_id: &str,
@@ -353,7 +515,8 @@ impl SaveVaultV3 {
     }
 
     /// Load all command-log entries at or after `min_quarter`, ordered by `seq ASC`,
-    /// verifying byte length and SHA-256 integrity on every entry.
+    /// verifying domain-separated SHA-256, byte length, non-negative bounds, and strict
+    /// contiguous `seq` ordering.
     pub fn load_cmd_log_from_quarter(
         &self,
         world_id: &str,
@@ -377,7 +540,11 @@ impl SaveVaultV3 {
                 |r| r.get(0),
             )
             .map_err(|e| format!("query latest cmd_seq: {e}"))?;
-        Ok(max_seq.unwrap_or(0) as u64)
+        match max_seq {
+            None => Ok(0),
+            Some(v) if v >= 0 => Ok(v as u64),
+            Some(v) => Err(format!("negative cmd_log seq {v} for {world_id}")),
+        }
     }
 
     fn query_cmd_log(
@@ -386,12 +553,14 @@ impl SaveVaultV3 {
         world_id: &str,
         quarter_bound: u64,
     ) -> Result<Vec<(u64, u64, Vec<u8>)>, String> {
+        let bound_i64 = i64::try_from(quarter_bound)
+            .map_err(|_| "quarter_bound exceeds i64::MAX".to_string())?;
         let mut stmt = self
             .conn
             .prepare(sql)
             .map_err(|e| format!("prepare cmd_log query: {e}"))?;
         let rows = stmt
-            .query_map(params![world_id, quarter_bound as i64], |r| {
+            .query_map(params![world_id, bound_i64], |r| {
                 Ok((
                     r.get::<_, i64>(0)?,
                     r.get::<_, i64>(1)?,
@@ -402,18 +571,35 @@ impl SaveVaultV3 {
             })
             .map_err(|e| format!("query cmd_log: {e}"))?;
         let mut out = Vec::new();
+        let mut prev_seq: Option<u64> = None;
         for entry in rows {
             let (seq, q, expected_sha, raw_len, payload) =
                 entry.map_err(|e| format!("row cmd_log: {e}"))?;
-            if payload.len() != raw_len as usize {
-                return Err(format!("cmd_log {world_id}#seq{seq} length mismatch"));
-            }
-            if sha256(&payload) != expected_sha {
+            if seq < 0 || q < 0 || raw_len < 0 {
                 return Err(format!(
-                    "corrupted cmd_log {world_id}#seq{seq}: sha256 mismatch"
+                    "corrupted cmd_log {world_id}#seq{seq}: negative seq/quarter/length"
                 ));
             }
-            out.push((seq as u64, q as u64, payload));
+            let seq_u = seq as u64;
+            let q_u = q as u64;
+            if let Some(prev) = prev_seq
+                && seq_u != prev.saturating_add(1)
+            {
+                return Err(format!(
+                    "corrupted cmd_log {world_id}: non-contiguous seq {prev} -> {seq_u}"
+                ));
+            }
+            if payload.len() != raw_len as usize {
+                return Err(format!("cmd_log {world_id}#seq{seq_u} length mismatch"));
+            }
+            let computed = cmd_log_digest(world_id, seq_u, q_u, &payload);
+            if computed != expected_sha {
+                return Err(format!(
+                    "corrupted cmd_log {world_id}#seq{seq_u}: domain-separated sha256 mismatch"
+                ));
+            }
+            prev_seq = Some(seq_u);
+            out.push((seq_u, q_u, payload));
         }
         Ok(out)
     }
@@ -548,6 +734,101 @@ mod tests {
         drop(raw_conn);
         let vault = SaveVaultV3::open(&db_path).expect("reopen");
         assert!(vault.load_cmd_log_from_quarter("w3", 10).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_v3_hardening_schema_domain_sha_checks_seq_gaps_fork_and_prune() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("htm-save-v3-harden-{stamp}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("save_v3.sqlite");
+        {
+            let mut vault = SaveVaultV3::open(&db_path).expect("open");
+            // 1. schema_minor persisted.
+            assert_eq!(vault.schema_version().unwrap(), (3, 1));
+
+            // 2. Non-contiguous seq gap rejected on append.
+            vault.append_cmd_log("w4", 1, 5, b"c1").unwrap();
+            vault.append_cmd_log("w4", 2, 6, b"c2").unwrap();
+            vault.append_cmd_log("w4", 3, 6, b"c3").unwrap();
+            assert!(vault.append_cmd_log("w4", 10, 7, b"gap").is_err());
+            // Same seq/payload with DIFFERENT quarter must be rejected!
+            assert!(vault.append_cmd_log("w4", 1, 999, b"c1").is_err());
+
+            // 3. prune_unpinned protects head_quarter and its supporting checkpoint.
+            vault.save_checkpoint("w4", 400, b"cp-400").unwrap();
+            vault.record_head_quarter("w4", 500).unwrap();
+            let deleted = vault.prune_unpinned("w4", 800).unwrap();
+            assert_eq!(deleted, 0);
+            assert_eq!(vault.load_latest("w4").unwrap().checkpoint_quarter, 400);
+
+            // 4. CheckpointSaveOutcome distinguishes Conflict cleanly.
+            let outcome = vault.save_checkpoint_outcome("w4", 400, b"other").unwrap();
+            assert!(matches!(outcome, CheckpointSaveOutcome::Conflict { .. }));
+
+            // 5. fork_timeline refuses target world_id with existing cmd_log rows.
+            vault.append_cmd_log("w4-dirty", 1, 900, b"stale").unwrap();
+            assert!(vault.fork_timeline("w4", 400, "w4-dirty", "fork").is_err());
+            // Clean target succeeds.
+            vault.fork_timeline("w4", 400, "w4-clean", "fork").unwrap();
+            assert!(
+                vault
+                    .load_cmd_log_from_quarter("w4-clean", 0)
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+
+        // 6. SQLite CHECK rejects negative quarter / seq.
+        let raw_conn = Connection::open(&db_path).unwrap();
+        assert!(
+            raw_conn
+                .execute(
+                    "INSERT INTO v3_cmd_log (world_id, seq, quarter, sha256, raw_len, payload)
+                     VALUES ('w4', 4, -1, ?1, 2, X'6162')",
+                    params!["0".repeat(64)],
+                )
+                .is_err()
+        );
+        assert!(
+            raw_conn
+                .execute(
+                    "INSERT INTO v3_cmd_log (world_id, seq, quarter, sha256, raw_len, payload)
+                     VALUES ('w4', -1, 1, ?1, 2, X'6162')",
+                    params!["0".repeat(64)],
+                )
+                .is_err()
+        );
+
+        // 7. Domain-separated SHA-256 catches quarter tamper even when payload is untouched.
+        raw_conn
+            .execute(
+                "UPDATE v3_cmd_log SET quarter=0 WHERE world_id='w4' AND seq=2",
+                [],
+            )
+            .unwrap();
+        drop(raw_conn);
+        let vault = SaveVaultV3::open(&db_path).expect("reopen");
+        assert!(vault.load_cmd_log_from_quarter("w4", 0).is_err());
+
+        // 8. Deleting middle seq creates gap -> rejected on load.
+        let raw_conn = Connection::open(&db_path).unwrap();
+        raw_conn
+            .execute(
+                "UPDATE v3_cmd_log SET quarter=6 WHERE world_id='w4' AND seq=2",
+                [],
+            )
+            .unwrap();
+        raw_conn
+            .execute("DELETE FROM v3_cmd_log WHERE world_id='w4' AND seq=2", [])
+            .unwrap();
+        drop(raw_conn);
+        let vault = SaveVaultV3::open(&db_path).expect("reopen");
+        assert!(vault.load_cmd_log_from_quarter("w4", 5).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

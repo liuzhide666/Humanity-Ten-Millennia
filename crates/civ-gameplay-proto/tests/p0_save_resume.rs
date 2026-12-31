@@ -149,6 +149,318 @@ fn state_digest_v2_covers_every_previously_omitted_field() {
     let d_wr = w.state_digest_v2();
     w.wars[0].warscore_bps += 100;
     assert_ne!(w.state_digest_v2(), d_wr, "war body must affect digest");
+
+    // 12. Previously missed PolityState / GoodMarketState / Politics / Stage1 / Civ fields.
+    let mut w = base.clone();
+    w.polities.get_mut(&1).unwrap().personality =
+        civ_gameplay_proto::diplomacy_war_secession::AiPersonality::Nomadic;
+    assert_ne!(w.state_digest_v2(), d0, "personality must affect digest");
+
+    let mut w = base.clone();
+    w.polities.get_mut(&1).unwrap().is_rebel = true;
+    assert_ne!(w.state_digest_v2(), d0, "is_rebel must affect digest");
+
+    let mut w = base.clone();
+    w.polities.get_mut(&1).unwrap().origin_polity = Some(2);
+    assert_ne!(w.state_digest_v2(), d0, "origin_polity must affect digest");
+
+    let mut w = base.clone();
+    w.polities.get_mut(&1).unwrap().name_zh.push('!');
+    assert_ne!(w.state_digest_v2(), d0, "name_zh must affect digest");
+
+    let mut w = base.clone();
+    w.polities.get_mut(&1).unwrap().color_hex = "#123456".into();
+    assert_ne!(w.state_digest_v2(), d0, "color_hex must affect digest");
+
+    let mut w = base.clone();
+    w.polities
+        .get_mut(&1)
+        .unwrap()
+        .politics
+        .strata
+        .clout_bps
+        .insert(
+            civ_gameplay_proto::v2_mechanics::StratumKind::Peasants,
+            3499,
+        );
+    assert_ne!(
+        w.state_digest_v2(),
+        d0,
+        "politics.strata must affect digest"
+    );
+
+    let mut w = base.clone();
+    w.polities.get_mut(&1).unwrap().politics.movements.push(
+        civ_gameplay_proto::politics_vic3::PoliticalMovement {
+            stratum: civ_gameplay_proto::v2_mechanics::StratumKind::Peasants,
+            target_slot: LawSlot::Storage,
+            target_tier: 1,
+            support_bps: 1000,
+            activism_bps: 2000,
+        },
+    );
+    assert_ne!(
+        w.state_digest_v2(),
+        d0,
+        "politics.movements must affect digest"
+    );
+
+    let mut w = base.clone();
+    w.polities.get_mut(&1).unwrap().politics.laws_passed_count += 1;
+    assert_ne!(
+        w.state_digest_v2(),
+        d0,
+        "laws_passed_count must affect digest"
+    );
+
+    let mut w = base.clone();
+    w.polities.get_mut(&1).unwrap().stage1.total_executions += 1;
+    assert_ne!(
+        w.state_digest_v2(),
+        d0,
+        "total_executions must affect digest"
+    );
+
+    let mut w = base.clone();
+    w.polities.get_mut(&1).unwrap().civ.last_epoch_evaluated =
+        civ_protocol::v2::EpochId::E02PotterySettlement;
+    assert_ne!(
+        w.state_digest_v2(),
+        d0,
+        "last_epoch_evaluated must affect digest"
+    );
+
+    let mut w = base.clone();
+    w.polities
+        .get_mut(&1)
+        .unwrap()
+        .civ
+        .triumphs
+        .push(civ_gameplay_proto::v2_mechanics::TriumphKind::AbundantRealm);
+    assert_ne!(w.state_digest_v2(), d0, "triumphs must affect digest");
+
+    let mut w = base.clone();
+    w.polities.get_mut(&1).unwrap().market.customs_union_leader = Some(2);
+    assert_ne!(
+        w.state_digest_v2(),
+        d0,
+        "customs_union_leader must affect digest"
+    );
+
+    let mut w = base.clone();
+    w.polities.get_mut(&1).unwrap().market.trade_income_last_q += 1;
+    assert_ne!(
+        w.state_digest_v2(),
+        d0,
+        "trade_income_last_q must affect digest"
+    );
+
+    let mut w = base.clone();
+    w.polities.get_mut(&1).unwrap().market.tariff_revenue_last_q += 1;
+    assert_ne!(
+        w.state_digest_v2(),
+        d0,
+        "tariff_revenue_last_q must affect digest"
+    );
+
+    let mut w = base.clone();
+    w.polities.get_mut(&1).unwrap().market.gdp_estimate += 1;
+    assert_ne!(w.state_digest_v2(), d0, "gdp_estimate must affect digest");
+
+    let mut w = base.clone();
+    w.polities
+        .get_mut(&1)
+        .unwrap()
+        .market
+        .goods
+        .get_mut(&StrategicGood::Grain)
+        .unwrap()
+        .buy_orders += 1;
+    assert_ne!(w.state_digest_v2(), d0, "buy_orders must affect digest");
+
+    let mut w = base.clone();
+    w.polities
+        .get_mut(&1)
+        .unwrap()
+        .market
+        .goods
+        .get_mut(&StrategicGood::Grain)
+        .unwrap()
+        .sell_orders += 1;
+    assert_ne!(w.state_digest_v2(), d0, "sell_orders must affect digest");
+
+    let mut w = base.clone();
+    w.polities
+        .get_mut(&1)
+        .unwrap()
+        .market
+        .goods
+        .get_mut(&StrategicGood::Grain)
+        .unwrap()
+        .price_ratio_bps += 1;
+    assert_ne!(
+        w.state_digest_v2(),
+        d0,
+        "price_ratio_bps must affect digest"
+    );
+
+    let mut w = base.clone();
+    w.polities
+        .get_mut(&1)
+        .unwrap()
+        .market
+        .goods
+        .get_mut(&StrategicGood::Grain)
+        .unwrap()
+        .price_coins += 1;
+    assert_ne!(w.state_digest_v2(), d0, "price_coins must affect digest");
+
+    let mut w = base.clone();
+    w.polities
+        .get_mut(&1)
+        .unwrap()
+        .market
+        .goods
+        .get_mut(&StrategicGood::Grain)
+        .unwrap()
+        .shortage_penalty_bps += 1;
+    assert_ne!(
+        w.state_digest_v2(),
+        d0,
+        "shortage_penalty_bps must affect digest"
+    );
+
+    // 13. Previously missed NodeCausalState fields (including cross-node pop shift & age buckets).
+    let mut w = base.clone();
+    w.nodes.get_mut(&101).unwrap().age_quarters[0] -= 1;
+    w.nodes.get_mut(&101).unwrap().age_quarters[1] += 1;
+    assert_ne!(
+        w.state_digest_v2(),
+        d0,
+        "age_quarters shift must affect digest"
+    );
+
+    let mut w = base.clone();
+    w.nodes.get_mut(&101).unwrap().age_quarters[0] -= 1;
+    w.nodes.get_mut(&102).unwrap().age_quarters[0] += 1;
+    assert_ne!(
+        w.state_digest_v2(),
+        d0,
+        "cross-node pop shift must affect digest"
+    );
+
+    let mut w = base.clone();
+    w.nodes.get_mut(&101).unwrap().proximity_bps += 1;
+    assert_ne!(w.state_digest_v2(), d0, "proximity_bps must affect digest");
+
+    let mut w = base.clone();
+    w.nodes.get_mut(&101).unwrap().market_access_bps = Some(1234);
+    assert_ne!(
+        w.state_digest_v2(),
+        d0,
+        "market_access_bps must affect digest"
+    );
+
+    let mut w = base.clone();
+    w.nodes.get_mut(&101).unwrap().local_grain_price_coins += 1;
+    assert_ne!(
+        w.state_digest_v2(),
+        d0,
+        "local_grain_price_coins must affect digest"
+    );
+
+    let mut w = base.clone();
+    w.nodes.get_mut(&101).unwrap().line.level += 1;
+    assert_ne!(w.state_digest_v2(), d0, "line.level must affect digest");
+
+    let mut w = base.clone();
+    w.nodes.get_mut(&101).unwrap().livestock.herd_head += 1;
+    assert_ne!(
+        w.state_digest_v2(),
+        d0,
+        "livestock.herd_head must affect digest"
+    );
+
+    let mut w = base.clone();
+    w.nodes.get_mut(&101).unwrap().army.equip_ratio_bps += 1;
+    assert_ne!(
+        w.state_digest_v2(),
+        d0,
+        "army.equip_ratio_bps must affect digest"
+    );
+
+    let mut w = base.clone();
+    w.nodes
+        .get_mut(&101)
+        .unwrap()
+        .army
+        .mobilized_by_slot
+        .insert(72, 1);
+    let d_mob = w.state_digest_v2();
+    w.nodes
+        .get_mut(&101)
+        .unwrap()
+        .army
+        .mobilized_by_slot
+        .remove(&72);
+    w.nodes
+        .get_mut(&101)
+        .unwrap()
+        .army
+        .mobilized_by_slot
+        .insert(80, 1);
+    assert_ne!(
+        w.state_digest_v2(),
+        d_mob,
+        "mobilized_by_slot age slot must affect digest"
+    );
+
+    // 14. Earlier audit_log entry, food_book_ring subfields, map_hash & top-level mirrors.
+    let mut w = base.clone();
+    assert_eq!(w.step_quarter().unwrap(), (0, 0));
+    let d_two = w.state_digest_v2();
+    w.audit_log[0].transit_loss_g += 1;
+    assert_ne!(
+        w.state_digest_v2(),
+        d_two,
+        "audit_log[0] must affect digest"
+    );
+
+    let mut w = base.clone();
+    w.food_book_ring[0].get_mut(&101).unwrap().freight_in += 1;
+    assert_ne!(
+        w.state_digest_v2(),
+        d0,
+        "food_book_ring.freight_in must affect digest"
+    );
+
+    let mut w = base.clone();
+    w.food_book_ring[0].get_mut(&101).unwrap().kiln = !w.food_book_ring[0][&101].kiln;
+    assert_ne!(
+        w.state_digest_v2(),
+        d0,
+        "food_book_ring.kiln must affect digest"
+    );
+
+    let mut w = base.clone();
+    w.map.map_hash.push('x');
+    assert_ne!(w.state_digest_v2(), d0, "map.map_hash must affect digest");
+
+    let mut w = base.clone();
+    w.legitimacy_bps += 1;
+    assert_ne!(
+        w.state_digest_v2(),
+        d0,
+        "top legitimacy_bps must affect digest"
+    );
+
+    let mut w = base.clone();
+    w.unity_bps += 1;
+    assert_ne!(w.state_digest_v2(), d0, "top unity_bps must affect digest");
+
+    let mut w = base.clone();
+    w.chronicle.push("extra".into());
+    assert_ne!(w.state_digest_v2(), d0, "chronicle must affect digest");
 }
 
 #[test]
