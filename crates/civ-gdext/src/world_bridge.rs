@@ -1149,8 +1149,7 @@ fn persist_cmd_log_entry(
         .checked_add(1)
         .ok_or_else(|| "cmd_log seq overflow".to_string())?;
     let raw = serde_json::to_vec(rec).map_err(|e| format!("encode cmd_log record: {e}"))?;
-    vault.append_cmd_log(&wid, next_seq, cmd_quarter, &raw)?;
-    vault.record_head_quarter(&wid, head_quarter)?;
+    vault.append_cmd_log_and_head(&wid, next_seq, cmd_quarter, head_quarter, &raw)?;
     Ok(next_seq)
 }
 
@@ -1163,6 +1162,21 @@ fn save_strategy_to_vault(
     let wid = strategy_world_id(slot);
     let digest = world.state_digest_v2();
     let q = world.quarter_index;
+    let existing_head_quarter = if vault.has_checkpoint(&wid)? {
+        let latest = vault.load_latest(&wid)?;
+        let latest_env: CheckpointEnvelope = serde_json::from_slice(&latest.payload)
+            .map_err(|e| format!("decode existing checkpoint for slot {slot}: {e}"))?;
+        let latest_world = StrategyWorldV2::from_checkpoint_bytes(&latest_env.world_bytes)?;
+        if latest_world.seed != world.seed {
+            return Err(format!(
+                "refusing to save into slot {slot} quarter {q}: seed mismatch ({} != {})",
+                latest_world.seed, world.seed
+            ));
+        }
+        Some(latest.target_quarter)
+    } else {
+        None
+    };
     let world_bytes = world.to_checkpoint_bytes()?;
     let cur_seq = vault.latest_cmd_seq(&wid)?;
     let env = CheckpointEnvelope {
@@ -1189,7 +1203,14 @@ fn save_strategy_to_vault(
             ))
         }
         CheckpointSaveOutcome::Conflict { .. } => {
-            // Confirm the existing checkpoint at this quarter belongs to the same world seed
+            if let Some(head_q) = existing_head_quarter
+                && q < head_q
+            {
+                return Err(format!(
+                    "refusing to save conflicting snapshot into slot {slot} at quarter {q} behind head_quarter {head_q}"
+                ));
+            }
+            // Confirm the existing checkpoint at this quarter also belongs to the same world seed
             // before intentionally appending a mid-quarter snapshot into `v3_cmd_log`.
             let existing = vault.load_at(&wid, q)?;
             let existing_env: CheckpointEnvelope = serde_json::from_slice(&existing.payload)
@@ -1210,8 +1231,7 @@ fn save_strategy_to_vault(
             };
             let raw =
                 serde_json::to_vec(&rec).map_err(|e| format!("encode snapshot record: {e}"))?;
-            vault.append_cmd_log(&wid, next_seq, q, &raw)?;
-            vault.record_head_quarter(&wid, q)?;
+            vault.append_cmd_log_and_head(&wid, next_seq, q, q, &raw)?;
             Ok((
                 next_seq,
                 serde_json::json!({
@@ -1299,8 +1319,18 @@ fn load_strategy_from_vault(
             replayed += 1;
         }
     } else {
-        // Advance past any existing log entries so subsequent writes never collide with old seqs.
-        last_seq = env.cmd_seq.max(latest_seq_in_log);
+        let entries_after = vault.load_cmd_log_from_quarter(&wid, loaded.checkpoint_quarter)?;
+        let has_unreplayed_cmd = entries_after.iter().any(|(seq, _, _)| *seq > env.cmd_seq);
+        if loaded.target_quarter > loaded.checkpoint_quarter
+            || latest_seq_in_log > env.cmd_seq
+            || has_unreplayed_cmd
+        {
+            return Err(format!(
+                "slot {slot} has unreplayed state beyond checkpoint q{} (head q{}, cmd_seq {} > {}); use v2_causal_resume({slot}) instead of v2_causal_load({slot})",
+                loaded.checkpoint_quarter, loaded.target_quarter, latest_seq_in_log, env.cmd_seq
+            ));
+        }
+        last_seq = env.cmd_seq;
     }
     Ok((world, last_seq, replayed))
 }
@@ -1349,7 +1379,7 @@ mod tests {
     }
 
     #[test]
-    fn load_advances_cmd_seq_and_same_quarter_snapshot_validates_seed() {
+    fn dirty_load_fails_closed_cross_seed_and_rewind_snapshots_rejected() {
         let (dir, mut vault) = temp_vault("seq-seed");
         let mut w = StrategyWorldV2::create(600_050).unwrap();
         for _ in 0..5 {
@@ -1358,7 +1388,14 @@ mod tests {
         let (seq0, _) = save_strategy_to_vault(&mut vault, 1, &w).unwrap();
         assert_eq!(seq0, 0);
 
-        // Apply a command and a step on slot 1.
+        // Clean checkpoint with no unreplayed log entries loads normally via v2_causal_load.
+        let (clean_cp, clean_seq, clean_replayed) =
+            load_strategy_from_vault(&vault, 1, false).unwrap();
+        assert_eq!(clean_replayed, 0);
+        assert_eq!(clean_seq, 0);
+        assert_eq!(clean_cp.state_digest_v2(), w.state_digest_v2());
+
+        // Apply a command and a step on slot 1 (advancing head_quarter to Q6, seq=2).
         let cmd1 = CausalCommand::SelectFocus {
             focus_id: "HYD_1_DIKE".into(),
         };
@@ -1382,13 +1419,56 @@ mod tests {
             persist_cmd_log_entry(&mut vault, 1, seq1, pre_q, w.quarter_index, &rec2).unwrap();
         assert_eq!(seq2, 2);
 
-        // Plain load(1) must return checkpoint at q5 AND advance cmd_seq past seq2!
-        let (_loaded_cp, loaded_seq, replayed) =
-            load_strategy_from_vault(&vault, 1, false).unwrap();
-        assert_eq!(replayed, 0);
-        assert_eq!(loaded_seq, 2);
+        // Challenge 1 regression: plain v2_causal_load(1) MUST fail closed when Q6 log entries
+        // exist beyond the Q5 checkpoint instead of binding a stale world to seq=2.
+        let load_err = load_strategy_from_vault(&vault, 1, false).unwrap_err();
+        assert!(
+            load_err.contains("v2_causal_resume"),
+            "expected resume guidance, got: {load_err}"
+        );
 
-        // Next command persisted using loaded_seq must succeed (seq=3) without collision!
+        // Resume remains completely uncorrupted after the rejected plain load.
+        let (resumed_after_reject, resumed_seq_0, resumed_count_0) =
+            load_strategy_from_vault(&vault, 1, true).unwrap();
+        assert_eq!(resumed_seq_0, 2);
+        assert_eq!(resumed_count_0, 2);
+        assert_eq!(resumed_after_reject.state_digest_v2(), w.state_digest_v2());
+
+        // Challenge 2 regression: saving a DIFFERENT seed into slot 1 at Q6 (or Q5) MUST fail closed.
+        let mut foreign_q6 = StrategyWorldV2::create(999_999).unwrap();
+        for _ in 0..6 {
+            foreign_q6.step_quarter().unwrap();
+        }
+        let cross_q_err = save_strategy_to_vault(&mut vault, 1, &foreign_q6).unwrap_err();
+        assert!(
+            cross_q_err.contains("seed mismatch"),
+            "expected seed mismatch, got: {cross_q_err}"
+        );
+
+        let mut foreign_q5 = StrategyWorldV2::create(999_999).unwrap();
+        for _ in 0..5 {
+            foreign_q5.step_quarter().unwrap();
+        }
+        assert!(save_strategy_to_vault(&mut vault, 1, &foreign_q5).is_err());
+
+        // Challenge 3 regression: Conflict Snapshot at Q5 while head_quarter=6 MUST fail closed
+        // so resume never rewinds behind head_quarter.
+        let mut w_q5 = StrategyWorldV2::create(600_050).unwrap();
+        for _ in 0..5 {
+            w_q5.step_quarter().unwrap();
+        }
+        w_q5.apply_command(CausalCommand::SetTariff {
+            good: civ_protocol::v2::StrategicGood::Copper,
+            tariff_bps: 900,
+        })
+        .unwrap();
+        let rewind_err = save_strategy_to_vault(&mut vault, 1, &w_q5).unwrap_err();
+        assert!(
+            rewind_err.contains("behind head_quarter"),
+            "expected rewind rejection, got: {rewind_err}"
+        );
+
+        // Next command persisted using resumed_seq_0 succeeds cleanly (seq=3) and resumes identically.
         w.apply_command(CausalCommand::SetTariff {
             good: civ_protocol::v2::StrategicGood::Timber,
             tariff_bps: 1200,
@@ -1404,7 +1484,7 @@ mod tests {
         let seq3 = persist_cmd_log_entry(
             &mut vault,
             1,
-            loaded_seq,
+            resumed_seq_0,
             w.quarter_index,
             w.quarter_index,
             &rec3,
@@ -1412,33 +1492,36 @@ mod tests {
         .unwrap();
         assert_eq!(seq3, 3);
 
-        // Resume replays seq 1, 2, 3 cleanly to exact final digest!
         let (resumed, resumed_seq, resumed_count) =
             load_strategy_from_vault(&vault, 1, true).unwrap();
         assert_eq!(resumed_seq, 3);
         assert_eq!(resumed_count, 3);
         assert_eq!(resumed.state_digest_v2(), w.state_digest_v2());
 
-        // Same-quarter different-bytes save with SAME seed records Snapshot cleanly.
-        let mut w_q5 = StrategyWorldV2::create(600_050).unwrap();
-        for _ in 0..5 {
-            w_q5.step_quarter().unwrap();
-        }
-        w_q5.apply_command(CausalCommand::SetTariff {
-            good: civ_protocol::v2::StrategicGood::Copper,
-            tariff_bps: 900,
-        })
-        .unwrap();
-        let (snap_seq, snap_resp) = save_strategy_to_vault(&mut vault, 1, &w_q5).unwrap();
+        // Saving a clean Q6 checkpoint enables plain v2_causal_load(1) again.
+        let (q6_seq, _) = save_strategy_to_vault(&mut vault, 1, &w).unwrap();
+        assert_eq!(q6_seq, 3);
+        let (loaded_q6, loaded_q6_seq, loaded_q6_replayed) =
+            load_strategy_from_vault(&vault, 1, false).unwrap();
+        assert_eq!(loaded_q6_seq, 3);
+        assert_eq!(loaded_q6_replayed, 0);
+        assert_eq!(loaded_q6.state_digest_v2(), w.state_digest_v2());
+
+        // Same-quarter Conflict Snapshot at head_quarter (Q6 == head_quarter 6) with SAME seed succeeds!
+        let mut w_q6_alt = w.clone();
+        w_q6_alt
+            .apply_command(CausalCommand::SetTariff {
+                good: civ_protocol::v2::StrategicGood::Copper,
+                tariff_bps: 900,
+            })
+            .unwrap();
+        let (snap_seq, snap_resp) = save_strategy_to_vault(&mut vault, 1, &w_q6_alt).unwrap();
         assert_eq!(snap_seq, 4);
         assert_eq!(snap_resp["cmd_log_snapshot"], serde_json::json!(true));
-
-        // Same-quarter save with DIFFERENT seed MUST fail closed!
-        let mut foreign = StrategyWorldV2::create(999_999).unwrap();
-        for _ in 0..5 {
-            foreign.step_quarter().unwrap();
-        }
-        assert!(save_strategy_to_vault(&mut vault, 1, &foreign).is_err());
+        let (resumed_alt, resumed_alt_seq, _) = load_strategy_from_vault(&vault, 1, true).unwrap();
+        assert_eq!(resumed_alt_seq, 4);
+        assert_eq!(resumed_alt.quarter_index, 6);
+        assert_eq!(resumed_alt.state_digest_v2(), w_q6_alt.state_digest_v2());
 
         // Error propagation: writing with stale seq=0 fails loudly instead of swallowing!
         let err = persist_cmd_log_entry(&mut vault, 1, 0, w.quarter_index, w.quarter_index, &rec3);

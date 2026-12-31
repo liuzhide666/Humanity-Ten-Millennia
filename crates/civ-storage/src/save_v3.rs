@@ -53,6 +53,68 @@ fn cmd_log_digest(world_id: &str, seq: u64, quarter: u64, raw_payload: &[u8]) ->
     sha256(&preimage)
 }
 
+fn append_cmd_log_inner(
+    conn: &Connection,
+    world_id: &str,
+    seq: u64,
+    quarter: u64,
+    raw_payload: &[u8],
+) -> Result<(), String> {
+    let seq_i64 = i64::try_from(seq).map_err(|_| "seq exceeds i64::MAX".to_string())?;
+    let q_i64 = i64::try_from(quarter).map_err(|_| "quarter exceeds i64::MAX".to_string())?;
+    let digest = cmd_log_digest(world_id, seq, quarter, raw_payload);
+    let existing: Option<(i64, String)> = conn
+        .query_row(
+            "SELECT quarter, sha256 FROM v3_cmd_log WHERE world_id=?1 AND seq=?2",
+            params![world_id, seq_i64],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(|e| format!("check existing cmd_log: {e}"))?;
+    if let Some((prev_q, prev_digest)) = existing {
+        if prev_q != q_i64 || prev_digest != digest {
+            return Err(format!(
+                "refusing to overwrite immutable cmd_log {world_id}#seq{seq}"
+            ));
+        }
+        return Ok(());
+    }
+    let max_seq: Option<i64> = conn
+        .query_row(
+            "SELECT MAX(seq) FROM v3_cmd_log WHERE world_id=?1",
+            params![world_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| format!("query latest cmd_seq: {e}"))?;
+    let latest = match max_seq {
+        None => 0,
+        Some(v) if v >= 0 => v as u64,
+        Some(v) => return Err(format!("negative cmd_log seq {v} for {world_id}")),
+    };
+    let expected_next = latest
+        .checked_add(1)
+        .ok_or_else(|| "cmd_log seq overflow".to_string())?;
+    if seq != expected_next {
+        return Err(format!(
+            "non-contiguous cmd_log seq for {world_id}: expected {expected_next}, got {seq}"
+        ));
+    }
+    conn.execute(
+        "INSERT INTO v3_cmd_log (world_id, seq, quarter, sha256, raw_len, payload)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            world_id,
+            seq_i64,
+            q_i64,
+            digest,
+            raw_payload.len() as i64,
+            raw_payload
+        ],
+    )
+    .map_err(|e| format!("insert cmd_log: {e}"))?;
+    Ok(())
+}
+
 pub struct SaveVaultV3 {
     conn: Connection,
 }
@@ -249,9 +311,23 @@ impl SaveVaultV3 {
         Ok(())
     }
 
+    /// Return `true` if `world_id` already has at least one row in `v3_checkpoints`.
+    pub fn has_checkpoint(&self, world_id: &str) -> Result<bool, String> {
+        let exists: bool = self
+            .conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM v3_checkpoints WHERE world_id=?1)",
+                params![world_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("check existing checkpoint for {world_id}: {e}"))?;
+        Ok(exists)
+    }
+
     /// Fork a parallel timeline starting from a pinned or existing checkpoint.
-    /// Rejects forking into a `new_world_id` that already holds `v3_cmd_log` entries
-    /// so stale command history past `source_quarter` can never leak into the fork.
+    /// Rejects forking into a `new_world_id` that already holds rows in `v3_meta`,
+    /// `v3_checkpoints`, `v3_pinned_refs`, or `v3_cmd_log` so stale state can never
+    /// leak into the fork.
     pub fn fork_timeline(
         &mut self,
         source_world_id: &str,
@@ -259,18 +335,30 @@ impl SaveVaultV3 {
         new_world_id: &str,
         label: &str,
     ) -> Result<(), String> {
-        let existing_cmds: i64 = self
-            .conn
-            .query_row(
+        for (table, sql) in [
+            ("v3_meta", "SELECT COUNT(*) FROM v3_meta WHERE world_id=?1"),
+            (
+                "v3_checkpoints",
+                "SELECT COUNT(*) FROM v3_checkpoints WHERE world_id=?1",
+            ),
+            (
+                "v3_pinned_refs",
+                "SELECT COUNT(*) FROM v3_pinned_refs WHERE world_id=?1",
+            ),
+            (
+                "v3_cmd_log",
                 "SELECT COUNT(*) FROM v3_cmd_log WHERE world_id=?1",
-                params![new_world_id],
-                |r| r.get(0),
-            )
-            .map_err(|e| format!("check target fork cmd_log: {e}"))?;
-        if existing_cmds > 0 {
-            return Err(format!(
-                "fork target world_id '{new_world_id}' already has {existing_cmds} cmd_log entries"
-            ));
+            ),
+        ] {
+            let existing: i64 = self
+                .conn
+                .query_row(sql, params![new_world_id], |r| r.get(0))
+                .map_err(|e| format!("check target fork {table}: {e}"))?;
+            if existing > 0 {
+                return Err(format!(
+                    "fork target world_id '{new_world_id}' already has {existing} rows in {table}"
+                ));
+            }
         }
         let loaded = self.load_at(source_world_id, source_quarter)?;
         self.save_checkpoint(new_world_id, source_quarter, &loaded.payload)?;
@@ -373,8 +461,13 @@ impl SaveVaultV3 {
             if q < 0 || raw_len < 0 {
                 return Err(format!("negative checkpoint field at q{q}"));
             }
-            let payload = zstd::bulk::decompress(&compressed, (raw_len as usize).saturating_add(1))
+            let expected_len = usize::try_from(raw_len)
+                .map_err(|_| format!("inspect_full invalid raw_len at q{q}"))?;
+            let payload = zstd::bulk::decompress(&compressed, expected_len.saturating_add(1))
                 .map_err(|e| format!("corrupted payload q{q}: {e}"))?;
+            if payload.len() != expected_len {
+                return Err(format!("inspect_full size mismatch at q{q}"));
+            }
             if sha256(&payload) != expected_sha {
                 return Err(format!("inspect_full digest mismatch at q{q}"));
             }
@@ -452,55 +545,39 @@ impl SaveVaultV3 {
         quarter: u64,
         raw_payload: &[u8],
     ) -> Result<(), String> {
-        let seq_i64 = i64::try_from(seq).map_err(|_| "seq exceeds i64::MAX".to_string())?;
-        let q_i64 = i64::try_from(quarter).map_err(|_| "quarter exceeds i64::MAX".to_string())?;
-        let digest = cmd_log_digest(world_id, seq, quarter, raw_payload);
-        let existing: Option<(i64, String)> = self
+        append_cmd_log_inner(&self.conn, world_id, seq, quarter, raw_payload)
+    }
+
+    /// Atomically append a command-log entry and advance `head_quarter` inside one
+    /// SQLite transaction so failures can never leave `v3_cmd_log` and `v3_meta` diverged.
+    pub fn append_cmd_log_and_head(
+        &mut self,
+        world_id: &str,
+        seq: u64,
+        quarter: u64,
+        head_quarter: u64,
+        raw_payload: &[u8],
+    ) -> Result<(), String> {
+        let head_i64 =
+            i64::try_from(head_quarter).map_err(|_| "head_quarter exceeds i64::MAX".to_string())?;
+        let tx = self
             .conn
-            .query_row(
-                "SELECT quarter, sha256 FROM v3_cmd_log WHERE world_id=?1 AND seq=?2",
-                params![world_id, seq_i64],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()
-            .map_err(|e| format!("check existing cmd_log: {e}"))?;
-        if let Some((prev_q, prev_digest)) = existing {
-            if prev_q != q_i64 || prev_digest != digest {
-                return Err(format!(
-                    "refusing to overwrite immutable cmd_log {world_id}#seq{seq}"
-                ));
-            }
-            return Ok(());
-        }
-        let latest = self.latest_cmd_seq(world_id)?;
-        let expected_next = latest
-            .checked_add(1)
-            .ok_or_else(|| "cmd_log seq overflow".to_string())?;
-        if seq != expected_next {
-            return Err(format!(
-                "non-contiguous cmd_log seq for {world_id}: expected {expected_next}, got {seq}"
-            ));
-        }
-        self.conn
-            .execute(
-                "INSERT INTO v3_cmd_log (world_id, seq, quarter, sha256, raw_len, payload)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![
-                    world_id,
-                    seq_i64,
-                    q_i64,
-                    digest,
-                    raw_payload.len() as i64,
-                    raw_payload
-                ],
-            )
-            .map_err(|e| format!("insert cmd_log: {e}"))?;
+            .transaction()
+            .map_err(|e| format!("begin cmd_log tx: {e}"))?;
+        append_cmd_log_inner(&tx, world_id, seq, quarter, raw_payload)?;
+        tx.execute(
+            "INSERT INTO v3_meta (world_id, head_quarter) VALUES (?1, ?2)
+             ON CONFLICT(world_id) DO UPDATE SET head_quarter=MAX(head_quarter, excluded.head_quarter)",
+            params![world_id, head_i64],
+        )
+        .map_err(|e| format!("record head quarter: {e}"))?;
+        tx.commit().map_err(|e| format!("commit cmd_log tx: {e}"))?;
         Ok(())
     }
 
     /// Load all command-log entries strictly after `after_quarter`, ordered by `seq ASC`,
     /// verifying domain-separated SHA-256, byte length, non-negative bounds, and strict
-    /// contiguous `seq` ordering.
+    /// contiguous `seq` ordering starting from `seq=1`.
     pub fn load_cmd_log_since(
         &self,
         world_id: &str,
@@ -516,7 +593,7 @@ impl SaveVaultV3 {
 
     /// Load all command-log entries at or after `min_quarter`, ordered by `seq ASC`,
     /// verifying domain-separated SHA-256, byte length, non-negative bounds, and strict
-    /// contiguous `seq` ordering.
+    /// contiguous `seq` ordering starting from `seq=1`.
     pub fn load_cmd_log_from_quarter(
         &self,
         world_id: &str,
@@ -555,6 +632,21 @@ impl SaveVaultV3 {
     ) -> Result<Vec<(u64, u64, Vec<u8>)>, String> {
         let bound_i64 = i64::try_from(quarter_bound)
             .map_err(|_| "quarter_bound exceeds i64::MAX".to_string())?;
+        let min_seq: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT MIN(seq) FROM v3_cmd_log WHERE world_id=?1",
+                params![world_id],
+                |r| r.get(0),
+            )
+            .map_err(|e| format!("query min cmd_seq: {e}"))?;
+        if let Some(first_seq) = min_seq
+            && first_seq != 1
+        {
+            return Err(format!(
+                "corrupted cmd_log {world_id}: missing leading seq=1 (first seq is {first_seq})"
+            ));
+        }
         let mut stmt = self
             .conn
             .prepare(sql)
@@ -582,11 +674,15 @@ impl SaveVaultV3 {
             }
             let seq_u = seq as u64;
             let q_u = q as u64;
-            if let Some(prev) = prev_seq
-                && seq_u != prev.saturating_add(1)
-            {
+            if let Some(prev) = prev_seq {
+                if seq_u != prev.saturating_add(1) {
+                    return Err(format!(
+                        "corrupted cmd_log {world_id}: non-contiguous seq {prev} -> {seq_u}"
+                    ));
+                }
+            } else if quarter_bound == 0 && seq_u != 1 {
                 return Err(format!(
-                    "corrupted cmd_log {world_id}: non-contiguous seq {prev} -> {seq_u}"
+                    "corrupted cmd_log {world_id}: expected first seq=1 at q0, got {seq_u}"
                 ));
             }
             if payload.len() != raw_len as usize {
@@ -829,6 +925,123 @@ mod tests {
         drop(raw_conn);
         let vault = SaveVaultV3::open(&db_path).expect("reopen");
         assert!(vault.load_cmd_log_from_quarter("w4", 5).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_v3_iteration3_fork_dirty_tables_leading_seq_inspect_raw_len_and_atomic_head() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("htm-save-v3-iter3-{stamp}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db_path = dir.join("save_v3.sqlite");
+        {
+            let mut vault = SaveVaultV3::open(&db_path).expect("open");
+            vault.save_checkpoint("src", 400, b"source-cp").unwrap();
+
+            // 1. fork_timeline rejects target with existing v3_checkpoints (0 cmd_log).
+            vault
+                .save_checkpoint("dirty-cp", 900, b"existing-cp")
+                .unwrap();
+            let err_cp = vault
+                .fork_timeline("src", 400, "dirty-cp", "fork")
+                .unwrap_err();
+            assert!(
+                err_cp.contains("v3_meta") || err_cp.contains("v3_checkpoints"),
+                "unexpected error: {err_cp}"
+            );
+
+            // 2. fork_timeline rejects target with ONLY v3_meta row.
+            vault.record_head_quarter("dirty-meta", 10).unwrap();
+            assert!(
+                vault
+                    .fork_timeline("src", 400, "dirty-meta", "fork")
+                    .unwrap_err()
+                    .contains("v3_meta")
+            );
+
+            // 3. fork_timeline rejects target with ONLY v3_checkpoints row (no v3_meta).
+            vault
+                .conn
+                .execute(
+                    "INSERT INTO v3_checkpoints (world_id, quarter, sha256, raw_len, payload)
+                     VALUES ('dirty-only-cp', 900, ?1, 2, X'6162')",
+                    params!["0".repeat(64)],
+                )
+                .unwrap();
+            assert!(
+                vault
+                    .fork_timeline("src", 400, "dirty-only-cp", "fork")
+                    .unwrap_err()
+                    .contains("v3_checkpoints")
+            );
+
+            // 4. fork_timeline rejects target with v3_pinned_refs row.
+            vault
+                .conn
+                .execute(
+                    "INSERT INTO v3_pinned_refs (world_id, quarter, label)
+                     VALUES ('dirty-only-cp', 900, 'pin')",
+                    [],
+                )
+                .unwrap();
+            assert!(
+                vault
+                    .fork_timeline("src", 400, "dirty-only-cp", "fork")
+                    .is_err()
+            );
+
+            // 5. append_cmd_log_and_head is atomic: failure on seq gap leaves head_quarter unchanged.
+            vault
+                .append_cmd_log_and_head("atom", 1, 5, 5, b"c1")
+                .unwrap();
+            vault
+                .append_cmd_log_and_head("atom", 2, 6, 6, b"c2")
+                .unwrap();
+            vault
+                .append_cmd_log_and_head("atom", 3, 7, 7, b"c3")
+                .unwrap();
+            assert!(
+                vault
+                    .append_cmd_log_and_head("atom", 9, 99, 99, b"gap")
+                    .is_err()
+            );
+            let head_after_fail: i64 = vault
+                .conn
+                .query_row(
+                    "SELECT head_quarter FROM v3_meta WHERE world_id='atom'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(head_after_fail, 7);
+            assert!(vault.has_checkpoint("src").unwrap());
+            assert!(!vault.has_checkpoint("atom").unwrap());
+        }
+
+        // 6. Deleting leading row seq=1 MUST fail load_cmd_log_from_quarter(0), (5), and since(0).
+        let raw_conn = Connection::open(&db_path).unwrap();
+        raw_conn
+            .execute("DELETE FROM v3_cmd_log WHERE world_id='atom' AND seq=1", [])
+            .unwrap();
+        // 7. Tampering raw_len + 1 on v3_checkpoints MUST fail inspect_full as well as load_at.
+        raw_conn
+            .execute(
+                "UPDATE v3_checkpoints SET raw_len = raw_len + 1 WHERE world_id='src' AND quarter=400",
+                [],
+            )
+            .unwrap();
+        drop(raw_conn);
+
+        let vault = SaveVaultV3::open(&db_path).expect("reopen");
+        assert!(vault.load_cmd_log_from_quarter("atom", 0).is_err());
+        assert!(vault.load_cmd_log_from_quarter("atom", 6).is_err());
+        assert!(vault.load_cmd_log_since("atom", 0).is_err());
+        assert!(vault.load_at("src", 400).is_err());
+        assert!(vault.inspect_full("src").is_err());
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

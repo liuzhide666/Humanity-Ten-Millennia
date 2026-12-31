@@ -810,3 +810,145 @@ fn dual_tally_rejects_forged_zero_hashes_and_mcf_handles_extreme_cost_and_neg_cy
     assert!(topology_has_river_crossing(&asym, 1, 3));
     assert!(topology_has_river_crossing(&asym, 3, 1));
 }
+
+#[test]
+fn dual_tally_rejects_every_tampered_field_and_invalid_lost_qty() {
+    let make_valid = || {
+        let mut c = DualTallyContract::new(ContractTerms {
+            id: 77,
+            from_polity: 2,
+            to_polity: 1,
+            from_site: 113,
+            to_site: 101,
+            good: StrategicGood::Timber,
+            contracted_qty: 20,
+            unit_price: 35,
+            issued_q: 3,
+            due_q: 5,
+            priority_tier: 2,
+        });
+        c.transition_to(TallyState::Sent).unwrap();
+        c.transition_to(TallyState::Countersigned).unwrap();
+        c.transition_to(TallyState::AwaitingLoad).unwrap();
+        c.transition_to(TallyState::InTransit).unwrap();
+        c.delivered_qty = 15;
+        c.lost_qty = 5;
+        c.transition_to(TallyState::Completed).unwrap();
+        assert!(c.is_verified_delivery());
+        c
+    };
+
+    let mut c = make_valid();
+    c.unit_price += 1;
+    assert!(!c.is_verified_delivery(), "tampered unit_price must fail");
+
+    let mut c = make_valid();
+    c.due_q += 1;
+    assert!(!c.is_verified_delivery(), "tampered due_q must fail");
+
+    let mut c = make_valid();
+    c.from_site = 999;
+    assert!(!c.is_verified_delivery(), "tampered from_site must fail");
+
+    let mut c = make_valid();
+    c.to_site = 999;
+    assert!(!c.is_verified_delivery(), "tampered to_site must fail");
+
+    let mut c = make_valid();
+    c.priority_tier = 1;
+    assert!(
+        !c.is_verified_delivery(),
+        "tampered priority_tier must fail"
+    );
+
+    let mut c = make_valid();
+    c.issued_q += 1;
+    assert!(!c.is_verified_delivery(), "tampered issued_q must fail");
+
+    let mut c = make_valid();
+    c.id += 1;
+    assert!(!c.is_verified_delivery(), "tampered id must fail");
+
+    let mut c = make_valid();
+    c.good = StrategicGood::Copper;
+    assert!(!c.is_verified_delivery(), "tampered good must fail");
+
+    let mut c = make_valid();
+    c.contracted_qty = 25;
+    assert!(
+        !c.is_verified_delivery(),
+        "tampered contracted_qty must fail"
+    );
+
+    let mut c = make_valid();
+    c.lost_qty = 6; // 15 + 6 = 21 > 20
+    assert!(
+        !c.is_verified_delivery(),
+        "delivered_qty + lost_qty > contracted_qty must fail"
+    );
+
+    let mut c = make_valid();
+    c.lost_qty = -1;
+    assert!(!c.is_verified_delivery(), "negative lost_qty must fail");
+
+    let mut c = make_valid();
+    c.lost_qty = i64::MAX; // checked_add overflow
+    assert!(
+        !c.is_verified_delivery(),
+        "delivered_qty + lost_qty overflow must fail"
+    );
+}
+
+#[test]
+fn priority_tier_zero_is_handled_as_tier_one() {
+    let mut topo = GovernanceTopology::new();
+    for s in [1u64, 2] {
+        topo.add_node(SettlementId(s)).unwrap();
+    }
+    topo.add_edge(TopologyEdge {
+        from: SettlementId(1),
+        to: SettlementId(2),
+        kind: EdgeKind::RiverDownstream,
+        base_cost_bps: 100,
+        winter_penalty_bps: 0,
+    })
+    .unwrap();
+    let mut stock = BTreeMap::new();
+    stock.insert((1, StrategicGood::Grain), 50);
+    let reqs = vec![RouteRequest {
+        id: 1,
+        from_polity: 1,
+        to_polity: 2,
+        from_site: 1,
+        to_site: 2,
+        good: StrategicGood::Grain,
+        requested_qty: 30,
+        priority_tier: 0,
+    }];
+    let res = allocate_three_tier(&topo, false, &reqs, &stock);
+    assert_eq!(res.allocated.get(&1).copied().unwrap_or(0), 30);
+}
+
+#[test]
+fn topology_has_river_crossing_is_symmetric_across_all_64_node_pairs() {
+    use civ_gameplay_proto::river_compact::topology_has_river_crossing;
+
+    let w = StrategyWorldV2::create(600_079).expect("world");
+    let sites: Vec<u64> = w.map.nodes.keys().map(|s| s.0).collect();
+    assert_eq!(
+        topology_has_river_crossing(&w.map.topology, 112, 151),
+        topology_has_river_crossing(&w.map.topology, 151, 112),
+        "(112, 151) must be symmetric"
+    );
+    for i in 0..sites.len() {
+        for j in (i + 1)..sites.len() {
+            let a = sites[i];
+            let b = sites[j];
+            assert_eq!(
+                topology_has_river_crossing(&w.map.topology, a, b),
+                topology_has_river_crossing(&w.map.topology, b, a),
+                "asymmetric river crossing for ({a}, {b})"
+            );
+        }
+    }
+}

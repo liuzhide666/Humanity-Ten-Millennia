@@ -158,35 +158,63 @@ pub struct ContractTerms {
     pub priority_tier: u8,
 }
 
+/// Deterministic 64-bit mixing hash binding all immutable terms of a dual-tally contract.
+#[must_use]
+pub const fn compute_tally_seal(terms: ContractTerms) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325_u64;
+    let vals = [
+        terms.id,
+        terms.from_polity,
+        terms.to_polity,
+        terms.from_site,
+        terms.to_site,
+        good_id_u64(terms.good),
+        terms.contracted_qty as u64,
+        terms.unit_price as u64,
+        terms.issued_q,
+        terms.due_q,
+        terms.priority_tier as u64,
+    ];
+    let mut i = 0;
+    while i < vals.len() {
+        h ^= vals[i];
+        h = h.wrapping_mul(0x0000_0100_0000_01b3_u64);
+        h ^= h >> 29;
+        i += 1;
+    }
+    h
+}
+
 impl DualTallyContract {
     #[must_use]
     pub fn new(terms: ContractTerms) -> Self {
         let clamped_qty = terms.contracted_qty.max(0);
-        let seal = compute_tally_hash(
-            terms.id,
-            terms.from_polity,
-            terms.to_polity,
-            good_id_u64(terms.good),
-            clamped_qty,
-            terms.issued_q,
-        );
+        let clamped_price = terms.unit_price.max(0);
+        let clamped_tier = terms.priority_tier.clamp(1, 3);
+        let normalized = ContractTerms {
+            contracted_qty: clamped_qty,
+            unit_price: clamped_price,
+            priority_tier: clamped_tier,
+            ..terms
+        };
+        let seal = compute_tally_seal(normalized);
         Self {
-            id: terms.id,
+            id: normalized.id,
             left_tally_hash: seal,
             right_tally_hash: seal,
-            from_polity: terms.from_polity,
-            to_polity: terms.to_polity,
-            from_site: terms.from_site,
-            to_site: terms.to_site,
-            good: terms.good,
-            contracted_qty: clamped_qty,
+            from_polity: normalized.from_polity,
+            to_polity: normalized.to_polity,
+            from_site: normalized.from_site,
+            to_site: normalized.to_site,
+            good: normalized.good,
+            contracted_qty: normalized.contracted_qty,
             delivered_qty: 0,
             lost_qty: 0,
-            unit_price: terms.unit_price.max(0),
+            unit_price: normalized.unit_price,
             state: TallyState::Draft,
-            issued_q: terms.issued_q,
-            due_q: terms.due_q,
-            priority_tier: terms.priority_tier.clamp(1, 3),
+            issued_q: normalized.issued_q,
+            due_q: normalized.due_q,
+            priority_tier: normalized.priority_tier,
         }
     }
 
@@ -209,14 +237,19 @@ impl DualTallyContract {
 
     #[must_use]
     pub const fn expected_tally_hash(&self) -> u64 {
-        compute_tally_hash(
-            self.id,
-            self.from_polity,
-            self.to_polity,
-            good_id_u64(self.good),
-            self.contracted_qty,
-            self.issued_q,
-        )
+        compute_tally_seal(ContractTerms {
+            id: self.id,
+            from_polity: self.from_polity,
+            to_polity: self.to_polity,
+            from_site: self.from_site,
+            to_site: self.to_site,
+            good: self.good,
+            contracted_qty: self.contracted_qty,
+            unit_price: self.unit_price,
+            issued_q: self.issued_q,
+            due_q: self.due_q,
+            priority_tier: self.priority_tier,
+        })
     }
 
     #[must_use]
@@ -226,7 +259,12 @@ impl DualTallyContract {
             && self.from_polity != self.to_polity
             && self.contracted_qty > 0
             && self.delivered_qty > 0
+            && self.lost_qty >= 0
             && self.delivered_qty <= self.contracted_qty
+            && match self.delivered_qty.checked_add(self.lost_qty) {
+                Some(total) => total <= self.contracted_qty,
+                None => false,
+            }
             && matches!(self.state, TallyState::Partial | TallyState::Completed)
     }
 }
@@ -798,7 +836,7 @@ pub fn allocate_three_tier(
     let mut allocated: BTreeMap<u64, i64> = BTreeMap::new();
     let mut mcf_cost = 0i64;
 
-    let tier1: Vec<&RouteRequest> = requests.iter().filter(|r| r.priority_tier == 1).collect();
+    let tier1: Vec<&RouteRequest> = requests.iter().filter(|r| r.priority_tier <= 1).collect();
     let tier2: Vec<&RouteRequest> = requests.iter().filter(|r| r.priority_tier == 2).collect();
     mcf_cost = mcf_cost.saturating_add(allocate_tier_mcf(
         topology,
@@ -906,7 +944,8 @@ pub fn topology_has_river_crossing(
             return matches!(e.kind, EdgeKind::RiverDownstream | EdgeKind::RiverUpstream);
         }
     }
-    // 2. Non-adjacent pair: deterministic undirected BFS shortest hop path; check if any river edge crossed.
+    // 2. Non-adjacent pair: canonicalized undirected BFS shortest hop path so
+    // `(a, b)` and `(b, a)` always produce the exact same result even on equal-hop ties.
     let mut adj: BTreeMap<u64, Vec<(u64, bool)>> = BTreeMap::new();
     for e in &edges {
         let is_river = matches!(e.kind, EdgeKind::RiverDownstream | EdgeKind::RiverUpstream);
@@ -916,12 +955,13 @@ pub fn topology_has_river_crossing(
     for links in adj.values_mut() {
         links.sort_by_key(|&(n, _)| n);
     }
+    let (start, goal) = (from_sid.min(to_sid), from_sid.max(to_sid));
     let mut queue = std::collections::VecDeque::new();
     let mut seen: BTreeMap<u64, bool> = BTreeMap::new();
-    queue.push_back((from_sid, false));
-    seen.insert(from_sid, false);
+    queue.push_back((start, false));
+    seen.insert(start, false);
     while let Some((u, crossed)) = queue.pop_front() {
-        if u == to_sid {
+        if u == goal {
             return crossed;
         }
         if let Some(links) = adj.get(&u) {
