@@ -1,0 +1,168 @@
+name: V4.0 Verify & Package (No Release)
+
+on:
+  push:
+    branches:
+      - "feat/v4-*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  verify-and-pack:
+    name: Test & Package (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux_x64
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            ext: ""
+            dll: "libciv_gdext.so"
+          - platform: Windows_x64
+            os: windows-2025
+            target: x86_64-pc-windows-msvc
+            ext: ".exe"
+            dll: "civ_gdext.dll"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout repository (SHA-256 git compatible)
+        run: |
+          set -euo pipefail
+          git -c core.autocrlf=false clone --config core.autocrlf=false "https://github.com/${{ github.repository }}.git" .
+          git fetch origin "${{ github.ref }}" || true
+          git checkout --detach "${{ github.sha }}"
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+
+      - name: Install Rust 1.100.1
+        uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          targets: ${{ matrix.target }}
+          components: rustfmt, clippy
+
+      - name: Cache Cargo artifacts
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: v40-pack-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+
+      - name: Module graph, format, and zero-waiver Clippy gate
+        run: |
+          set -euo pipefail
+          python -B tools/check_module_graph.py
+          cargo fmt --all --check
+          cargo clippy --workspace --locked --release --all-targets --target ${{ matrix.target }} -- -D warnings
+
+      - name: Build native release binaries
+        run: |
+          set -euo pipefail
+          cargo build --workspace --locked --release --target ${{ matrix.target }}
+          mkdir -p staging/binaries
+          d="target/${{ matrix.target }}/release"
+          cp "$d/${{ matrix.dll }}" "$d/civ-vault${{ matrix.ext }}" "$d/civ-headless${{ matrix.ext }}" "$d/civ-proto-sim${{ matrix.ext }}" staging/binaries/
+          (cd staging/binaries && sha256sum *) | tee staging/binaries.sha256
+
+      - name: Run full release workspace tests
+        run: |
+          set -euo pipefail
+          cargo test --workspace --locked --release --target ${{ matrix.target }} -- --nocapture
+          cargo run --locked --release --target ${{ matrix.target }} -p civ-gameplay-proto --bin civ-proto-sim
+
+      - name: Install Python media deps and run V4 Python CI gates
+        run: |
+          set -euo pipefail
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg python3-numpy python3-pil
+            PYBIN="$(command -v python3)"
+            if ! "$PYBIN" -c "import numpy, PIL" >/dev/null 2>&1; then
+              PYBIN="/usr/bin/python3"
+            fi
+          else
+            if ! command -v ffmpeg >/dev/null 2>&1; then
+              choco install -y ffmpeg --no-progress
+            fi
+            python -m pip install --quiet numpy Pillow
+            PYBIN="python"
+          fi
+          echo "PYBIN=$PYBIN" >> "$GITHUB_ENV"
+          "$PYBIN" -B tools/prose_slop_linter.py --self-test
+          "$PYBIN" -B tools/v4_ci_gates.py --self-test
+          "$PYBIN" -B tools/v4_ci_gates.py --check-all
+          "$PYBIN" -B tools/verify_bayin_audio.py
+          "$PYBIN" -B tools/verify_ssim.py --self-test
+
+      - name: Generate release extra assets (audio/PBR/encyclopedia)
+        run: |
+          set -euo pipefail
+          "$PYBIN" -B tools/generate_v2_assets.py --out staging/extra-assets --preset release
+          du -sh staging/extra-assets/*
+
+      - name: Export Godot 4.7.2 package and run smoke proofs (no Release)
+        run: |
+          set -euo pipefail
+          pkg="dist/HTM_V4.0-rc1_${{ matrix.platform }}"
+          "$PYBIN" -B tools/river_ci_client.py godot-pre staging/binaries staging/evidence --export-run --extra-assets staging/extra-assets --package-out "$pkg"
+          cp staging/binaries/civ-headless${{ matrix.ext }} "$pkg/"
+          cp staging/binaries/civ-vault${{ matrix.ext }} "$pkg/"
+          cp staging/binaries/civ-proto-sim${{ matrix.ext }} "$pkg/"
+          cp THIRD-PARTY.md README_V2_PLAYTEST.md PROJECT.md "$pkg/"
+          cp -r licenses "$pkg/"
+          mkdir -p "$pkg/v4_data" "$pkg/china_map" "$pkg/china_atlases" "$pkg/bayin_audio"
+          cp data/compiled/v4_registry.json "$pkg/v4_data/"
+          cp godot-pre/assets/packs/china_map/* "$pkg/china_map/"
+          cp godot-pre/assets/packs/china_atlases/*.json "$pkg/china_atlases/"
+          cp godot-pre/assets/packs/bayin_audio/audio_bayin_manifest.json godot-pre/assets/packs/bayin_audio/CREDITS.md "$pkg/bayin_audio/"
+          "$PYBIN" - <<'PY'
+          import hashlib, pathlib, zipfile
+          pkg = pathlib.Path("dist/HTM_V4.0-rc1_${{ matrix.platform }}")
+          out = pathlib.Path("dist/HTM_V4.0-rc1_${{ matrix.platform }}.zip")
+          with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+              for f in sorted(pkg.rglob("*")):
+                  if f.is_file():
+                      zf.write(f, f.relative_to(pkg.parent))
+          h = hashlib.sha256(out.read_bytes()).hexdigest()
+          pathlib.Path("dist/HTM_V4.0-rc1_${{ matrix.platform }}.zip.sha256").write_text(f"{h}  {out.name}\n", encoding="utf-8")
+          unpacked = sum(f.stat().st_size for f in pkg.rglob("*") if f.is_file())
+          print(f"PACKAGED {out.name} zip={out.stat().st_size} bytes unpacked={unpacked} bytes sha256={h}")
+          PY
+
+      - name: Upload native binaries artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: v40-rc1-binaries-${{ matrix.platform }}
+          path: |
+            staging/binaries/
+            staging/binaries.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload packaged candidate artifact (NO Release published)
+        uses: actions/upload-artifact@v4
+        with:
+          name: HTM_V4.0-rc1_${{ matrix.platform }}
+          path: |
+            dist/HTM_V4.0-rc1_${{ matrix.platform }}.zip
+            dist/HTM_V4.0-rc1_${{ matrix.platform }}.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload verification evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: v40-rc1-evidence-${{ matrix.platform }}
+          path: staging/evidence/
+          retention-days: 14
