@@ -170,7 +170,9 @@ func run() -> void:
 	)
 	check(audio.get_child_count() == initial_children, "final child count unchanged (%d)" % audio.get_child_count())
 
-	await create_timer(0.15).timeout
+	# Keep the 30 switches in one frame. Allow queued playback releases to drain
+	# before tree teardown, even on the dummy driver with no hardware callbacks.
+	await create_timer(0.75).timeout
 	audio.queue_free()
 	await process_frame
 	await process_frame

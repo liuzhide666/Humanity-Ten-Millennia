@@ -11,6 +11,8 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: never
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: utf-8
 
 jobs:
   verify-and-pack:
@@ -85,7 +87,7 @@ jobs:
           set -euo pipefail
           if [ "${{ runner.os }}" = "Linux" ]; then
             sudo apt-get update -qq
-            sudo apt-get install -y -qq ffmpeg python3-numpy python3-pil
+            sudo apt-get install -y -qq ffmpeg python3-numpy python3-pil xvfb xauth libgl1-mesa-dri
             PYBIN="$(command -v python3)"
             if ! "$PYBIN" -c "import numpy, PIL" >/dev/null 2>&1; then
               PYBIN="/usr/bin/python3"
@@ -115,10 +117,12 @@ jobs:
         run: |
           set -euo pipefail
           pkg="dist/HTM_V4.1519_${{ matrix.platform }}"
+          if [ "${{ runner.os }}" = "Linux" ]; then export HTM_RENDER_PROBE=1; fi
           "$PYBIN" -B tools/river_ci_client.py godot-pre staging/binaries staging/evidence --export-run --extra-assets staging/extra-assets --package-out "$pkg"
           cp staging/binaries/civ-headless${{ matrix.ext }} "$pkg/"
           cp staging/binaries/civ-vault${{ matrix.ext }} "$pkg/"
           cp staging/binaries/civ-proto-sim${{ matrix.ext }} "$pkg/"
+          cp docs/V4.1519.md "$pkg/"
           cp THIRD-PARTY.md README_V2_PLAYTEST.md PROJECT.md "$pkg/"
           cp -r licenses "$pkg/"
           mkdir -p "$pkg/v4_data" "$pkg/china_map" "$pkg/china_atlases" "$pkg/bayin_audio"

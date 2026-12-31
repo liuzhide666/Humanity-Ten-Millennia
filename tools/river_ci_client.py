@@ -221,6 +221,25 @@ def main() -> None:
                             evidence/"front-native.log", env, timeout=120)
         if "failures=0" not in front or "PASS native costs" not in front or "TEST DOUBLE" in front:
             raise ValueError("Missing V4.1519 native command evidence")
+        soak = run_checked([*root, "--script", "res://qa/front_soak.gd"],
+                           evidence/"front-soak.log", env, timeout=180)
+        if not all(item in soak for item in ("accepted orders=576", "quarters=24000", "failures=0")):
+            raise ValueError("Incomplete V4 campaign soak")
+        if not win and env.get("HTM_RENDER_PROBE") == "1":
+            frames = evidence/"front-frames"
+            frames.mkdir(exist_ok=True)
+            view = dict(env, LIBGL_ALWAYS_SOFTWARE="1", HTM_FRONT_CAPTURE=str(frames),
+                        XDG_DATA_HOME=str(temp/"render-profile"))
+            render = run_checked(
+                ["xvfb-run", "-a", "-s", "-screen 0 1920x1080x24", editor,
+                 "--display-driver", "x11", "--rendering-method", "gl_compatibility",
+                 "--resolution", "1366x768", "--audio-driver", "Dummy", "--path", project,
+                 "--script", "res://qa/front_render.gd"],
+                evidence/"front-render.log", view, timeout=180,
+                bad_pattern=re.compile(r"^\s*(?:FAIL |SCRIPT ERROR:|SHADER ERROR:|(?:USER )?ERROR:)"
+                                       r"|ObjectDB instances were leaked", re.M | re.I))
+            if "frames=8" not in render or len(list(frames.glob("*.png"))) != 8:
+                raise ValueError("Incomplete front-end capture")
         for script, expected in PROBES.items():
             output=run_checked([*root,"--script",f"res://qa/{script}.gd"],evidence/(script+".log"),env,timeout=120)
             if not all(needle in output for needle in expected):
