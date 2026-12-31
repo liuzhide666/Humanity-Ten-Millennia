@@ -17,7 +17,6 @@ const FOLIO = [
 	["bronze","金石之音","钟声越过城墙，沿河而下。","res://assets/packs/v2_art/era_splash_bronze.jpg"]]
 const DATES = ["前6000年    河梁","前2300年    良渚","前1200年    商代","前770年      春秋","前356年      变法","前202年      汉初"]
 const ORDERS = ["培土   役 6","扩仓   钱 48","洗盐   役 10","固堤   役 18","征役   农本↓","平粜   稳控↑"]
-const NOTES = ["地力提高 2.2 个百分点","仓容增加 4 吨，库存不变","盐碱度下降 2.5 个百分点","全域淤积下降 6 个百分点","徭役增加 18，农本下降 1.4 个百分点","控制、农本各提高 1.2 个百分点"]
 const DATA = "user://river-folio-41519.cfg"
 var look = preload("res://view/appearance.gd").new()
 var audio = preload("res://view/audio_director.gd").new()
@@ -576,7 +575,6 @@ func play():
 	panel.add_child(grid)
 	for i in ORDERS.size():
 		var action=btn(grid,ORDERS[i],confirm.bind(i),161)
-		action.tooltip_text=NOTES[i]
 		actions.append(action)
 	var harbor=btn(panel,"走访渡口",open_wharf)
 	harbor.name="Harbor"
@@ -654,22 +652,35 @@ func select_site(id, reveal=true):
 	infobox.text=desc
 	panel.get_node("Harbor").disabled=not n.is_river_port
 	var waste=[x.soil>=10000,false,x.salt<=0,state.siltation_bps<=0,false,d.control>=10000 and x.agriculture>=10000]
+	var effects=order_effects(x,d.control,state.siltation_bps)
 	for i in actions.size():
+		actions[i].tooltip_text=effects[i]
 		actions[i].disabled=blocked or not own or state.quarter>=24000 or x.edicts<1 or x.corvee<[6,0,10,18,0,0][i] or (i==1 and x.treasury<48) or waste[i]
+
+# The last application may hit a floor or ceiling. Show the actual marginal effect.
+func order_effects(x,control,silt):
+	return [
+		"地力提高 %.1f 个百分点"%(minf(220,10000-x.soil)/100.0),
+		"仓容增加 4 吨，库存不变",
+		"盐碱度下降 %.1f 个百分点"%(minf(250,x.salt)/100.0),
+		"全域淤积下降 %.1f 个百分点"%(minf(600,silt)/100.0),
+		"徭役增加 18，农本下降 %.1f 个百分点"%(minf(140,x.agriculture-1000)/100.0),
+		"控制提高 %.1f 个百分点，农本提高 %.1f 个百分点"%[minf(120,10000-control)/100.0,minf(120,10000-x.agriculture)/100.0]]
 
 func confirm(i):
 	if blocked or actions[i].disabled:return
 	var target=pid
+	var effect=actions[i].tooltip_text
 	var q=state.quarter
 	ask=ConfirmationDialog.new()
 	ask.title=map.by_id[pid].name_zh+"   ·   "+ORDERS[i]
-	ask.dialog_text=NOTES[i]+"。消耗一条政令，是否执行？"
+	ask.dialog_text=effect+"。消耗一条政令，是否执行？"
 	layer.add_child(ask)
 	ask.confirmed.connect(func():
 		if page=="play" and target==pid and q==state.quarter and not blocked:
 			var result=JSON.parse_string(bridge.v4_china_order(actor,pid,i))
 			if result is Dictionary and result.get("ok",false):journal.logbook.append([pid,i])
-			refresh(result,ORDERS[i]+"   ·   "+NOTES[i])
+			refresh(result,ORDERS[i]+"   ·   "+effect)
 		ask.queue_free())
 	ask.canceled.connect(ask.queue_free)
 	ask.popup_centered()
@@ -717,7 +728,7 @@ func refresh(result,receipt):
 		hint.text=receipt
 		audio.play_bayin_sfx("sfx_clay_seal_stamp")
 
-const COLUMNS = ["聚落", "人口", "存粮", "仓容", "仓容使用", "存粮变化"]
+const COLUMNS = ["聚落", "人口", "存粮", "仓容", "仓容使用", "存粮变化", "口粮储备"]
 const PER_SHEET = 8
 
 func open_ledger():
@@ -732,7 +743,8 @@ func open_ledger():
 		var cap=int(map.capacities.get(str(key),0))
 		var change=site.grain-baseline.get(key,site.grain)
 		var ratio=float(site.grain)/cap if cap>0 else -1.0
-		ledger_rows.append([map.by_id[key].name_zh,site.pop,site.grain,cap,ratio,change,key])
+		var cover=float(site.grain)/(6500*site.pop) if site.pop>0 else -1.0
+		ledger_rows.append([map.by_id[key].name_zh,site.pop,site.grain,cap,ratio,change,cover,key])
 	render_ledger()
 
 func sort_by_column(column):
@@ -742,7 +754,7 @@ func sort_by_column(column):
 	render_ledger()
 
 func before_site(a,b):
-	if a[sort_index]==b[sort_index]:return a[6]<b[6]
+	if a[sort_index]==b[sort_index]:return a[7]<b[7]
 	return a[sort_index]>b[sort_index] if descending else a[sort_index]<b[sort_index]
 
 func turn_sheet(step):
@@ -776,7 +788,7 @@ func render_ledger():
 	var summary="共 %d 处     存粮 %.2f 吨     仓容 %.2f 吨"%[ledger_rows.size(),grain/1e6,capacity/1e6]
 	label(stack,summary+("     近 %d 季   %+.2f 吨"%[interval,change/1e6] if not baseline.is_empty() else "     推进后显示存粮变化"),23)
 	var grid=GridContainer.new()
-	grid.columns=7
+	grid.columns=COLUMNS.size()+1
 	grid.add_theme_constant_override("h_separation",12)
 	grid.add_theme_constant_override("v_separation",10)
 	stack.add_child(grid)
@@ -787,17 +799,18 @@ func render_ledger():
 	label(grid,"",18)
 	for j in range(sheet*PER_SHEET,mini((sheet+1)*PER_SHEET,ledger_rows.size())):
 		var e=ledger_rows[j]
-		var values=[e[0],str(e[1]),"%.2f 吨"%(e[2]/1e6),"%.2f 吨"%(e[3]/1e6),"%.1f%%"%(e[4]*100.0) if e[4]>=0 else "—","%+.2f 吨"%(e[5]/1e6) if baseline.has(e[6]) else "—"]
+		var values=[e[0],str(e[1]),"%.2f 吨"%(e[2]/1e6),"%.2f 吨"%(e[3]/1e6),"%.1f%%"%(e[4]*100.0) if e[4]>=0 else "—","%+.2f 吨"%(e[5]/1e6) if baseline.has(e[7]) else "—","%.2f 季"%e[6] if e[6]>=0 else "—"]
 		for i in values.size():
 			var tint=GOLD if i==0 else PAPER
 			if i==4 and (e[4]>1 or e[4]<0.25):tint=Color("#ffa57b")
+			if i==6 and e[6]>=0 and e[6]<1:tint=Color("#ffa57b")
 			if i==5 and e[5]!=0:tint=CELADON if e[5]>0 else Color("#ffa57b")
 			var cell=label(grid,values[i],20,tint)
 			cell.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 			cell.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 			cell.size_flags_vertical=SIZE_EXPAND_FILL
-		btn(grid,"查看",visit_site.bind(e[6]),100)
-	var note=label(stack,"点击列名排序。橙色提示仓容使用低于 25% 或超容。存粮变化按上次推进前后计算。",18,CELADON)
+		btn(grid,"查看",visit_site.bind(e[7]),100)
+	var note=label(stack,"点击列名排序。口粮储备按每人每季 6.5 千克折算，不计收成与损耗。橙色提示不足一季、低于四分之一仓或超容。",18,CELADON)
 	note.size_flags_vertical=SIZE_EXPAND_FILL
 	note.vertical_alignment=VERTICAL_ALIGNMENT_BOTTOM
 	var nav=box(stack,false)
@@ -808,4 +821,4 @@ func render_ledger():
 	btn(nav,"下一页",turn_sheet.bind(1)).disabled=(sheet+1)*PER_SHEET>=ledger_rows.size()
 
 func map_realm():
-	return str(JSON.parse_string(bridge.v4_china_site(ledger_rows[0][6])).realm) if not ledger_rows.is_empty() else "无聚落"
+	return str(JSON.parse_string(bridge.v4_china_site(ledger_rows[0][7])).realm) if not ledger_rows.is_empty() else "无聚落"

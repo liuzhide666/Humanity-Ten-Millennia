@@ -75,8 +75,8 @@ void fragment() {
 			// Preserve the broad floodplain, add a narrower meandering channel.
 			float river = flow.b + 0.018*sin(219.0*map_uv.x+36.0*map_uv.y) + 0.008*sin(391.0*map_uv.x);
 			base = mix(base, vec3(0.82,0.74,0.51), 0.12*flow.a);
-			base = mix(base,vec3(0.25,0.48,0.49),0.32*smoothstep(0.27,0.69,river));
-			float spring=smoothstep(0.24,0.35,map_uv.x);
+			float spring=smoothstep(0.245,0.345,map_uv.x);
+			base = mix(base,vec3(0.25,0.48,0.49),0.32*spring*smoothstep(0.27,0.69,river));
 			base=mix(base,vec3(0.43,0.70,0.74),0.80*spring*smoothstep(0.67,0.729,river));
 
 			// Sample a screen-pixel footprint instead of dropping borders under minification.

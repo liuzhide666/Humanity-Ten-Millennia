@@ -181,11 +181,15 @@ func run():
 		await process_frame
 		await process_frame
 		bounds(m)
+		var effects=m.order_effects({"soil":9920,"salt":200,"agriculture":1050},9980,300)
+		check("0.8" in effects[0] and "2.0" in effects[2] and "3.0" in effects[3] and "0.5" in effects[4] and "0.2" in effects[5],"capped order descriptions")
 		var counted=0
 		var differences=0
 		for e in m.ledger_rows:
 			counted+=e[2]
 			differences+=e[5]
+		m.sort_by_column(6)
+		check(m.ledger_rows.all(func(row):return is_equal_approx(row[6]*row[1]*6500,row[2])),"season reserve units")
 		check(m.ledger_rows.size()==22 and counted==total and differences==total-m.baseline.values().reduce(func(a,b):return a+b,0),"ledger reconciles all domestic stock and deltas")
 		m.sort_by_column(2)
 		check(m.ledger_rows.front()[2]<=m.ledger_rows.back()[2],"ledger order ascending")
@@ -193,7 +197,7 @@ func run():
 		check(m.ledger_rows.front()[2]>=m.ledger_rows.back()[2],"ledger order descending")
 		m.turn_sheet(1)
 		check(m.sheet==1,"ledger pagination")
-		var link=m.ledger_rows[8][6]
+		var link=m.ledger_rows[8][7]
 		m.visit_site(link)
 		await process_frame
 		await process_frame

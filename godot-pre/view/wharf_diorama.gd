@@ -14,8 +14,8 @@ const DEFAULT_PROPS := [
 var _loaded_props: int = 0
 var _focus_node_id: int = 1001
 var _orbit_yaw: float = 0.55
-var _orbit_pitch: float = -0.57
-var _orbit_dist: float = 11.8
+var _orbit_pitch: float = -0.64
+var _orbit_dist: float = 12.2
 var _cam: Camera3D
 
 func _ready() -> void:
@@ -86,6 +86,9 @@ func bank_mesh():
 				st.add_vertex(v)
 	var mat=StandardMaterial3D.new()
 	mat.vertex_color_use_as_albedo=true
+	mat.emission_enabled=true
+	mat.emission=Color("#443921")
+	mat.emission_energy_multiplier=0.54
 	mat.cull_mode=BaseMaterial3D.CULL_DISABLED
 	mat.albedo_texture=preload("res://assets/packs/river_15/aerial_grass_rock.jpg")
 	var earth=MeshInstance3D.new()
@@ -142,15 +145,24 @@ func finish_model(model):
 				mat.albedo_color=Color(tones[key])
 				mat.roughness=0.74
 				if key in ["stone","rammed_earth","timber","thatch"]:
-					mat.albedo_color=mat.albedo_color.lightened(0.19)
+					mat.emission_enabled=true
+					mat.emission=mat.albedo_color
+					mat.emission_energy_multiplier=0.43
+					mat.albedo_color=mat.albedo_color.lightened(0.22)
 					mat.albedo_texture=preload("res://assets/packs/river_15/brown_mud_leaves_01.jpg")
 					mat.uv1_triplanar=true
 					mat.uv1_scale=Vector3.ONE*0.35
+				# The GLB includes a rectangular patch of water, separate from the boat.
+				if key=="jade_water":
+					mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+					mat.albedo_color=Color.TRANSPARENT
+					mat.disable_receive_shadows=true
 				materials[key]=mat
 			part.set_surface_override_material(i,materials[key])
 
 func _setup_camera() -> void:
 	_cam = Camera3D.new()
+	_cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_cam.current = true
 	_cam.near = 0.2
 	_cam.far = 160.0
@@ -189,11 +201,12 @@ func orbit(delta_yaw: float, delta_pitch: float, zoom_factor: float = 1.0) -> vo
 func _apply_orbit() -> void:
 	if _cam == null:
 		return
-	var x: float = cos(_orbit_pitch) * sin(_orbit_yaw) * _orbit_dist
-	var y: float = -sin(_orbit_pitch) * _orbit_dist
-	var z: float = cos(_orbit_pitch) * cos(_orbit_yaw) * _orbit_dist
-	_cam.position = Vector3(x, y, z)
-	_cam.look_at(Vector3(0.0, 0.8, 0.0), Vector3.UP)
+	# Orthographic zoom keeps the brass rim in frame at the default scale.
+	var target := Vector3(0.0, 0.64, 0.0)
+	var direction := Vector3(cos(_orbit_pitch)*sin(_orbit_yaw), -sin(_orbit_pitch), cos(_orbit_pitch)*cos(_orbit_yaw))
+	_cam.size = _orbit_dist
+	_cam.position = target + direction * 24.0
+	_cam.look_at(target, Vector3.UP)
 
 func prop_count() -> int:
 	return _loaded_props

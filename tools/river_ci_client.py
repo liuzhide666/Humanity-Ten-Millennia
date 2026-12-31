@@ -225,6 +225,10 @@ def main() -> None:
                            evidence/"front-soak.log", env, timeout=180)
         if not all(item in soak for item in ("accepted orders=576", "quarters=24000", "failures=0")):
             raise ValueError("Incomplete V4 campaign soak")
+        harvest = run_checked([*root, "--script", "res://qa/front_harvest.gd"],
+                              evidence/"front-harvest.log", env, timeout=120)
+        if "independent ledger checks=69120 failures=0" not in harvest:
+            raise ValueError("Incomplete old/new harvest reconciliation")
         if not win and env.get("HTM_RENDER_PROBE") == "1":
             frames = evidence/"front-frames"
             frames.mkdir(exist_ok=True)
