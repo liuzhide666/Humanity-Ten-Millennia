@@ -1,0 +1,136 @@
+{
+  "schema": "htm-v4-china-atlases-1",
+  "max_texture_dim": 2048,
+  "vram_budget_mb": 320,
+  "materials": [
+    {
+      "name": "rammed_earth_loess",
+      "albedo_hex": "#A8875A",
+      "roughness": 0.9,
+      "metallic": 0.0,
+      "emissive": 0.0,
+      "ao_strength": 0.85,
+      "basis_format": "ORM_RGTC_2K"
+    },
+    {
+      "name": "grey_brick_han",
+      "albedo_hex": "#6E706A",
+      "roughness": 0.84,
+      "metallic": 0.0,
+      "emissive": 0.0,
+      "ao_strength": 0.8,
+      "basis_format": "ORM_RGTC_2K"
+    },
+    {
+      "name": "raw_timber_cedar",
+      "albedo_hex": "#7D5F42",
+      "roughness": 0.82,
+      "metallic": 0.0,
+      "emissive": 0.0,
+      "ao_strength": 0.78,
+      "basis_format": "ORM_RGTC_2K"
+    },
+    {
+      "name": "terracotta_unbaked",
+      "albedo_hex": "#9E5E42",
+      "roughness": 0.86,
+      "metallic": 0.0,
+      "emissive": 0.0,
+      "ao_strength": 0.8,
+      "basis_format": "ORM_RGTC_2K"
+    },
+    {
+      "name": "lacquer_chu_black_red",
+      "albedo_hex": "#7A2820",
+      "roughness": 0.42,
+      "metallic": 0.02,
+      "emissive": 0.0,
+      "ao_strength": 0.65,
+      "basis_format": "ORM_RGTC_2K"
+    },
+    {
+      "name": "patinated_bronze_ding",
+      "albedo_hex": "#6E7B64",
+      "roughness": 0.66,
+      "metallic": 0.72,
+      "emissive": 0.0,
+      "ao_strength": 0.75,
+      "basis_format": "ORM_RGTC_2K"
+    },
+    {
+      "name": "mineral_azurite_stone",
+      "albedo_hex": "#3B6275",
+      "roughness": 0.88,
+      "metallic": 0.0,
+      "emissive": 0.0,
+      "ao_strength": 0.82,
+      "basis_format": "ORM_RGTC_2K"
+    },
+    {
+      "name": "bamboo_slip_parchment",
+      "albedo_hex": "#EAE0C8",
+      "roughness": 0.78,
+      "metallic": 0.0,
+      "emissive": 0.0,
+      "ao_strength": 0.6,
+      "basis_format": "ORM_RGTC_2K"
+    }
+  ],
+  "atlases": [
+    {
+      "id": "atlas_earth_masonry",
+      "resolution": 2048,
+      "channels": "ORM+RGTC",
+      "slots": [
+        "rammed_earth_loess",
+        "grey_brick_han"
+      ]
+    },
+    {
+      "id": "atlas_timber_thatch",
+      "resolution": 2048,
+      "channels": "ORM+RGTC",
+      "slots": [
+        "raw_timber_cedar",
+        "bamboo_slip_parchment"
+      ]
+    },
+    {
+      "id": "atlas_ceramic_lacquer",
+      "resolution": 2048,
+      "channels": "ORM+RGTC",
+      "slots": [
+        "terracotta_unbaked",
+        "lacquer_chu_black_red"
+      ]
+    },
+    {
+      "id": "atlas_bronze_jade",
+      "resolution": 2048,
+      "channels": "ORM+RGTC",
+      "slots": [
+        "patinated_bronze_ding",
+        "mineral_azurite_stone"
+      ]
+    },
+    {
+      "id": "atlas_terrain_river",
+      "resolution": 2048,
+      "channels": "ORM+RGTC",
+      "slots": [
+        "rammed_earth_loess",
+        "mineral_azurite_stone"
+      ]
+    },
+    {
+      "id": "atlas_han_roof_tile",
+      "status": "procedural_spec",
+      "resolution": 2048,
+      "channels": "ORM+RGTC",
+      "slots": [
+        "grey_brick_han",
+        "raw_timber_cedar"
+      ]
+    }
+  ]
+}

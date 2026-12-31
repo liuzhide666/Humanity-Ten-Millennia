@@ -1,0 +1,138 @@
+# V4.0 Chronology, Near-East, AI-Slop, and Competitor Banned Terms Registry
+# Consumed by tools/v4_ci_gates.py (G-CHRON / G-DEAI) and tools/prose_slop_linter.py.
+
+schema = "htm-v4-banned-terms-1"
+
+anachronisms_zh = [
+  "摊丁入亩",
+  "立宪议会",
+  "科举",
+  "马镫",
+  "火药",
+  "纸币",
+  "印刷",
+  "活字",
+  "雕版",
+  "指南针",
+  "煤炭",
+  "石油",
+  "蒸汽",
+  "铁路",
+  "火器",
+  "交子",
+  "内阁",
+  "军机处",
+  "洋务",
+  "股份公司",
+  "议会制",
+  "宪法",
+  "一条鞭法",
+  "租庸调制",
+]
+
+anachronisms_en = [
+  "Coal",
+  "Oil",
+  "SteamEngine",
+  "Railway",
+  "Gunpowder",
+  "PaperMoney",
+  "PrintingPress",
+  "Stirrup",
+  "Compass",
+]
+
+near_east_zh = [
+  "塔庙",
+  "苏美尔",
+  "乌鲁克",
+  "美索不达米亚",
+  "古埃及",
+  "法老",
+  "楔形文字",
+  "泥板",
+  "底格里斯",
+  "幼发拉底",
+  "汉谟拉比",
+  "巴比伦",
+]
+
+near_east_en = [
+  "ziggurat",
+  "Sumer",
+  "Uruk",
+  "Mesopotamia",
+  "Pharaoh",
+  "Babylon",
+  "Hammurabi",
+  "Tigris",
+  "Euphrates",
+]
+
+ai_cliches_zh = [
+  "赋能",
+  "闭环",
+  "痛点",
+  "维度",
+  "宛如",
+  "不禁",
+  "值得注意的是",
+  "史诗级",
+  "宏大叙事",
+  "无缝衔接",
+  "颠覆性",
+  "抓手",
+  "底层逻辑",
+  "降维打击",
+  "生态位",
+  "拉满",
+  "炸裂",
+  "震撼登场",
+  "不容错过",
+  "与此同时",
+  "总而言之",
+  "综上所述",
+  "不难看出",
+  "悄然",
+  "仿佛",
+  "璀璨",
+  "交织",
+  "画卷",
+]
+
+competitor_terms = [
+  "Vic3",
+  "HoI4",
+  "Civ6",
+  "EU4",
+  "CK3",
+  "Victoria 3",
+  "Hearts of Iron",
+  "Civilization VI",
+  "维多利亚",
+  "文明6",
+  "钢铁雄心",
+  "欧陆风云",
+  "十字军之王",
+  "Paradox",
+  "P社",
+]
+
+# Explicit narrow replacement whitelist for documented P0/P1 migration notes.
+[[whitelist_replace]]
+item_id = "P0-VS-001"
+term = "ziggurat"
+replacement = "liangzhu_jade_altar"
+reason = "Phase 0 documents removal of legacy ziggurat_temple.obj in favor of liangzhu_jade_altar.glb"
+
+[[whitelist_replace]]
+item_id = "P1-AQ-005"
+term = "Coal"
+replacement = "iron"
+reason = "Phase 1 documents retirement of Coal in china_goods.toml"
+
+[[whitelist_replace]]
+item_id = "P1-AQ-005"
+term = "Oil"
+replacement = "lacquer_wood"
+reason = "Phase 1 documents retirement of Oil in china_goods.toml"

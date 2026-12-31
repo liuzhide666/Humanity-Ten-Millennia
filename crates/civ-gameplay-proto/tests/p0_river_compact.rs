@@ -10,6 +10,7 @@ use civ_gameplay_proto::river_compact::{
 use civ_gameplay_proto::topology::{EdgeKind, GovernanceTopology, SettlementId, TopologyEdge};
 use civ_protocol::v2::StrategicGood;
 use std::collections::BTreeMap;
+#[cfg(not(debug_assertions))]
 use std::time::Instant;
 
 #[test]
@@ -237,6 +238,7 @@ fn mcf_ssp_johnson_respects_edge_caps_costs_and_three_tier_priority() {
 }
 
 #[test]
+#[cfg(not(debug_assertions))]
 fn mcf_ssp_johnson_continent_benchmark_under_800us() {
     let w = StrategyWorldV2::create(600_032).unwrap();
     let sites: Vec<u64> = w.map.nodes.keys().map(|s| s.0).collect();

@@ -5,6 +5,8 @@ use civ_core::{
 };
 use civ_gameplay_proto::{
     causal_world::{CausalCommand, StrategyWorldV2},
+    china_campaign_v4::{CHINA_BOOKMARKS, ChinaCampaignV4},
+    china_topo_216::{ChinaNodeState, encode_china_dirty_delta, encode_china_nodes_binary},
     epoch_campaign::EpochState,
 };
 use civ_protocol::{
@@ -28,6 +30,8 @@ struct HtmWorld {
     v2_causal: Option<StrategyWorldV2>,
     v2_causal_slot: Option<i64>,
     v2_causal_cmd_seq: u64,
+    v4_china: Option<ChinaCampaignV4>,
+    v4_prev_nodes: Vec<ChinaNodeState>,
 }
 
 impl Drop for HtmWorld {
@@ -668,6 +672,95 @@ impl HtmWorld {
             Err(err) => serialize(&serde_json::json!({"error": err})),
         }
     }
+
+    /// Open a China 216-node V4 campaign from `CHINA_BOOKMARKS[bookmark_index]`.
+    #[func]
+    fn v4_china_open(&mut self, bookmark_index: i64) -> GString {
+        if bookmark_index < 0 || (bookmark_index as usize) >= CHINA_BOOKMARKS.len() {
+            return serialize(&serde_json::json!({
+                "ok": false,
+                "error": "invalid bookmark index",
+                "count": CHINA_BOOKMARKS.len(),
+            }));
+        }
+        let world = ChinaCampaignV4::from_bookmark(CHINA_BOOKMARKS[bookmark_index as usize]);
+        self.v4_prev_nodes = world.nodes.clone();
+        let summary = v4_china_summary_json(&world);
+        self.v4_china = Some(world);
+        serialize(&summary)
+    }
+
+    /// Step the active China 216-node campaign by `1..=40` quarters.
+    #[func]
+    fn v4_china_step(&mut self, quarters: i64) -> GString {
+        if !(1..=40).contains(&quarters) {
+            return serialize(&serde_json::json!({
+                "ok": false,
+                "error": "quarters must be in 1..=40",
+            }));
+        }
+        let Some(world) = self.v4_china.as_mut() else {
+            return serialize(&serde_json::json!({
+                "ok": false,
+                "error": "V4 China campaign not opened",
+            }));
+        };
+        for _ in 0..(quarters as usize) {
+            world.step_quarter();
+        }
+        serialize(&v4_china_summary_json(world))
+    }
+
+    /// Read-only JSON summary for the active China 216-node campaign.
+    #[func]
+    fn v4_china_summary(&self) -> GString {
+        let Some(world) = self.v4_china.as_ref() else {
+            return serialize(&serde_json::json!({
+                "ok": false,
+                "error": "V4 China campaign not opened",
+            }));
+        };
+        serialize(&v4_china_summary_json(world))
+    }
+
+    /// Full `HTMV4BIN` binary snapshot (`16 B` header + `32 B × 216` nodes = `6,928 B`).
+    #[func]
+    fn v4_china_snapshot_bin(&mut self) -> PackedByteArray {
+        let Some(world) = self.v4_china.as_ref() else {
+            return PackedByteArray::new();
+        };
+        let bytes = encode_china_nodes_binary(&world.nodes);
+        self.v4_prev_nodes = world.nodes.clone();
+        PackedByteArray::from(bytes.as_slice())
+    }
+
+    /// Incremental `HTMV4BIN` binary delta of nodes changed since the last snapshot/delta upload.
+    #[func]
+    fn v4_china_dirty_delta(&mut self) -> PackedByteArray {
+        let Some(world) = self.v4_china.as_ref() else {
+            return PackedByteArray::new();
+        };
+        let bytes = encode_china_dirty_delta(&world.nodes, &self.v4_prev_nodes);
+        self.v4_prev_nodes = world.nodes.clone();
+        PackedByteArray::from(bytes.as_slice())
+    }
+}
+
+fn v4_china_summary_json(world: &ChinaCampaignV4) -> serde_json::Value {
+    serde_json::json!({
+        "ok": true,
+        "quarter": world.quarter,
+        "era": format!("{:?}", world.era()),
+        "nodes_count": world.nodes.len(),
+        "polities_count": world.polities.len(),
+        "total_pop": world.total_population(),
+        "total_grain_g": world.total_grain_g().to_string(),
+        "total_magnate_leak_g": world.total_magnate_leak_g().to_string(),
+        "conservation_err_g": world.total_grain_conservation_err_g.to_string(),
+        "siltation_bps": world.siltation_bps,
+        "megaprojects_count": world.megaprojects.len(),
+        "active_spies": world.spies.len(),
+    })
 }
 
 fn causal_snapshot_json(

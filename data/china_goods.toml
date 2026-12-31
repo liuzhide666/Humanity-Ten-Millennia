@@ -1,0 +1,105 @@
+# V4.0 Ten Chinese Strategic Goods (retiring Coal and Oil for 6000 BCE - 1 CE)
+# Compiled by tools/compile_v4_data.py -> crates/civ-gameplay-proto/src/generated_goods_v4.rs
+
+schema = "htm-v4-china-goods-1"
+retired_goods = ["Coal", "Oil"]
+
+[[goods]]
+id = 1
+code = "grain"
+name_zh = "谷"
+base_price = 100
+priority_tier = 1
+weight_per_unit = 1000
+era_unlock = 1
+description_zh = "粟麦稻菽为仓廪之本，济饥赈民与军粮皆出一源，岁损以燥湿计。"
+
+[[goods]]
+id = 2
+code = "salt"
+name_zh = "盐"
+base_price = 280
+priority_tier = 2
+weight_per_unit = 800
+era_unlock = 1
+description_zh = "河东池盐、齐鲁海盐与巴蜀井盐，人畜所必资，官私榷利之争所自起。"
+
+[[goods]]
+id = 3
+code = "copper_tin"
+name_zh = "铜锡"
+base_price = 520
+priority_tier = 2
+weight_per_unit = 1200
+era_unlock = 2
+description_zh = "中条铜矿峪与铜绿山采冶之材，合铸礼鼎兵器，关乎金道锡行。"
+
+[[goods]]
+id = 4
+code = "iron"
+name_zh = "铁"
+base_price = 460
+priority_tier = 2
+weight_per_unit = 1400
+era_unlock = 4
+description_zh = "生铁柔化而农具兵刃俱坚，然耗炭毁林，官冶私炉常争斤两。"
+
+[[goods]]
+id = 5
+code = "silk"
+name_zh = "丝帛"
+base_price = 640
+priority_tier = 3
+weight_per_unit = 200
+era_unlock = 1
+description_zh = "蚕桑织帛轻而值高，可充聘享、禄俸与塞外互市之资。"
+
+[[goods]]
+id = 6
+code = "lacquer_wood"
+name_zh = "漆木"
+base_price = 240
+priority_tier = 3
+weight_per_unit = 900
+era_unlock = 1
+description_zh = "荆楚巴蜀产漆与良材，造舟构仓、髹饰礼器及车舆弓弩皆赖之。"
+
+[[goods]]
+id = 7
+code = "jade"
+name_zh = "玉料"
+base_price = 880
+priority_tier = 3
+weight_per_unit = 500
+era_unlock = 1
+description_zh = "良渚琮璧与昆仑美玉，祭祀盟聘信物，采运险远而损耗难估。"
+
+[[goods]]
+id = 8
+code = "warhorse"
+name_zh = "战马"
+base_price = 780
+priority_tier = 1
+weight_per_unit = 1500
+era_unlock = 3
+description_zh = "朔方河西牧马备边，耗草甚巨，无屯田而远征则疫损过半。"
+
+[[goods]]
+id = 9
+code = "chariot_arms"
+name_zh = "车械"
+base_price = 700
+priority_tier = 1
+weight_per_unit = 1600
+era_unlock = 3
+description_zh = "车舆弓弩戈矛甲胄，修造耗铜铁漆木，渡河涉险需浮桥辅行。"
+
+[[goods]]
+id = 10
+code = "bamboo_slips"
+name_zh = "竹简"
+base_price = 180
+priority_tier = 3
+weight_per_unit = 300
+era_unlock = 2
+description_zh = "剖竹削简以录户籍、律令、木契与上计簿，官署文书之基。"
