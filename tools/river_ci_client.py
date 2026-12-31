@@ -52,11 +52,14 @@ PROBES = {
     "v2_desk_probe": ("PASS V2 desk opened 64-node world", "PASS zero pop and grain conservation error", "PASS V2 desk closed cleanly"),
     "v3_stage1_probe": ("PASS V3.0 Stage-1 (540 actions, 12 models, 0 conservation error)",),
 }
-ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+ANSI_RE = re.compile(
+    r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)"
+    r"|\x1b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]"
+)
 
 
 def strip_ansi(text: str) -> str:
-    return ANSI_RE.sub("", text)
+    return re.sub(r"\r+", "\n", ANSI_RE.sub("", text))
 
 
 BAD = re.compile(
@@ -278,7 +281,7 @@ def main() -> None:
         run_checked([exe,"--headless","--audio-driver","Dummy","--log-file",console_log,"--","--htm-qa-export"],
                     evidence/"package-stdio.log",env,timeout=130)
         log=console_log.read_text("utf8",errors="replace")
-        if BAD.search(log):raise ValueError(log[-3800:])
+        if BAD.search(strip_ansi(log)):raise ValueError(log[-3800:])
         row, = [json.loads(l) for l in log.splitlines() if l.startswith('{"audit"') and '"native_loaded"' in l]
         if not (row["platform"]==("Windows" if win else "Linux") and row["pass"] and row["native_loaded"]
                 and row["display"]=="headless" and not row["is_editor"] and row["received"]==2000

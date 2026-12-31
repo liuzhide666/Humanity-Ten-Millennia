@@ -796,6 +796,11 @@ def validate_existing_manifest(v3_dir: Path) -> int:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("schema") != "htm-v3-models-2" or manifest.get("format") != "glb":
         raise SystemExit("Unexpected manifest schema/format")
+    if manifest.get("compression") != "none" or manifest.get("count") != len(MODEL_SPECS):
+        raise SystemExit(
+            f"Unexpected manifest compression={manifest.get('compression')!r} "
+            f"count={manifest.get('count')!r} (expected 'none', {len(MODEL_SPECS)})"
+        )
     models = manifest.get("models", [])
     if len(models) != len(MODEL_SPECS):
         raise SystemExit(f"Expected {len(MODEL_SPECS)} models, got {len(models)}")
