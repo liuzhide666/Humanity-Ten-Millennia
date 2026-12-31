@@ -1187,7 +1187,11 @@ func drain_and_quit(code := 0) -> void:
 	stop_clock()
 	audio.shutdown()
 	process_mode = Node.PROCESS_MODE_DISABLED
-	await get_tree().create_timer(0.60,true,false,true).timeout
+	# Headless batches can enqueue many stops before the first audio mix.
+	var drain_time := 1.25 if DisplayServer.get_name()=="headless" else 0.60
+	await get_tree().create_timer(drain_time,true,false,true).timeout
+	await get_tree().process_frame
+	await get_tree().process_frame
 	get_tree().quit(code)
 
 func ask_exit() -> void:

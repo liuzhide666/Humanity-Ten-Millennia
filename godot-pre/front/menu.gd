@@ -53,6 +53,14 @@ var back_page := "home"
 var choice: OptionButton
 var ask: ConfirmationDialog
 var blocked := false
+var autosave := true
+var camera := {}
+var baseline := {}
+var interval := 0
+var ledger_rows := []
+var sort_index := 0
+var descending := false
+var sheet := 0
 
 func _ready():
 	if not OS.has_feature("editor") and ("--script" in OS.get_cmdline_args() or "-s" in OS.get_cmdline_args()):
@@ -68,6 +76,7 @@ func _ready():
 	theme = look.make_theme()
 	if config.load(DATA) == OK:
 		detail = option("detail")
+		autosave = config.get_value("ui","autosave",true)!=false
 		fps = option("fps")
 		motion = config.get_value("ui","motion",true) != false
 		var saved = config.get_value("ui","stars",[])
@@ -110,7 +119,7 @@ func apply_options():
 		dust.set_process(dust.visible)
 
 func save():
-	for k in ["detail","fps","motion","stars"]: config.set_value("ui",k,get(k))
+	for k in ["detail","fps","motion","stars","autosave"]: config.set_value("ui",k,get(k))
 	if config.save(DATA) != OK: hint.text = "本次更改未能写入本机"
 	apply_options()
 
@@ -169,6 +178,9 @@ func place(n,x,y,w,h):
 	return n
 
 func fresh(which):
+	var changed=which!=page
+	if page=="play" and which!="play" and is_instance_valid(map):
+		camera=map.camera_state()
 	if layer:
 		remove_child(layer)
 		layer.queue_free()
@@ -183,7 +195,7 @@ func fresh(which):
 	apply_options()
 	hint = label(layer,"",16,GOLD)
 	place(hint,85,side_height()-50,1100,34)
-	if motion and which!="play":
+	if changed and motion and which not in ["play","ledger"]:
 		layer.modulate.a=0.0
 		layer.create_tween().tween_property(layer,"modulate:a",1.0,0.22)
 
@@ -210,7 +222,7 @@ func home():
 		items[i].focus_neighbor_top=items[i].get_path_to(items[posmod(i-1,3)])
 		items[i].focus_neighbor_bottom=items[i].get_path_to(items[(i+1)%3])
 	items[menu_focus].grab_focus()
-	hint.text = "人 类 万 年 史      /      V4.1519"
+	hint.text = "人 类 万 年 史      /      V4.1519   /   R2"
 	hint.set_anchors_preset(PRESET_BOTTOM_LEFT)
 	hint.offset_left=122
 	hint.offset_top=-64
@@ -221,6 +233,14 @@ func subpanel(title):
 	label(b,title,35,GOLD,true)
 	return b
 
+func preset(group, text, key, index, selected):
+	var b=btn(group,text,set_option.bind(key,index),180)
+	b.size_flags_horizontal=SIZE_EXPAND_FILL
+	if selected:
+		b.disabled=true
+		b.add_theme_stylebox_override("disabled",look.panel(Color("#6b3929"),GOLD,2,7))
+		b.add_theme_color_override("font_disabled_color",PAPER)
+
 func settings():
 	menu_focus=1
 	fresh("settings")
@@ -228,13 +248,14 @@ func settings():
 	label(b,"画质    ·    地形光影与渡口细节",19,CELADON)
 	var q=box(b,false)
 	for i in 3:
-		btn(q,["流畅","均衡","精细"][i],set_option.bind("detail",i),180).disabled=detail==i
+		preset(q,["流畅","均衡","精细"][i],"detail",i,detail==i)
 	label(b,["简化地形，静止水面，低分辨率模型","保留浮雕与水波，动态水面每秒更新 15 次","原生模型分辨率，等高线与渡口投影"][detail],17)
 	label(b,"帧率上限",19,CELADON)
 	var f=box(b,false)
-	for i in 3:btn(f,["30","60","120"][i],set_option.bind("fps",i),180).disabled=fps==i
+	for i in 3:preset(f,["30","60","120"][i],"fps",i,fps==i)
 	btn(b,"背景与水面动效    ·    "+("开启" if motion else "关闭"),set_option.bind("motion",not motion))
 	btn(b,"显示模式    ·    "+("窗口" if get_window().mode==Window.MODE_WINDOWED else "全屏"),screen_mode)
+	btn(b,"推进后自动存档    ·    "+("开启" if autosave else "关闭"),set_option.bind("autosave",not autosave))
 	for bus in ["Master","Music","Ambience","UI"]:
 		var row=box(b,false)
 		var name_zh = {"Master":"总音量","Music":"音乐","Ambience":"环境","UI":"界面"}[bus]
@@ -266,7 +287,7 @@ func _notification(what):
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_instance_valid(audio) and not audio.shutting_down:
 		if bridge != null:
 			var confirm_exit=ConfirmationDialog.new()
-			confirm_exit.dialog_text="退出程序将结束当前纪年。确定退出吗？"
+			confirm_exit.dialog_text="未保存的操作会丢失。确定退出吗？"
 			layer.add_child(confirm_exit)
 			confirm_exit.canceled.connect(confirm_exit.queue_free)
 			confirm_exit.confirmed.connect(exit_gracefully)
@@ -276,10 +297,14 @@ func _notification(what):
 func exit_gracefully():
 	audio.shutdown()
 	layer.process_mode=Node.PROCESS_MODE_DISABLED
-	await get_tree().create_timer(0.45).timeout
+	await get_tree().create_timer(0.75,true,false,true).timeout
 	get_tree().quit()
 
 func legacy():
+	if is_instance_valid(layer):
+		layer.process_mode=Node.PROCESS_MODE_DISABLED
+		audio.shutdown()
+		await get_tree().create_timer(0.75,true,false,true).timeout
 	get_tree().change_scene_to_file("res://preview.tscn")
 
 func start_page():
@@ -288,7 +313,7 @@ func start_page():
 	var b=subpanel("开始游戏")
 	label(b,"山河长卷    /    216 聚落",23,CELADON,true)
 	if bridge != null:
-		btn(b,"回到本局",play)
+		btn(b,"回到本局",play).grab_focus()
 		btn(b,"结束本局并重新选年",end_session)
 	else:
 		label(b,"选择起始年代与执政方。各年代共用初始地理。",17)
@@ -311,18 +336,23 @@ func start_page():
 			label(b,"未加载新版原生引擎，可在画廊浏览舆图。",17,GOLD)
 		if native_ready() and (FileAccess.file_exists(journal.PATH) or FileAccess.file_exists(journal.PATH+".bak")):
 			btn(b,"读取上次手记",read_record)
-	label(b,"返回菜单可续玩。退出前请在舆图上「记下本局」。",17)
+		if native_ready() and (FileAccess.file_exists(journal.AUTO) or FileAccess.file_exists(journal.AUTO+".bak")):
+			btn(b,"读取自动存档",read_record.bind(true))
+	label(b,"手记与自动存档分开保存。下令后可点「记下本局」。",17)
 	if bridge==null:
 		btn(b,"旧版河谷与四时百工",legacy).disabled=not ClassDB.class_exists("HtmWorld")
 	btn(b,"返回",home)
 
-func read_record():
-	var result=journal.restore(journal.PATH)
+func read_record(automatic=false):
+	var slot=journal.AUTO if automatic else journal.PATH
+	var result=journal.restore(slot)
 	var backup=result.is_empty()
-	if backup:result=journal.restore(journal.PATH+".bak")
+	if backup:result=journal.restore(slot+".bak")
 	if result.is_empty():
 		hint.text="手记校验未通过，未载入"
 		return
+	camera.clear()
+	baseline.clear()
 	bridge=result.engine
 	state=result.state
 	bookmark=result.date
@@ -355,10 +385,14 @@ func end_session():
 	dialog.popup_centered()
 
 func _unhandled_key_input(e):
-	if not e.pressed or e.echo:return
+	if not e.pressed or e.echo or not layer or layer.process_mode==Node.PROCESS_MODE_DISABLED:return
 	if e.keycode==KEY_ESCAPE:
-		if page=="gallery" and back_page=="play":play()
+		if page=="ledger" or (page=="gallery" and back_page=="play"):play()
 		elif page!="home":home()
+	elif page=="play" and e.keycode==KEY_G:open_ledger()
+	elif page=="play" and e.ctrl_pressed and e.keycode==KEY_S:save_record()
+	elif page=="ledger" and e.keycode in [KEY_LEFT,KEY_RIGHT]:
+		turn_sheet(-1 if e.keycode==KEY_LEFT else 1)
 	elif page=="gallery" and e.keycode in [KEY_LEFT,KEY_RIGHT]:
 		browse(1 if e.keycode==KEY_RIGHT else -1)
 	elif page=="play" and e.keycode==KEY_SPACE:advance(1)
@@ -426,6 +460,8 @@ func show_item():
 			cont.stretch_shrink=[3,2,1][detail]
 			viewport3d=SubViewport.new()
 			viewport3d.own_world_3d=true
+			if detail==2:viewport3d.msaa_3d=Viewport.MSAA_4X
+			elif detail==1:viewport3d.msaa_3d=Viewport.MSAA_2X
 			cont.add_child(viewport3d)
 			exhibit=Wharf.new()
 			viewport3d.add_child(exhibit)
@@ -471,6 +507,8 @@ func open_china():
 	if not result is Dictionary or not result.get("ok",false):
 		hint.text="开局未成功，未改动原存档"
 		return
+	camera.clear()
+	baseline.clear()
 	bridge=engine
 	journal.logbook.clear()
 	state=result
@@ -484,14 +522,17 @@ func play():
 	fresh("play")
 	var desk=box(full(ink(layer,INK,12)),true,10)
 	var top=box(desk,false,10)
-	btn(top,"主菜单",home)
+	btn(top,"主菜单",home,94)
 	timebox=label(top,"",20,GOLD,true)
 	timebox.size_flags_horizontal=SIZE_EXPAND_FILL
-	btn(top,"记下本局",save_record)
+	timebox.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	timebox.clip_text=true
+	btn(top,"本邦粮册",open_ledger).tooltip_text="G   比较所属聚落的库存与仓容"
+	btn(top,"记下本局",save_record).tooltip_text="Ctrl + S"
 	btn(top,"聚落详情",toggle_drawer)
-	btn(top,"一季",advance.bind(1))
-	btn(top,"一年",advance.bind(4))
-	btn(top,"十年",advance.bind(40))
+	btn(top,"一季",advance.bind(1),80)
+	btn(top,"一年",advance.bind(4),80)
+	btn(top,"十年",advance.bind(40),80)
 	var body=box(desk,false,12)
 	body.size_flags_vertical=SIZE_EXPAND_FILL
 	var field=box(body,true,8)
@@ -537,7 +578,7 @@ func play():
 		actions.append(action)
 	var harbor=btn(panel,"走访渡口",open_wharf)
 	harbor.name="Harbor"
-	var note=label(panel,"右键拖动，滚轮缩放。\n图上地名与归属均为推演示意。",16,CELADON)
+	var note=label(panel,"右键拖动，滚轮缩放。G 查粮册。\n图上地名与归属均为推演示意。",16,CELADON)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	hint=label(desk,"选择本邦聚落下令。每次推进后可对照存粮和淤积变化。",18,GOLD)
 	hint.clip_text=true
@@ -553,6 +594,8 @@ func play():
 	switch_lens(lens)
 	map.focus(pid)
 	drawer.hide()
+	if not camera.is_empty():
+		map.restore_camera.call_deferred(camera.duplicate())
 	update_time()
 
 func toggle_drawer():
@@ -584,7 +627,8 @@ func open_wharf():
 func update_time():
 	var q=int(state.quarter)
 	var year="公元元年" if q>=24000 else "公元前 %d 年  %s"%[6000-q/4,["春","夏","秋","冬"][q%4]]
-	timebox.text="  %s     ·     %s     /     %d 人     /     淤积 %.1f%%"%[map.polities[actor-1].name_zh,year,state.total_pop,state.siltation_bps/100.0]
+	timebox.text="  %s   ·   %s    /    %d 人    /    淤积 %.1f%%"%[map.polities[actor-1].name_zh,year,state.total_pop,state.siltation_bps/100.0]
+	timebox.tooltip_text=timebox.text
 	map._mat.set_shader_parameter("season_tint",[0.1,0.0,0.26,1.0][q%4])
 
 func select_site(id, reveal=true):
@@ -634,13 +678,23 @@ func advance(count):
 		return
 	var before=state.quarter
 	var stock=map.current[pid].grain
+	var previous={}
+	for key in map.current:
+		if map.current[key].pol==actor:previous[key]=map.current[key].grain
 	var steps=mini(count,24000-int(before))
 	var result=JSON.parse_string(bridge.v4_china_step(steps))
 	if result is Dictionary and result.get("ok",false):journal.logbook.append([0,steps])
 	refresh(result,"")
 	if not blocked and state.quarter>before:
+		baseline=previous
+		interval=int(state.quarter-before)
 		var reason={"yellow_river_diversion_huzi":"黄河改道","yellow_river_diversion_suxukou":"黄河改道","supply_line_interrupted":"军粮中断"}.get(str(state.get("brake")),"")
 		hint.text="%s    推进 %d 季    %s存粮变化 %+.2f 吨"%[reason,state.quarter-before,map.by_id[pid].name_zh,(map.current[pid].grain-stock)/1e6]
+
+		if autosave:
+			if journal.write(bridge,bookmark,actor,pid,lens,state.quarter,journal.AUTO):
+				hint.text+="    ·    已自动保存"
+			else:hint.text+="    ·    自动保存失败，请手动记录"
 
 func refresh(result,receipt):
 	if not result is Dictionary or not result.get("ok",false):
@@ -659,3 +713,96 @@ func refresh(result,receipt):
 	elif receipt!="":
 		hint.text=receipt
 		audio.play_bayin_sfx("sfx_clay_seal_stamp")
+
+const COLUMNS = ["聚落", "人口", "存粮", "仓容", "仓容使用", "存粮变化"]
+const PER_SHEET = 8
+
+func open_ledger():
+	if blocked or page!="play":return
+	ledger_rows.clear()
+	sheet=0
+	sort_index=4
+	descending=false
+	for key in map.current:
+		var site=map.current[key]
+		if site.pol!=actor:continue
+		var cap=int(map.capacities.get(str(key),0))
+		var change=site.grain-baseline.get(key,site.grain)
+		var ratio=float(site.grain)/cap if cap>0 else -1.0
+		ledger_rows.append([map.by_id[key].name_zh,site.pop,site.grain,cap,ratio,change,key])
+	render_ledger()
+
+func sort_by_column(column):
+	descending=not descending if column==sort_index else false
+	sort_index=column
+	sheet=0
+	render_ledger()
+
+func before_site(a,b):
+	if a[sort_index]==b[sort_index]:return a[6]<b[6]
+	return a[sort_index]>b[sort_index] if descending else a[sort_index]<b[sort_index]
+
+func turn_sheet(step):
+	var target=clampi(sheet+step,0,maxi(0,ceili(float(ledger_rows.size())/PER_SHEET)-1))
+	if sheet!=target:
+		sheet=target
+		render_ledger()
+
+func visit_site(site):
+	pid=site
+	lens=9
+	camera.clear()
+	play()
+	drawer.show()
+	map.focus.call_deferred(site,true)
+
+func render_ledger():
+	fresh("ledger")
+	ledger_rows.sort_custom(before_site)
+	var stack=box(full(ink(layer,INK,40)),true,16)
+	var row=box(stack,false)
+	label(row,"本邦粮册     /     "+map_realm(),34,GOLD,true).size_flags_horizontal=SIZE_EXPAND_FILL
+	btn(row,"返回舆图",play,160).grab_focus()
+	var grain=0
+	var capacity=0
+	var change=0
+	for entry in ledger_rows:
+		grain+=entry[2]
+		capacity+=entry[3]
+		change+=entry[5]
+	var summary="共 %d 处     存粮 %.2f 吨     仓容 %.2f 吨"%[ledger_rows.size(),grain/1e6,capacity/1e6]
+	label(stack,summary+("     近 %d 季   %+.2f 吨"%[interval,change/1e6] if not baseline.is_empty() else "     推进后显示存粮变化"),23)
+	var grid=GridContainer.new()
+	grid.columns=7
+	grid.add_theme_constant_override("h_separation",12)
+	grid.add_theme_constant_override("v_separation",10)
+	stack.add_child(grid)
+	for i in COLUMNS.size():
+		var header=btn(grid,COLUMNS[i]+((" ↓" if descending else " ↑") if sort_index==i else ""),sort_by_column.bind(i),135)
+		header.size_flags_horizontal=SIZE_EXPAND_FILL
+		header.disabled=i==5 and baseline.is_empty()
+	label(grid,"",18)
+	for j in range(sheet*PER_SHEET,mini((sheet+1)*PER_SHEET,ledger_rows.size())):
+		var e=ledger_rows[j]
+		var values=[e[0],str(e[1]),"%.2f 吨"%(e[2]/1e6),"%.2f 吨"%(e[3]/1e6),"%.1f%%"%(e[4]*100.0) if e[4]>=0 else "—","%+.2f 吨"%(e[5]/1e6) if baseline.has(e[6]) else "—"]
+		for i in values.size():
+			var tint=GOLD if i==0 else PAPER
+			if i==4 and (e[4]>1 or e[4]<0.25):tint=Color("#ffa57b")
+			if i==5 and e[5]!=0:tint=CELADON if e[5]>0 else Color("#ffa57b")
+			var cell=label(grid,values[i],20,tint)
+			cell.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+			cell.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+			cell.size_flags_vertical=SIZE_EXPAND_FILL
+		btn(grid,"查看",visit_site.bind(e[6]),100)
+	var note=label(stack,"点击列名排序。橙色提示仓容使用低于 25% 或超容。存粮变化按上次推进前后计算。",18,CELADON)
+	note.size_flags_vertical=SIZE_EXPAND_FILL
+	note.vertical_alignment=VERTICAL_ALIGNMENT_BOTTOM
+	var nav=box(stack,false)
+	btn(nav,"上一页",turn_sheet.bind(-1)).disabled=sheet==0
+	var counter=label(nav,"%d  /  %d"%[sheet+1,maxi(1,ceili(float(ledger_rows.size())/PER_SHEET))],20,GOLD)
+	counter.size_flags_horizontal=SIZE_EXPAND_FILL
+	counter.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	btn(nav,"下一页",turn_sheet.bind(1)).disabled=(sheet+1)*PER_SHEET>=ledger_rows.size()
+
+func map_realm():
+	return str(JSON.parse_string(bridge.v4_china_site(ledger_rows[0][6])).realm) if not ledger_rows.is_empty() else "无聚落"

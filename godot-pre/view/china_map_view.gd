@@ -34,6 +34,7 @@ var _hovered_id: int = 0
 var _active_lens: int = 0
 var _zoom: float = 1.0
 var _pan: Vector2 = Vector2.ZERO
+var _last_size := Vector2.ZERO
 var _dragging: bool = false
 var _last_mouse: Vector2 = Vector2.ZERO
 var _rect_node: ColorRect
@@ -78,6 +79,16 @@ func zoom_at(at: Vector2, factor: float):
 	_pan += (at - size * 0.5) * (1.0 / _zoom - 1.0 / old)
 	_sync_view_uniforms()
 
+func camera_state() -> Dictionary:
+	return {"zoom":_zoom,"center":_pan/size} if size.x>0 and size.y>0 else {}
+
+func restore_camera(camera):
+	if camera.is_empty() or size.x<=0 or size.y<=0:return
+	_zoom=clampf(camera.zoom,1.0,6.0)
+	_last_size=size
+	_pan=camera.center*size
+	_sync_view_uniforms()
+
 func reset_view():
 	_zoom = 1.0
 	_pan = Vector2.ZERO
@@ -109,6 +120,7 @@ func _init_luts() -> void:
 func _build_surface() -> void:
 	_mat = ShaderMaterial.new()
 	_mat.shader = MAP_SHADER
+	_mat.set_shader_parameter("paper_tex", preload("res://assets/packs/river_15/brown_mud_leaves_01.jpg"))
 	if ResourceLoader.exists(ID_TEX_PATH):
 		var id_tex: Texture2D = load(ID_TEX_PATH)
 		_mat.set_shader_parameter("province_id_tex", id_tex)
@@ -135,6 +147,9 @@ func _sync_view_uniforms() -> void:
 		return
 	var pan_uv := Vector2.ZERO
 	if size.x > 1.0 and size.y > 1.0:
+		if _last_size.x>0 and _last_size.y>0 and size!=_last_size:
+			_pan *= size / _last_size
+		_last_size=size
 		var bound := size * 0.5
 		_pan = _pan.clamp(-bound, bound)
 		pan_uv = _pan / size
@@ -180,6 +195,7 @@ func apply_binary_delta(packet: PackedByteArray) -> int:
 		var pol := packet.decode_u16(off+4)
 		var ctrl := packet.decode_u16(off+6)
 		if pol < 1 or pol > polities.size() or ctrl > 10000: return 0
+		if packet.decode_s64(off+8)<0 or packet.decode_s64(off+16)<0:return 0
 		incoming[pid] = {"pol":pol, "control":ctrl, "pop":packet.decode_s64(off+8),
 			"grain":packet.decode_s64(off+16), "coin":packet.decode_s64(off+24)}
 	for pid in incoming:

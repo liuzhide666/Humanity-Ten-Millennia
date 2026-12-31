@@ -46,9 +46,12 @@ func run():
 	m.map.focus(m.pid)
 	m.switch_lens(2)
 	await photograph("08-grain")
+	m.advance(4)
+	m.open_ledger()
+	await photograph("09-ledger")
 	m.audio.shutdown()
 	await create_timer(0.75).timeout
 	m.free()
 	await process_frame
 	print("frames=", captured)
-	quit(int(captured != 8))
+	quit(int(captured != 9))

@@ -101,6 +101,7 @@ func run():
 	check(target==m.map.pick_node_at(at),"non-square cursor zoom")
 	m.browse(1)
 	await process_frame
+	check(m.exhibit.get_node("Lake").mesh!=null and m.exhibit.find_children("*","MultiMeshInstance3D",true,false).size()==3,"instanced diorama banks")
 	check(m.exhibit.prop_count()==5 and m.viewport3d.get_parent().stretch_shrink==3,"wharf")
 	for i in 5:
 		m.browse(1)
@@ -140,6 +141,10 @@ func run():
 	bad=pkt.duplicate()
 	bad.encode_u32(48,1001)
 	check(chart.apply_binary_delta(bad)==0,"reject duplicate")
+	for offset in [24,32]:
+		bad=pkt.duplicate()
+		bad.encode_s64(offset,-1)
+		check(chart.apply_binary_delta(bad)==0 and chart.current==before,"reject negative field "+str(offset))
 	m.switch_lens(1)
 	var color=chart._lut_fill_img.get_pixel(233,3)
 	for i in chart.LENS_NAMES.size():m.switch_lens(i)
@@ -158,6 +163,8 @@ func run():
 	check(m.state.quarter==4 and str(m.state.conservation_err_g)=="0","four quarter receipt")
 	m.map.focus(1197)
 	check(m.actions[0].disabled,"foreign node locked")
+	m.map.focus(1197,true)
+	var pos=m.map.camera_state()
 	m.home()
 	m.start_page()
 	m.play()
@@ -166,6 +173,32 @@ func run():
 	await process_frame
 	check(m.map.size.x*m.map.size.y/(m.size.x*m.size.y)>0.65,"collapsed map >65%")
 	if native:
+		check(is_equal_approx(m.map._zoom,pos.zoom) and m.map.camera_state().center.is_equal_approx(pos.center),"resume camera position")
+		var total=0
+		for v in m.map.current.values():
+			if v.pol==m.actor:total+=v.grain
+		m.open_ledger()
+		await process_frame
+		await process_frame
+		bounds(m)
+		var counted=0
+		var differences=0
+		for e in m.ledger_rows:
+			counted+=e[2]
+			differences+=e[5]
+		check(m.ledger_rows.size()==22 and counted==total and differences==total-m.baseline.values().reduce(func(a,b):return a+b,0),"ledger reconciles all domestic stock and deltas")
+		m.sort_by_column(2)
+		check(m.ledger_rows.front()[2]<=m.ledger_rows.back()[2],"ledger order ascending")
+		m.sort_by_column(2)
+		check(m.ledger_rows.front()[2]>=m.ledger_rows.back()[2],"ledger order descending")
+		m.turn_sheet(1)
+		check(m.sheet==1,"ledger pagination")
+		var link=m.ledger_rows[8][6]
+		m.visit_site(link)
+		await process_frame
+		await process_frame
+		check(m.pid==link and m.lens==9 and m.drawer.visible and m.map._zoom>=2.0,"ledger site linked to storage lens")
+		check(m.journal.unpack(m.journal.AUTO)[5]==4,"autosave after advance")
 		m.save_record()
 		var old=m.bridge.v4_china_snapshot_bin()
 		m.bridge=null
@@ -174,20 +207,53 @@ func run():
 		m.read_record()
 		check(m.bridge!=null and m.bridge.v4_china_snapshot_bin()==old,"replay persisted session")
 		check(JSON.parse_string(m.bridge.v4_china_site(site)).capacity==final_site.capacity,"replayed granary capacity")
+		m.autosave=false
+		m.advance(1)
+		check(m.journal.unpack(m.journal.AUTO)[5]==4,"disabling autosave preserves last automatic record")
+		m.save_record()
+		var f=FileAccess.open(m.journal.PATH,FileAccess.READ)
+		var damaged=f.get_var(false)
+		f.close()
+		damaged[3]=1012 if damaged[3]!=1012 else 1013
+		f=FileAccess.open(m.journal.PATH,FileAccess.WRITE)
+		f.store_var(damaged,false)
+		f.close()
+		check(m.journal.restore(m.journal.PATH).is_empty(),"detect valid-range metadata corruption")
+		m.home()
+		m.bridge=null
+		m.read_record()
+		check(m.bridge!=null and m.state.quarter==4,"manual backup recovery")
+		m.advance(2)
+		m.save_record()
+		check(m.journal.unpack(m.journal.PATH+".bak")[5]==4,"resave retains valid backup")
+		check(m.journal.unpack(m.journal.PATH)[5]==6 and m.journal.unpack(m.journal.AUTO)[5]==4,"manual and auto slots independent")
+		var old_format=m.journal.unpack(m.journal.PATH)
+		f=FileAccess.open("user://legacy-test.record",FileAccess.WRITE)
+		f.store_var(old_format,false)
+		f.close()
+		check(not m.journal.restore("user://legacy-test.record").is_empty(),"legacy eight-field record readable")
+		m.home()
+		m.bridge=null
+		m.start_page()
+		await process_frame
+		await process_frame
+		bounds(m)
+		m.read_record(true)
+		check(m.state.quarter==4 and m.bridge.v4_china_snapshot_bin()==old,"continue autosave")
 	m.home()
 	m.gallery()
 	m.idx=4
 	m.show_item()
 	m.favorite()
 	m.audio.shutdown()
-	await create_timer(0.45).timeout
+	await create_timer(0.85).timeout
 	m.free()
 	await process_frame
 	var n=load("res://front/menu.tscn").instantiate()
 	root.add_child(n)
 	check(n.stars==["market"] and not n.motion and n.fps==0 and n.detail==0,"preferences persisted")
 	n.audio.shutdown()
-	await create_timer(0.45).timeout
+	await create_timer(0.85).timeout
 	n.free()
 	await process_frame
 	print("failures=",failures)

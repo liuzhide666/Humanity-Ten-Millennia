@@ -238,7 +238,7 @@ def main() -> None:
                 evidence/"front-render.log", view, timeout=180,
                 bad_pattern=re.compile(r"^\s*(?:FAIL |SCRIPT ERROR:|SHADER ERROR:|(?:USER )?ERROR:)"
                                        r"|ObjectDB instances were leaked", re.M | re.I))
-            if "frames=8" not in render or len(list(frames.glob("*.png"))) != 8:
+            if "frames=9" not in render or len(list(frames.glob("*.png"))) != 9:
                 raise ValueError("Incomplete front-end capture")
         for script, expected in PROBES.items():
             output=run_checked([*root,"--script",f"res://qa/{script}.gd"],evidence/(script+".log"),env,timeout=120)
