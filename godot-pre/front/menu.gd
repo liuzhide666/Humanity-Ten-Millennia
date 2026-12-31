@@ -329,6 +329,8 @@ func start_page():
 		polity.item_selected.connect(func(i):actor=polity.get_item_id(i))
 		b.add_child(polity)
 		var go=btn(b,"开启纪年",open_china)
+		if native_ready() and not ClassDB.class_has_method("HtmWorld","v4_china_step_r2"):
+			label(b,"旧版引擎，使用旧版收成。",17,GOLD)
 		go.grab_focus()
 		if not native_ready():
 			go.disabled=true
@@ -682,8 +684,9 @@ func advance(count):
 	for key in map.current:
 		if map.current[key].pol==actor:previous[key]=map.current[key].grain
 	var steps=mini(count,24000-int(before))
-	var result=JSON.parse_string(bridge.v4_china_step(steps))
-	if result is Dictionary and result.get("ok",false):journal.logbook.append([0,steps])
+	var upgraded=bridge.has_method("v4_china_step_r2")
+	var result=JSON.parse_string(bridge.v4_china_step_r2(steps) if upgraded else bridge.v4_china_step(steps))
+	if result is Dictionary and result.get("ok",false):journal.logbook.append([-2 if upgraded else 0,steps])
 	refresh(result,"")
 	if not blocked and state.quarter>before:
 		baseline=previous

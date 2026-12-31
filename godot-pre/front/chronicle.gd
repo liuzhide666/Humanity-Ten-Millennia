@@ -71,9 +71,13 @@ func replay(saved):
 	if not result is Dictionary or not result.get("ok",false):return {}
 	for record in saved[6]:
 		if not record is Array or record.size()!=2 or not record[0] is int or not record[1] is int:return {}
-		if record[0]==0 and record[1]>=1 and record[1]<=40:
+		if record[0] in [0,-2] and record[1]>=1 and record[1]<=40:
 			if result.quarter>=24000:return {}
-			result=JSON.parse_string(w.v4_china_step(record[1]))
+			if record[0]==-2:
+				if not w.has_method("v4_china_step_r2"):return {}
+				result=JSON.parse_string(w.v4_china_step_r2(record[1]))
+			else:
+				result=JSON.parse_string(w.v4_china_step(record[1]))
 		elif record[0]>=1001 and record[0]<=1216 and record[1] in range(6):
 			result=JSON.parse_string(w.v4_china_order(saved[2],record[0],record[1]))
 		else:return {}

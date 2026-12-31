@@ -695,28 +695,13 @@ impl HtmWorld {
     /// Step the active China 216-node campaign by `1..=40` quarters.
     #[func]
     fn v4_china_step(&mut self, quarters: i64) -> GString {
-        if !(1..=40).contains(&quarters) {
-            return serialize(&serde_json::json!({
-                "ok": false,
-                "error": "quarters must be in 1..=40",
-            }));
-        }
-        let Some(world) = self.v4_china.as_mut() else {
-            return serialize(&serde_json::json!({
-                "ok": false,
-                "error": "V4 China campaign not opened",
-            }));
-        };
-        for _ in 0..(quarters as usize) {
-            if world.quarter >= civ_gameplay_proto::china_campaign_v4::TOTAL_CAMPAIGN_QUARTERS {
-                break;
-            }
-            world.step_quarter();
-            if world.auto_brake_reason.is_some() {
-                break;
-            }
-        }
-        serialize(&v4_china_summary_json(world))
+        self.advance_china(quarters, false)
+    }
+
+    /// R2 reuses the legacy brake, command and accounting logic.
+    #[func]
+    fn v4_china_step_r2(&mut self, quarters: i64) -> GString {
+        self.advance_china(quarters, true)
     }
 
     /// A fixed menu of local orders. Only the simulation may charge or change balances.
@@ -1187,6 +1172,35 @@ fn causal_snapshot_json(
 }
 
 impl HtmWorld {
+    fn advance_china(&mut self, quarters: i64, shanhe: bool) -> GString {
+        if !(1..=40).contains(&quarters) {
+            return serialize(&serde_json::json!({
+                "ok": false,
+                "error": "quarters must be in 1..=40",
+            }));
+        }
+        let Some(world) = self.v4_china.as_mut() else {
+            return serialize(&serde_json::json!({
+                "ok": false,
+                "error": "V4 China campaign not opened",
+            }));
+        };
+        for _ in 0..(quarters as usize) {
+            if world.quarter >= civ_gameplay_proto::china_campaign_v4::TOTAL_CAMPAIGN_QUARTERS {
+                break;
+            }
+            if shanhe {
+                world.step_shanhe();
+            } else {
+                world.step_quarter();
+            }
+            if world.auto_brake_reason.is_some() {
+                break;
+            }
+        }
+        serialize(&v4_china_summary_json(world))
+    }
+
     fn start(&mut self, world_id: GString, seed: GString, expanded: bool) -> bool {
         if self.worker.is_some() {
             return false;

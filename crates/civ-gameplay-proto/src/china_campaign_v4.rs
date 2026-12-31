@@ -356,6 +356,14 @@ pub const CHINA_SCENARIOS: [ScenarioDef; 6] = [
 
 pub const MAX_ACTIVE_SPIES: usize = 32;
 
+fn shanhe_elevation(id: u64) -> i32 {
+    id.checked_sub(1001)
+        .and_then(|offset| usize::try_from(offset).ok())
+        .and_then(|index| CHINA_216_NODES.get(index))
+        .filter(|site| site.id == id)
+        .map_or(0, |site| site.elevation_m.clamp(0, 2000))
+}
+
 /// Full conserved China 216-node campaign world (`6000 BCE – 1 CE`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChinaCampaignV4 {
@@ -448,6 +456,15 @@ impl ChinaCampaignV4 {
 
     /// Advances one atomic quarter (`0.25 yr`), conserving tax, grain, population, and spy decay.
     pub fn step_quarter(&mut self) {
+        self.advance_season(false);
+    }
+
+    /// R2 production curve. Legacy journal entries still use step_quarter.
+    pub fn step_shanhe(&mut self) {
+        self.advance_season(true);
+    }
+
+    fn advance_season(&mut self, shanhe: bool) {
         self.auto_brake_reason = None;
         let season = self.quarter % 4;
         let is_winter = season == 3;
@@ -468,7 +485,18 @@ impl ChinaCampaignV4 {
 
         for node in &mut self.nodes {
             let pop = i128::from(node.age.total());
-            let per_capita_harvest = if season == 2 { 16_000_i128 } else { 4_500_i128 };
+            // Balancing units in grams, not historical yield estimates.
+            // With old yields, even 100% fertility and zero salt produced
+            // only 23,600 g after tax against 26,000 g of annual demand.
+            let per_capita_harvest = match (shanhe, season) {
+                (false, 2) => 16_000_i128,
+                (false, _) => 4_500,
+                (true, 2) => {
+                    let meters = shanhe_elevation(node.id);
+                    32_800 - 3 * i128::from(meters)
+                }
+                (true, _) => 5_600,
+            };
             let harvest_base = (pop * per_capita_harvest * i128::from(node.soil_bps)) / 10_000;
             let sal_penalty = (harvest_base * i128::from(node.salinity_bps.min(5_000))) / 10_000;
             let gross_harvest = (harvest_base - sal_penalty)

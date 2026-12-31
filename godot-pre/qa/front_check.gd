@@ -227,7 +227,10 @@ func run():
 		m.save_record()
 		check(m.journal.unpack(m.journal.PATH+".bak")[5]==4,"resave retains valid backup")
 		check(m.journal.unpack(m.journal.PATH)[5]==6 and m.journal.unpack(m.journal.AUTO)[5]==4,"manual and auto slots independent")
-		var old_format=m.journal.unpack(m.journal.PATH)
+		var legacy=ClassDB.instantiate("HtmWorld")
+		legacy.v4_china_open(0)
+		legacy.v4_china_step(4)
+		var old_format=[41519,0,1,1001,0,4,[[0,4]],legacy.v4_china_snapshot_bin()]
 		f=FileAccess.open("user://legacy-test.record",FileAccess.WRITE)
 		f.store_var(old_format,false)
 		f.close()
