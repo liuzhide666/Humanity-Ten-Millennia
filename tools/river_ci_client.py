@@ -217,6 +217,10 @@ def main() -> None:
         import_log = run_checked([*root,"--import"],evidence/"import.log",env,timeout=900,bad_pattern=IMPORT_BAD)
         if IMPORT_BAD.search(strip_ansi(import_log)):
             raise RuntimeError("import.log contains unexpected WARNING/ERROR lines")
+        front = run_checked([*root, "--script", "res://qa/front_check.gd", "--", "--native"],
+                            evidence/"front-native.log", env, timeout=120)
+        if "failures=0" not in front or "PASS native costs" not in front or "TEST DOUBLE" in front:
+            raise ValueError("Missing V4.1519 native command evidence")
         for script, expected in PROBES.items():
             output=run_checked([*root,"--script",f"res://qa/{script}.gd"],evidence/(script+".log"),env,timeout=120)
             if not all(needle in output for needle in expected):

@@ -32,49 +32,40 @@ def sha256_file(path: Path) -> str:
 def build_china_maps(meta: dict) -> dict:
     OUT_MAP.mkdir(parents=True, exist_ok=True)
     nodes = meta["nodes"]
-    # Build coarse 512x256 Voronoi + organic jitter, then nearest-upscale 8x to exact 4096x2048
-    cw, ch = 512, 256
-    yy, xx = np.mgrid[0:ch, 0:cw].astype(np.float32)
-    u = (xx + 0.5) / cw
-    v = (yy + 0.5) / ch
+    # Both seeds and sample points must use the same continuous warp.
+    # Generate the *data* LUT at physical resolution in bounded row tiles.
+    def project(u, v):
+        return (u + 0.005*np.sin(v*31+u*14) + 0.0014*np.sin(v*114-u*38),
+                v + 0.005*np.cos(u*37-v*17) + 0.0016*np.cos(u*110+v*51))
 
-    # Deterministic organic shoreline/domain warp so borders feel natural, not straight hexagons
-    warp_x = 0.012 * np.sin(v * 23.0 + u * 7.0) + 0.006 * np.cos(u * 41.0 - v * 17.0)
-    warp_y = 0.012 * np.cos(u * 19.0 - v * 11.0) + 0.006 * np.sin(v * 37.0 + u * 13.0)
-    uw = np.clip(u + warp_x, 0.0, 1.0)
-    vw = np.clip(v + warp_y, 0.0, 1.0)
+    nx, ny = project(*(np.asarray([n[k] for n in nodes], dtype=np.float32) for k in ("u", "v")))
+    nids = np.array([n["id"] for n in nodes], dtype=np.uint16)
+    nelev = np.array([n["elevation_m"] for n in nodes], dtype=np.float32)
 
-    nx = np.array([float(n["u"]) for n in nodes], dtype=np.float32)
-    ny = np.array([float(n["v"]) for n in nodes], dtype=np.float32)
-    nids = np.array([int(n["id"]) for n in nodes], dtype=np.uint16)
-    nelev = np.array([float(n.get("elevation_m", 200)) for n in nodes], dtype=np.float32)
+    def lookup(width, height, start, stop):
+        yy, xx = np.mgrid[start:stop, :width].astype(np.float32)
+        u,v = project((xx+0.5)/width, (yy+0.5)/height)
+        best = np.full(u.shape, np.inf, dtype=np.float32)
+        idx = np.zeros(u.shape, dtype=np.uint16)
+        for i,(x,y) in enumerate(zip(nx,ny)):
+            d = (u-x)**2 + ((v-y)*0.72)**2
+            idx[d < best] = i
+            np.minimum(best,d,out=best)
+        sea = (u > 0.78 + 0.09*np.sin(v*9)) & (v > 0.44-0.14*(u-0.78)) & (best > 0.0022)
+        sea |= (u > 0.90) & (v > 0.25) & (best > 0.0018)
+        return u,v,idx,sea
 
-    # Chunked nearest-neighbor Voronoi (fast, low memory)
-    best_dist = np.full((ch, cw), 1e9, dtype=np.float32)
-    second_dist = np.full((ch, cw), 1e9, dtype=np.float32)
-    best_idx = np.zeros((ch, cw), dtype=np.int32)
-    for i in range(len(nodes)):
-        d2 = (uw - nx[i]) ** 2 + ((vw - ny[i]) * 0.72) ** 2
-        closer = d2 < best_dist
-        second_dist = np.where(closer, best_dist, np.minimum(second_dist, d2))
-        best_dist = np.where(closer, d2, best_dist)
-        best_idx = np.where(closer, i, best_idx)
-
-    # Ocean mask on far southeast coast
-    ocean_mask = (uw > 0.78 + 0.09 * np.sin(vw * 9.0)) & (vw > 0.44 - 0.14 * (uw - 0.78)) & (best_dist > 0.0022)
-    ocean_mask |= (uw > 0.90) & (vw > 0.25) & (best_dist > 0.0018)
-
-    # Encode 16-bit ID into RG8 (R = low byte, G = high byte, 0 = sea)
-    pid_grid = nids[best_idx].copy()
-    pid_grid[ocean_mask] = 0
-
-    rg_small = np.zeros((ch, cw, 3), dtype=np.uint8)
-    rg_small[..., 0] = (pid_grid & 0xFF).astype(np.uint8)
-    rg_small[..., 1] = ((pid_grid >> 8) & 0xFF).astype(np.uint8)
-    rg_small[..., 2] = 0
-    id_img = Image.fromarray(rg_small, mode="RGB").resize((4096, 2048), resample=Image.NEAREST)
+    rg = np.zeros((2048,4096,3),dtype=np.uint8)
+    for y in range(0,2048,64):
+        _,_,indices,sea = lookup(4096,2048,y,y+64)
+        ids = nids[indices]
+        ids[sea] = 0
+        rg[y:y+64,:,0] = ids & 255
+        rg[y:y+64,:,1] = ids >> 8
     id_path = OUT_MAP / "province_id_rg8.png"
-    id_img.save(id_path, format="PNG", compress_level=6)
+    Image.fromarray(rg).save(id_path, compress_level=6)
+    cw, ch = 1024, 512
+    uw,vw,best_idx,ocean_mask = lookup(cw,ch,0,ch)
 
     # Elevation DEM (4096x2048): smooth macro Chinese topography + node elevations
     elev = nelev[best_idx] * 0.55
@@ -143,7 +134,7 @@ def build_matte_atlases_manifest() -> Path:
             {"id": "atlas_ceramic_lacquer", "resolution": 2048, "channels": "ORM+RGTC", "slots": ["terracotta_unbaked", "lacquer_chu_black_red"]},
             {"id": "atlas_bronze_jade", "resolution": 2048, "channels": "ORM+RGTC", "slots": ["patinated_bronze_ding", "mineral_azurite_stone"]},
             {"id": "atlas_terrain_river", "resolution": 2048, "channels": "ORM+RGTC", "slots": ["rammed_earth_loess", "mineral_azurite_stone"]},
-            {"id": "atlas_han_roof_tile", "resolution": 2048, "channels": "ORM+RGTC", "status": "procedural_spec", "slots": ["grey_brick_han", "raw_timber_cedar"]},
+            {"id": "atlas_han_roof_tile", "status": "procedural_spec", "resolution": 2048, "channels": "ORM+RGTC", "slots": ["grey_brick_han", "raw_timber_cedar"]},
         ],
     }
     path = OUT_ATLAS / "atlases_manifest.json"

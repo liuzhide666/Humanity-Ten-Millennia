@@ -29,6 +29,7 @@ func _setup_lighting_and_ground() -> void:
 	sun.light_energy = 1.15
 	sun.light_color = Color("#F5ECDC")
 	sun.shadow_enabled = false
+	sun.name = "Afternoon"
 	add_child(sun)
 
 	var ground := MeshInstance3D.new()
@@ -36,7 +37,9 @@ func _setup_lighting_and_ground() -> void:
 	pm.size = Vector2(28.0, 24.0)
 	ground.mesh = pm
 	var gm := StandardMaterial3D.new()
-	gm.albedo_color = Color("#9B8059")
+	gm.albedo_color = Color("#e5cfab")
+	gm.albedo_texture = load("res://assets/packs/river_15/aerial_grass_rock.jpg")
+	gm.uv1_scale = Vector3(3, 3, 1)
 	gm.roughness = 0.90
 	gm.metallic = 0.0
 	ground.material_override = gm
@@ -52,6 +55,14 @@ func _setup_lighting_and_ground() -> void:
 	wmat.roughness = 0.72
 	wmat.metallic = 0.0
 	water.material_override = wmat
+	var sky := WorldEnvironment.new()
+	sky.environment = Environment.new()
+	sky.environment.background_mode = Environment.BG_COLOR
+	sky.environment.background_color = Color("#1b312f")
+	sky.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	sky.environment.ambient_light_color = Color("#e0e7eb")
+	sky.environment.ambient_light_energy = 0.48
+	add_child(sky)
 	add_child(water)
 
 func _setup_camera() -> void:

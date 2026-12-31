@@ -6,7 +6,9 @@ use civ_core::{
 use civ_gameplay_proto::{
     causal_world::{CausalCommand, StrategyWorldV2},
     china_campaign_v4::{CHINA_BOOKMARKS, ChinaCampaignV4},
-    china_topo_216::{ChinaNodeState, encode_china_dirty_delta, encode_china_nodes_binary},
+    china_topo_216::{
+        ChinaNodeState, V4AtomicOp, encode_china_dirty_delta, encode_china_nodes_binary,
+    },
     epoch_campaign::EpochState,
 };
 use civ_protocol::{
@@ -706,9 +708,68 @@ impl HtmWorld {
             }));
         };
         for _ in 0..(quarters as usize) {
+            if world.quarter >= civ_gameplay_proto::china_campaign_v4::TOTAL_CAMPAIGN_QUARTERS {
+                break;
+            }
             world.step_quarter();
+            if world.auto_brake_reason.is_some() {
+                break;
+            }
         }
         serialize(&v4_china_summary_json(world))
+    }
+
+    /// A fixed menu of local orders. Only the simulation may charge or change balances.
+    #[func]
+    fn v4_china_order(&mut self, actor: i64, site: i64, action: i64) -> GString {
+        let Some(world) = self.v4_china.as_mut() else {
+            return serialize(&serde_json::json!({"ok": false, "error": "no campaign"}));
+        };
+        let (Ok(owner), Ok(pid)) = (u16::try_from(actor), u64::try_from(site)) else {
+            return serialize(&serde_json::json!({"ok": false, "error": "bad address"}));
+        };
+        let Some(index) = world.nodes.iter().position(|n| n.id == pid) else {
+            return serialize(&serde_json::json!({"ok": false, "error": "unknown node"}));
+        };
+        let op = match action {
+            0 => V4AtomicOp::SoilFertility,
+            1 => V4AtomicOp::GranaryBuild,
+            2 => V4AtomicOp::SalinityFlush,
+            3 => V4AtomicOp::DikeReinforce,
+            4 => V4AtomicOp::CorveeDraft,
+            5 => V4AtomicOp::PriceStabilize,
+            _ => return serialize(&serde_json::json!({"ok": false, "error": "bad order"})),
+        };
+        if world.quarter >= civ_gameplay_proto::china_campaign_v4::TOTAL_CAMPAIGN_QUARTERS {
+            return serialize(&serde_json::json!({"ok": false, "error": "campaign ended"}));
+        }
+        match world.execute_op(op, owner, index, 0) {
+            Ok(()) => serialize(&v4_china_summary_json(world)),
+            Err(error) => serialize(&serde_json::json!({"ok": false, "error": error})),
+        }
+    }
+
+    #[func]
+    fn v4_china_site(&self, site: i64) -> GString {
+        let Some(world) = self.v4_china.as_ref() else {
+            return serialize(&serde_json::json!({"ok": false}));
+        };
+        let Ok(pid) = u64::try_from(site) else {
+            return serialize(&serde_json::json!({"ok": false}));
+        };
+        let Some(node) = world.nodes.iter().find(|n| n.id == pid) else {
+            return serialize(&serde_json::json!({"ok": false}));
+        };
+        let Some(pol) = world.polities.get(&node.polity_id) else {
+            return serialize(&serde_json::json!({"ok": false}));
+        };
+        serialize(&serde_json::json!({
+            "ok": true, "owner": node.polity_id, "realm": pol.name_zh,
+            "soil": node.soil_bps, "salt": node.salinity_bps,
+            "capacity": node.granary_cap_g, "agriculture": pol.agrarian_bps,
+            "edicts": pol.edicts_remaining, "corvee": pol.corvee_pool,
+            "treasury": pol.treasury_coin
+        }))
     }
 
     /// Read-only JSON summary for the active China 216-node campaign.
@@ -752,6 +813,7 @@ fn v4_china_summary_json(world: &ChinaCampaignV4) -> serde_json::Value {
         "quarter": world.quarter,
         "era": format!("{:?}", world.era()),
         "nodes_count": world.nodes.len(),
+        "capacities": world.nodes.iter().map(|n| (n.id, n.granary_cap_g)).collect::<std::collections::BTreeMap<_, _>>(),
         "polities_count": world.polities.len(),
         "total_pop": world.total_population(),
         "total_grain_g": world.total_grain_g().to_string(),
@@ -760,6 +822,7 @@ fn v4_china_summary_json(world: &ChinaCampaignV4) -> serde_json::Value {
         "siltation_bps": world.siltation_bps,
         "megaprojects_count": world.megaprojects.len(),
         "active_spies": world.spies.len(),
+        "brake": world.auto_brake_reason,
     })
 }
 

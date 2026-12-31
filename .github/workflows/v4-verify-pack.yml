@@ -1,4 +1,4 @@
-name: V4.0 Verify & Package (No Release)
+name: V4.1519 Verify & Package (No Release)
 
 on:
   push:
@@ -101,6 +101,7 @@ jobs:
           "$PYBIN" -B tools/prose_slop_linter.py --self-test
           "$PYBIN" -B tools/v4_ci_gates.py --self-test
           "$PYBIN" -B tools/v4_ci_gates.py --check-all
+          "$PYBIN" -B tools/check_province_picking.py
           "$PYBIN" -B tools/verify_bayin_audio.py
           "$PYBIN" -B tools/verify_ssim.py --self-test
 
@@ -113,7 +114,7 @@ jobs:
       - name: Export Godot 4.7.2 package and run smoke proofs (no Release)
         run: |
           set -euo pipefail
-          pkg="dist/HTM_V4.0-rc1_${{ matrix.platform }}"
+          pkg="dist/HTM_V4.1519_${{ matrix.platform }}"
           "$PYBIN" -B tools/river_ci_client.py godot-pre staging/binaries staging/evidence --export-run --extra-assets staging/extra-assets --package-out "$pkg"
           cp staging/binaries/civ-headless${{ matrix.ext }} "$pkg/"
           cp staging/binaries/civ-vault${{ matrix.ext }} "$pkg/"
@@ -127,14 +128,14 @@ jobs:
           cp godot-pre/assets/packs/bayin_audio/audio_bayin_manifest.json godot-pre/assets/packs/bayin_audio/CREDITS.md "$pkg/bayin_audio/"
           "$PYBIN" - <<'PY'
           import hashlib, pathlib, zipfile
-          pkg = pathlib.Path("dist/HTM_V4.0-rc1_${{ matrix.platform }}")
-          out = pathlib.Path("dist/HTM_V4.0-rc1_${{ matrix.platform }}.zip")
+          pkg = pathlib.Path("dist/HTM_V4.1519_${{ matrix.platform }}")
+          out = pathlib.Path("dist/HTM_V4.1519_${{ matrix.platform }}.zip")
           with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
               for f in sorted(pkg.rglob("*")):
                   if f.is_file():
                       zf.write(f, f.relative_to(pkg.parent))
           h = hashlib.sha256(out.read_bytes()).hexdigest()
-          pathlib.Path("dist/HTM_V4.0-rc1_${{ matrix.platform }}.zip.sha256").write_text(f"{h}  {out.name}\n", encoding="utf-8")
+          pathlib.Path("dist/HTM_V4.1519_${{ matrix.platform }}.zip.sha256").write_text(f"{h}  {out.name}\n", encoding="utf-8")
           unpacked = sum(f.stat().st_size for f in pkg.rglob("*") if f.is_file())
           print(f"PACKAGED {out.name} zip={out.stat().st_size} bytes unpacked={unpacked} bytes sha256={h}")
           PY
@@ -142,7 +143,7 @@ jobs:
       - name: Upload native binaries artifact
         uses: actions/upload-artifact@v4
         with:
-          name: v40-rc1-binaries-${{ matrix.platform }}
+          name: v41519-binaries-${{ matrix.platform }}
           path: |
             staging/binaries/
             staging/binaries.sha256
@@ -152,10 +153,10 @@ jobs:
       - name: Upload packaged candidate artifact (NO Release published)
         uses: actions/upload-artifact@v4
         with:
-          name: HTM_V4.0-rc1_${{ matrix.platform }}
+          name: HTM_V4.1519_${{ matrix.platform }}
           path: |
-            dist/HTM_V4.0-rc1_${{ matrix.platform }}.zip
-            dist/HTM_V4.0-rc1_${{ matrix.platform }}.zip.sha256
+            dist/HTM_V4.1519_${{ matrix.platform }}.zip
+            dist/HTM_V4.1519_${{ matrix.platform }}.zip.sha256
           if-no-files-found: error
           retention-days: 14
 
@@ -163,6 +164,6 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
-          name: v40-rc1-evidence-${{ matrix.platform }}
+          name: v41519-evidence-${{ matrix.platform }}
           path: staging/evidence/
           retention-days: 14

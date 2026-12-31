@@ -1,11 +1,11 @@
 config_version=5
 
 [application]
-config/name="文明纪元：人类万年史 V4.0 中国封建演进 · 候选版"
-config/version="4.0.0-rc1"
+config/name="人类纪元 V4.1519 · 山河长卷"
+config/version="4.1519"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="HTM Map First Dev 02"
-run/main_scene="res://preview.tscn"
+run/main_scene="res://front/menu.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/description="文明纪元：人类万年史 · 公元前6000年至公元元年中国216节点大战略（2,120条升级项，含V3.1 64节点与540项第一阶段核心）"
 

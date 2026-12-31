@@ -10,6 +10,7 @@ uniform sampler2D lut_state_tex : filter_nearest, repeat_disable;
 uniform vec2 tex_size = vec2(4096.0, 2048.0);
 uniform float lens_mix : hint_range(0.0, 1.0) = 0.0;
 uniform float season_tint : hint_range(0.0, 1.0) = 0.0;
+uniform int detail = 1;
 uniform float time_sec = 0.0;
 uniform float zoom_scale = 1.0;
 uniform vec2 pan_uv = vec2(0.0, 0.0);
@@ -48,10 +49,17 @@ void fragment() {
 			// Hillshade relief modulation (mineral matte stone/water wash aesthetic)
 			vec2 dx = vec2(1.0 / tex_size.x, 0.0);
 			vec2 dy = vec2(0.0, 1.0 / tex_size.y);
+			float shade = 0.92;
+			if (detail > 0) {
 			float h_x = texture(dem_height_tex, map_uv + dx).r - texture(dem_height_tex, map_uv - dx).r;
 			float h_y = texture(dem_height_tex, map_uv + dy).r - texture(dem_height_tex, map_uv - dy).r;
-			float shade = clamp(0.88 + (-h_x * 9.0 + -h_y * 6.0), 0.58, 1.12);
+			shade = clamp(0.88 + (-h_x * 9.0 + -h_y * 6.0), 0.58, 1.12);
 
+			if (detail == 2) {
+				float contour = abs(fract(elev * 24.0) - 0.5);
+				shade *= 0.92 + 0.08 * smoothstep(0.0, 0.09, contour);
+			}
+			}
 			// Subtle seasonal wash (GLSL ES 3.0 safe edge0 < edge1)
 			float north_frost = (1.0 - smoothstep(0.15, 0.62, map_uv.y)) * season_tint * 0.24;
 			vec3 base = mix(vec3(0.659, 0.529, 0.353), fill_col.rgb, clamp(0.55 + lens_mix * 0.45, 0.0, 1.0));
@@ -66,9 +74,9 @@ void fragment() {
 
 			// 4-neighbor exact hairline border inside fragment shader
 			int p_r = decode_pid(map_uv + dx);
-			int p_l = decode_pid(map_uv - dx);
+			int p_l = detail > 0 ? decode_pid(map_uv - dx) : pid;
 			int p_u = decode_pid(map_uv - dy);
-			int p_d = decode_pid(map_uv + dy);
+			int p_d = detail > 0 ? decode_pid(map_uv + dy) : pid;
 			float is_edge = (p_r != pid || p_l != pid || p_u != pid || p_d != pid) ? 1.0 : 0.0;
 			base = mix(base, color_ink, is_edge * 0.65);
 

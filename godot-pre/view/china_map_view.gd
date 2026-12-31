@@ -12,10 +12,15 @@ const ID_TEX_PATH := "res://assets/packs/china_map/province_id_rg8.png"
 const DEM_TEX_PATH := "res://assets/packs/china_map/dem_height.png"
 const FLOW_TEX_PATH := "res://assets/packs/china_map/flow_bathymetry.png"
 
-const LENS_NAMES := [
-	"政区", "控制", "隐漏", "粮价", "水文",
-	"关隘", "矿盐", "户籍", "儒法", "兵势",
-]
+const LENS_NAMES := ["政区", "控制", "存粮", "户口", "高程", "关隘", "矿盐", "津渡", "地方钱库", "仓储"]
+var capacities := {}
+var labels: Control
+var current: Dictionary = {}
+var by_id: Dictionary = {}
+var polities: Array = []
+var motion := true
+var detail := 1
+var elapsed := 0.0
 
 var _nodes: Array = []
 var _id_image: Image
@@ -39,7 +44,44 @@ func _ready() -> void:
 	_load_meta()
 	_init_luts()
 	_build_surface()
-	set_process(true)
+	labels = preload("res://front/place_names.gd").new()
+	add_child(labels)
+	resized.connect(_sync_view_uniforms)
+	mouse_exited.connect(_leave)
+	set_lens(0)
+
+func _leave():
+	_hovered_id = 0
+	_refresh_state_lut()
+	node_hovered.emit(0)
+
+func quality(level: int, animate: bool):
+	detail = clampi(level, 0, 2)
+	motion = animate
+	_mat.set_shader_parameter("detail", detail)
+	set_process(motion and detail != 0)
+
+func focus(pid: int, center := false):
+	if not by_id.has(pid): return
+	_selected_id = pid
+	if center:
+		var n: Dictionary = by_id[pid]
+		_pan = (Vector2(0.5,0.5) - Vector2(n.u,n.v)) * size
+		_zoom = maxf(_zoom, 2.1)
+		_sync_view_uniforms()
+	_refresh_state_lut()
+	node_selected.emit(pid)
+
+func zoom_at(at: Vector2, factor: float):
+	var old := _zoom
+	_zoom = clampf(_zoom * factor, 1.0, 6.0)
+	_pan += (at - size * 0.5) * (1.0 / _zoom - 1.0 / old)
+	_sync_view_uniforms()
+
+func reset_view():
+	_zoom = 1.0
+	_pan = Vector2.ZERO
+	_sync_view_uniforms()
 
 func _load_meta() -> void:
 	if not FileAccess.file_exists(META_PATH):
@@ -47,6 +89,8 @@ func _load_meta() -> void:
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(META_PATH))
 	if parsed is Dictionary:
 		_nodes = parsed.get("nodes", [])
+		polities = parsed.get("initial_polities", [])
+		for n in _nodes: by_id[int(n.id)] = n
 
 func _init_luts() -> void:
 	_lut_fill_img = Image.create(256, 16, false, Image.FORMAT_RGBA8)
@@ -86,16 +130,23 @@ func _build_surface() -> void:
 	_refresh_state_lut()
 
 func _sync_view_uniforms() -> void:
+	if labels: labels.queue_redraw()
 	if _mat == null:
 		return
 	var pan_uv := Vector2.ZERO
 	if size.x > 1.0 and size.y > 1.0:
-		pan_uv = Vector2(_pan.x / size.x, _pan.y / size.y)
+		var bound := size * 0.5
+		_pan = _pan.clamp(-bound, bound)
+		pan_uv = _pan / size
 	_mat.set_shader_parameter("zoom_scale", _zoom)
 	_mat.set_shader_parameter("pan_uv", pan_uv)
 
 func _process(delta: float) -> void:
-	_time_acc += delta
+	if not is_visible_in_tree(): return
+	elapsed += delta
+	if elapsed < 1.0 / (30.0 if detail == 2 else 15.0): return
+	_time_acc += elapsed
+	elapsed = 0.0
 	if _mat != null:
 		_mat.set_shader_parameter("time_sec", _time_acc)
 
@@ -118,25 +169,24 @@ func apply_binary_delta(packet: PackedByteArray) -> int:
 	var magic: String = packet.slice(0, 8).get_string_from_ascii()
 	if magic != "HTMV4BIN":
 		return 0
-	var count: int = packet.decode_u32(8)
-	var offset: int = 16
-	var applied: int = 0
-	for _i in range(count):
-		if offset + 32 > packet.size():
-			break
-		var pid: int = packet.decode_u32(offset)
-		var pol: int = packet.decode_u16(offset + 4)
-		var ctrl_bps: int = packet.decode_u16(offset + 6)
-		offset += 32
-		if _active_lens == 1:
-			var t: float = clampf(float(ctrl_bps) / 10000.0, 0.0, 1.0)
-			_set_lut_pixel(_lut_fill_img, pid, Color("#3B6275").lerp(Color("#E7BF73"), t))
-		else:
-			_set_lut_pixel(_lut_fill_img, pid, _polity_color(pol))
-		applied += 1
-	if applied > 0 and _lut_fill_tex != null:
-		_lut_fill_tex.update(_lut_fill_img)
-	return applied
+	var count := packet.decode_u32(8)
+	if packet.decode_u32(12) != 1 or count > by_id.size() or packet.size() != 16 + 32*count:
+		return 0
+	var incoming := {}
+	for i in count:
+		var off := 16 + 32*i
+		var pid := packet.decode_u32(off)
+		if not by_id.has(pid) or incoming.has(pid): return 0
+		var pol := packet.decode_u16(off+4)
+		var ctrl := packet.decode_u16(off+6)
+		if pol < 1 or pol > polities.size() or ctrl > 10000: return 0
+		incoming[pid] = {"pol":pol, "control":ctrl, "pop":packet.decode_s64(off+8),
+			"grain":packet.decode_s64(off+16), "coin":packet.decode_s64(off+24)}
+	for pid in incoming:
+		current[pid] = incoming[pid]
+		_set_lut_pixel(_lut_fill_img, pid, _lens_color(by_id[pid],_active_lens))
+	if count > 0: _lut_fill_tex.update(_lut_fill_img)
+	return count
 
 func pick_node_at(local_pos: Vector2) -> int:
 	if _id_image == null or size.x <= 1.0 or size.y <= 1.0:
@@ -155,12 +205,10 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			_zoom = clampf(_zoom * 1.15, 0.85, 6.0)
-			_sync_view_uniforms()
+			zoom_at(mb.position, 1.15)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			_zoom = clampf(_zoom / 1.15, 0.85, 6.0)
-			_sync_view_uniforms()
-		elif mb.button_index == MOUSE_BUTTON_MIDDLE:
+			zoom_at(mb.position, 1.0/1.15)
+		elif mb.button_index in [MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]:
 			_dragging = mb.pressed
 			_last_mouse = mb.position
 		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
@@ -173,8 +221,8 @@ func _gui_input(event: InputEvent) -> void:
 					wharf_requested.emit(pid)
 	elif event is InputEventMouseMotion:
 		var mm: InputEventMouseMotion = event
-		if _dragging:
-			_pan = (_pan + (mm.position - _last_mouse)).clamp(Vector2(-size.x * 0.5, -size.y * 0.5), Vector2(size.x * 0.5, size.y * 0.5))
+		if _dragging and mm.button_mask & (MOUSE_BUTTON_MASK_MIDDLE | MOUSE_BUTTON_MASK_RIGHT):
+			_pan = (_pan + (mm.position - _last_mouse)/_zoom).clamp(Vector2(-size.x * 0.5, -size.y * 0.5), Vector2(size.x * 0.5, size.y * 0.5))
 			_last_mouse = mm.position
 			_sync_view_uniforms()
 		else:
@@ -185,6 +233,7 @@ func _gui_input(event: InputEvent) -> void:
 				node_hovered.emit(hpid)
 
 func _refresh_state_lut() -> void:
+	if labels: labels.queue_redraw()
 	if _lut_state_img == null or _lut_state_tex == null:
 		return
 	_lut_state_img.fill(Color(0.0, 0.0, 0.0, 1.0))
@@ -205,11 +254,24 @@ func _polity_color(pol_id: int) -> Color:
 		Color("#8E6E46"), Color("#567468"), Color("#7D5242"), Color("#4D6C7C"),
 		Color("#8C7A47"), Color("#6B5F70"), Color("#4F7358"), Color("#99614C"),
 	]
-	return PALETTE[absi(pol_id) % PALETTE.size()]
+	var c: Color = PALETTE[absi(pol_id) % PALETTE.size()]
+	return c if pol_id <= 8 else c.lightened(0.32)
 
 func _lens_color(n: Dictionary, lens: int) -> Color:
 	var elev: float = clampf(float(n.get("elevation_m", 200)) / 3600.0, 0.0, 1.0)
+	var d: Dictionary = current.get(int(n.id), {})
+	if d.is_empty() and lens in [1,2,3,8]: return Color("#75736c")
 	match lens:
+		1: return Color("#3B6275").lerp(Color("#E7BF73"),d.control/10000.0)
+		2: return Color("#b5573e").lerp(Color("#498f83"),clampf(d.grain/32000000.0,0,1))
+		3: return Color("#45516e").lerp(Color("#f2c569"),clampf(d.pop/900.0,0,1))
+		7: return Color("#70bbb7") if n.is_river_port else Color("#806e55")
+		8: return Color("#544457").lerp(Color("#f6c77e"),clampf(d.coin/1200.0,0,1))
+		9:
+			var cap = capacities.get(str(int(n.id)),0)
+			if cap <= 0 or d.is_empty(): return Color("#79766d")
+			if d.grain > cap: return Color("#ffc46d")
+			return Color("#9c4536").lerp(Color("#4ba590"),clampf(float(d.grain)/cap,0,1))
 		4:
 			return Color("#3A6970").lerp(Color("#A8875A"), elev)
 		5:
@@ -221,4 +283,4 @@ func _lens_color(n: Dictionary, lens: int) -> Color:
 				return Color("#EAE0C8")
 			return Color("#7E725E")
 		_:
-			return _polity_color(int(n.get("initial_polity_id", 1)))
+			return _polity_color(int(d.get("pol",n.initial_polity_id)))
