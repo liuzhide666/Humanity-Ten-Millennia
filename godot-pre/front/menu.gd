@@ -64,6 +64,7 @@ func _ready():
 		audio.free()
 		legacy.call_deferred()
 		return
+	look.font_prefix = "res://front/HTMShanhe"
 	theme = look.make_theme()
 	if config.load(DATA) == OK:
 		detail = option("detail")

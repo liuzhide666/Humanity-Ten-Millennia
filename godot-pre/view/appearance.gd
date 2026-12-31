@@ -10,6 +10,7 @@ const IX_RULE := 5
 const IX_SELECTED := 6
 const IX_ALERT := 7
 
+var font_prefix := ROOT + "fonts/HTMValley"
 var high_contrast := false
 var fonts := {}
 var icons := {}
@@ -25,7 +26,7 @@ func font(key: String) -> Font:
 	if fonts.has(key):
 		return fonts[key]
 	var kind := "Serif" if key == "title" else "Sans"
-	var path := ROOT + "fonts/HTMValley%s.otf" % kind
+	var path := font_prefix + kind + ".otf"
 	var file_font: Font = load(path) if ResourceLoader.exists(path) else null
 	if file_font == null:
 		var fallback := SystemFont.new()

@@ -61,6 +61,9 @@ func run():
 	await process_frame
 	await process_frame
 	check(buttons(m)==["开始游戏","设置","画廊"],"three home buttons")
+	for key in ["title","body"]:
+		var face = m.look.font(key)
+		check(face.resource_path.begins_with("res://front/HTMShanhe") and face.has_char("廊".unicode_at(0)) and face.has_char("粜".unicode_at(0)),key+" shipped CJK font")
 	bounds(m)
 	m.settings()
 	m.set_option("fps",0)
