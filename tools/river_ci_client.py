@@ -221,6 +221,11 @@ def main() -> None:
                             evidence/"front-native.log", env, timeout=120)
         if "PASS 3D ford loaded" not in front or "PASS expansion changes architecture" not in front or "PASS R3 relay and production replay" not in front or "failures=0" not in front or "PASS native costs" not in front or "TEST DOUBLE" in front:
             raise ValueError("Missing V4.1519 native command evidence")
+        aid = run_checked([*root, "--script", "res://qa/front_aid.gd"],
+                          evidence/"front-aid.log", dict(env, HTM_TEST_SIZE="1440x900",
+                                                        XDG_DATA_HOME=str(temp/"aid-profile")), timeout=120)
+        if "aid failures=0" not in aid or "PASS Yanmen deficit 45082g to zero" not in aid:
+            raise ValueError("Incomplete relief evidence")
         soak = run_checked([*root, "--script", "res://qa/front_soak.gd"],
                            evidence/"front-soak.log", env, timeout=180)
         if not all(item in soak for item in ("accepted orders=576", "quarters=24000", "R3 quarters=24000", "failures=0")):
@@ -242,7 +247,7 @@ def main() -> None:
                 evidence/"front-render.log", view, timeout=180,
                 bad_pattern=re.compile(r"^\s*(?:FAIL |SCRIPT ERROR:|SHADER ERROR:|(?:USER )?ERROR:)"
                                        r"|ObjectDB instances were leaked", re.M | re.I))
-            if "frames=16" not in render or len(list(frames.glob("*.png"))) != 16:
+            if "frames=19" not in render or len(list(frames.glob("*.png"))) != 19:
                 raise ValueError("Incomplete front-end capture")
             from check_shanhe_frames import check
             check(frames)

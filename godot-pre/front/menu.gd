@@ -44,6 +44,8 @@ var bookmark := 0
 var infobox: Label
 var timebox: Label
 var status: Label
+var aid
+var aid_button: Button
 var panel: VBoxContainer
 var actions := []
 var lens := 0
@@ -187,6 +189,7 @@ func place(n,x,y,w,h):
 	return n
 
 func fresh(which):
+	aid=null
 	running=false
 	token+=1
 	relay_from=0
@@ -235,7 +238,7 @@ func home():
 		items[i].focus_neighbor_top=items[i].get_path_to(items[posmod(i-1,3)])
 		items[i].focus_neighbor_bottom=items[i].get_path_to(items[(i+1)%3])
 	items[menu_focus].grab_focus()
-	hint.text = "人 类 万 年 史      /      V4.1519   /   R4"
+	hint.text = "人 类 万 年 史      /      V4.1519   /   R5"
 	hint.set_anchors_preset(PRESET_BOTTOM_LEFT)
 	hint.offset_left=122
 	hint.offset_top=-64
@@ -402,12 +405,18 @@ func end_session():
 func _unhandled_key_input(e):
 	if not e.pressed or e.echo or not layer or layer.process_mode==Node.PROCESS_MODE_DISABLED:return
 	if e.keycode==KEY_ESCAPE:
-		if page=="play" and ledger:close_ledger()
+		if page=="play" and aid.visible:toggle_aid()
+		elif page=="play" and ledger:close_ledger()
 		elif page=="play" and relay_from:cancel_relay()
 		elif page=="play" and drawer.visible:drawer.hide()
 		elif page=="play" and running:set_running(false)
 		elif page=="gallery" and back_page=="play":play()
 		elif page!="home":home()
+	elif page=="play" and e.keycode==KEY_T:toggle_aid()
+	elif page=="play" and aid.visible and e.keycode in [KEY_LEFT,KEY_RIGHT]:
+		aid.cycle_source(-1 if e.keycode==KEY_LEFT else 1)
+	elif page=="play" and aid.visible and e.keycode in [KEY_UP,KEY_DOWN]:
+		aid.cycle_target(-1 if e.keycode==KEY_UP else 1)
 	elif page=="play" and e.keycode==KEY_M:toggle_landscape()
 	elif page=="play" and e.keycode==KEY_V:inspect_village()
 	elif page=="play" and e.keycode in [KEY_Q,KEY_E]:
@@ -582,10 +591,12 @@ func play():
 	map.pointer_moved.connect(func(at):tip.pointer=at)
 	map.node_hovered.connect(hover)
 	map.wharf_requested.connect(func(id):
-		if map.by_id[id].is_river_port and not relay_from and not asking():open_wharf())
+		if map.by_id[id].is_river_port and not aid.visible and not relay_from and not asking():open_wharf())
 	var foot=box(field,false)
 	risk=btn(foot,"查粮",locate_risk,155)
 	risk.add_theme_color_override("font_color",GOLD)
+	aid_button=btn(foot,"赈粮 T",toggle_aid,88)
+	aid_button.tooltip_text="从口粮最少处查起。上下换收粮地，左右换发粮地"
 	btn(foot,"山川",toggle_landscape,74).tooltip_text="M   隐去疆界和图层设色，再按恢复。山纹、植被与支流为美术示意"
 	btn(foot,"近看",inspect_village,74).tooltip_text="V   聚焦近景。中高画质可按 Q / E 旋转选中模型"
 	btn(foot,"全图",map.reset_view,74)
@@ -595,6 +606,9 @@ func play():
 	status=label(foot,"",16,CELADON)
 	status.clip_text=true
 	status.size_flags_horizontal=SIZE_EXPAND_FILL
+	aid=preload("res://front/aid_panel.gd").new()
+	body.add_child(aid)
+	aid.build(self)
 	drawer=ink(body,Color("#142c29fc"),13)
 	panel=box(drawer,true,8)
 	var heading=box(panel,false)
@@ -642,13 +656,27 @@ func play():
 		map.restore_camera.call_deferred(camera.duplicate())
 	update_time()
 
+func toggle_aid():
+	if asking():return
+	if aid.visible:
+		aid.close()
+		return
+	if blocked:return
+	set_running(false)
+	close_ledger()
+	cancel_relay()
+	drawer.hide()
+	aid.open()
+
 func toggle_drawer():
+	aid.close()
 	close_ledger()
 	cancel_relay()
 	drawer.visible=not drawer.visible
 
 func inspect_village():
 	if relay_from or asking():return
+	aid.close()
 	close_ledger()
 	map.inspect_site(pid)
 	drawer.hide()
@@ -726,6 +754,9 @@ func update_time():
 func select_site(id, reveal=true):
 	if not map.current.has(id):return
 	if reveal:
+		if aid.visible:
+			aid.choose(id)
+			return
 		close_ledger()
 		if relay_from:
 			offer_relay(id)
@@ -781,7 +812,7 @@ func set_running(active):
 	if is_instance_valid(clock):clock.text="暂停  R" if active else "流转  R"
 
 func toggle_clock():
-	if blocked or relay_from or asking() or state.quarter>=24000:return
+	if aid.visible or blocked or relay_from or asking() or state.quarter>=24000:return
 	close_ledger()
 	set_running(not running)
 
@@ -858,7 +889,9 @@ func request_order(source,action,destination,caption,effect):
 				journal.logbook.append([-4,source,destination] if action==6 else [source,action+10 if upgraded else action])
 			refresh(result,caption+"   ·   "+effect)
 			if action==6 and not blocked and result is Dictionary and result.get("ok",false):
+				aid.close(false)
 				map.labels.relay(source,destination)
+				hint.text="%s    /    已到仓 0.98 吨    ·    两地现存 %.3f 吨、%.3f 吨    ·    途中损耗 20 千克"%[caption,map.current[source].grain/1e6,map.current[destination].grain/1e6]
 		dialog.hide()
 		dialog.queue_free(),CONNECT_ONE_SHOT)
 	dialog.canceled.connect(func():
@@ -869,7 +902,7 @@ func request_order(source,action,destination,caption,effect):
 	dialog.popup_centered()
 
 func advance(count,automatic=false):
-	if asking() or relay_from:return
+	if aid.visible or asking() or relay_from:return
 	if not automatic:set_running(false)
 	close_ledger()
 	if blocked or state.quarter>=24000:
@@ -877,6 +910,7 @@ func advance(count,automatic=false):
 		return
 	var before=state.quarter
 	var stock=map.current[pid].grain
+	var follow=map.labels.journey.y
 	var previous={}
 	for key in map.current:
 		if map.current[key].pol==actor:previous[key]=map.current[key].grain
@@ -902,6 +936,11 @@ func advance(count,automatic=false):
 			else:
 				set_running(false)
 				hint.text+="    ·    自动保存失败，请手动记录"
+		if follow and interval==1:
+			var entry=JSON.parse_string(bridge.v4_china_site(follow))
+			if entry is Dictionary and entry.get("farm") is Dictionary:
+				var farm=entry.farm
+				hint.text+="    /    %s 到粮后首季    实食 %.3f    需 %.3f    缺 %.3f 千克"%[map.by_id[follow].name_zh,farm.eaten/1000.0,farm.need/1000.0,maxf(0,farm.need-farm.eaten)/1000.0]
 		if map._hovered_id:hover(map._hovered_id)
 
 func refresh(result,receipt):
@@ -927,7 +966,8 @@ const COLUMNS = ["聚落", "人口", "存粮", "仓容", "仓容使用", "存粮
 const PER_SHEET = 8
 
 func open_ledger():
-	if blocked or page!="play":return
+	if blocked or page!="play" or asking():return
+	aid.close()
 	if ledger:
 		close_ledger()
 		return

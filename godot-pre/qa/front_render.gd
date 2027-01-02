@@ -89,9 +89,35 @@ func run():
 			m.drawer.hide()
 			break
 	await photograph("16-pass")
+	m.actor=4
+	m.bookmark=0
+	m.autosave=false
+	m.lens=0
+	m.open_china()
+	await process_frame
+	await process_frame
+	m.advance(40)
+	m.advance(17)
+	m.aid_button.pressed.emit()
+	await process_frame
+	await process_frame
+	for i in m.aid.sources.size():
+		if m.aid.source()==1087:break
+		m.aid.cycle_source(1)
+	if m.map.labels.draft!=Vector2i(1087,1094):
+		push_error("Yanmen proposal missing")
+		quit(1)
+		return
+	await photograph("17-aid")
+	m.aid.submit.pressed.emit()
+	m.ask.confirmed.emit()
+	await photograph("18-receipt")
+	m.advance(1)
+	m.map.focus(1094)
+	await photograph("19-outcome")
 	m.audio.shutdown()
 	await create_timer(0.75).timeout
 	m.free()
 	await process_frame
 	print("frames=", captured)
-	quit(int(captured != 16))
+	quit(int(captured != 19))

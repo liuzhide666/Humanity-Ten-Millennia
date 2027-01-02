@@ -4,6 +4,8 @@ var map
 var symbols := {}
 var centers := {}
 var painted := 0
+var planning := 0
+var draft := Vector2i.ZERO
 var journey := Vector2i.ZERO
 var progress := 1.0
 var travel: Tween
@@ -15,7 +17,7 @@ func relay(source=0,target=0):
 	queue_redraw()
 	if source and map.motion:
 		travel=create_tween()
-		travel.tween_method(trace,0.0,1.0,0.78)
+		travel.tween_method(trace,0.0,1.0,1.45)
 
 func trace(t):
 	progress=t
@@ -35,9 +37,39 @@ func draw_relay():
 		route.append(a.lerp(c,t).lerp(c.lerp(b,t),t))
 	draw_polyline(route,Color("#112120bf"),5,true)
 	draw_polyline(route,Color("#ffdb95"),2,true)
-	var here=route[roundi(progress*32)]
-	draw_circle(here,6,Color("#713426"))
-	draw_circle(here,4,Color("#fff3bc"))
+	# A moving grain seal denotes the just-settled order, not goods in transit.
+	var here=a.lerp(c,progress).lerp(c.lerp(b,progress),progress)
+	if progress<1:
+		draw_circle(here,16,Color("#132723"))
+		draw_circle(here,14,Color("#99502a"))
+		draw_arc(here,14,0,TAU,28,Color("#ffe3a3"),1.5,true)
+		draw_line(here+Vector2(0,-7),here+Vector2(0,9),Color("#ffdda1"),1.5)
+		for side in [-1,1]:
+			for i in 3:
+				var base=here+Vector2(0,5-5*i)
+				draw_line(base,base+Vector2(5*side,-4),Color("#ffe7a5"),2.5,true)
+	else:
+		draw_arc(here,12,0,TAU,32,Color("#ffdf8a"),2,true)
+
+func draw_draft():
+	var a=project(draft.x)
+	var b=project(draft.y)
+	var bulge=Vector2.UP if absf(b.x-a.x)>absf(b.y-a.y) else Vector2.LEFT
+	var c=(a+b)*.5+bulge*minf(150,a.distance_to(b)*.55)
+	var jade=Color("#abffe0")
+	var edge=Color("#0e302b")
+	var last=a
+	for i in range(1,41):
+		var t=i/40.0
+		var pos=a.lerp(c,t).lerp(c.lerp(b,t),t)
+		draw_line(last,pos,edge,6,true)
+		if i%2:draw_line(last,pos,jade,3,true)
+		last=pos
+	for t in [.32,.65]:
+		var pos=a.lerp(c,t).lerp(c.lerp(b,t),t)
+		var u=(c.lerp(b,t)-a.lerp(c,t)).normalized()
+		var v=u.orthogonal()
+		draw_colored_polygon(PackedVector2Array([pos+u*8,pos-u*6+v*6,pos-u*6-v*6]),jade)
 
 func _ready():
 	map=get_parent()
@@ -52,7 +84,8 @@ func _draw():
 	var font=get_theme_default_font()
 	var used=[]
 	painted=0
-	if journey.x:draw_relay()
+	if draft.x:draw_draft()
+	elif journey.x and not planning:draw_relay()
 	draw_rect(Rect2(Vector2.ONE*3,size-Vector2.ONE*6),Color("#e6d5a183"),false,1)
 	for corner in [Vector2(7,7),Vector2(size.x-7,7),Vector2(7,size.y-7),size-Vector2(7,7)]:
 		var dir=(size*0.5-corner).sign()
@@ -61,10 +94,12 @@ func _draw():
 		draw_circle(corner+dir*5,2,Color("#f2d596"))
 	var z=map._zoom
 	for pass_id in 4:
-		if pass_id==3 and z<1.75:break
+		if pass_id==3 and z<1.75 and not planning:break
 		for n in map._nodes:
 			var pid=int(n.id)
-			var active=pid==map._selected_id or pid==map._hovered_id
+			var source=pid==draft.x
+			var active=pid==map._selected_id or pid==map._hovered_id or source
+			if planning and not active and map.current[pid].pol!=planning:continue
 			var rank=0 if pid==map._selected_id else (1 if active else (2 if centers.has(pid) else 3))
 			if rank!=pass_id:continue
 			var at=(Vector2(n.u,n.v)*size-size*0.5+map._pan)*z+size*0.5
@@ -72,9 +107,9 @@ func _draw():
 			var fs=19 if active else (16 if rank==2 else 14)
 			var village=Rect2()
 			var near_site=rank==0 and map.mini.active
-			if rank==0 or (rank==2 and z>1.18) or (z>2.55 and rank!=1):
+			if (rank==0 or source or (rank==2 and z>1.18) or (z>2.55 and rank!=1)) and (not planning or source or rank==0):
 				var w=clampf(28+z*14,42,95)
-				if rank==0:w=clampf(z*42,55,244)
+				if rank==0 or source:w=clampf(z*42,55,150 if planning else 244)
 				if rank==3:w*=.62
 				var area=Rect2(at-Vector2(w*.5,w*.68),Vector2(w,w*.75))
 				var free=area.position.y>=0 and area.position.x>=0 and area.end.x<=size.x
@@ -82,6 +117,11 @@ func _draw():
 					if area.intersects(rect.grow(3)):free=false;break
 				if free:village=area
 			var name_zh=n.name_zh
+			if planning and map.current[pid].pol==planning:
+				var site=map.current[pid]
+				var tag="发  " if source else ("收  " if rank==0 else "")
+				name_zh=tag+name_zh
+				if site.pop>0:name_zh+="  %.2f季"%(site.grain/(6500.0*site.pop))
 			var width=font.get_string_size(name_zh,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x
 			var extent=Vector2(ceilf(width)+16,ceilf(font.get_height(fs))+6)
 			var badge=Rect2()
@@ -106,6 +146,8 @@ func _draw():
 					draw_set_transform(Vector2.ZERO)
 					draw_texture_rect(picture,village,false)
 			var color=Color("#ffe5a0") if active else Color("#f8f0d6")
+			if source:color=Color("#adffda")
+			elif planning and map.current[pid].grain<6500*map.current[pid].pop:color=Color("#ffc09b")
 			if active:
 				draw_arc(at,8.5,0,TAU,28,Color("#18231e"),3,true)
 				draw_arc(at,8.5,0,TAU,28,color,1.5,true)
