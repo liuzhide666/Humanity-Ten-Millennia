@@ -1,0 +1,28 @@
+ford.glb: OK
+pass.glb: OK
+rock_large.glb: OK
+rock_medium.glb: OK
+stores.glb: OK
+tree_oak.glb: OK
+tree_pine.glb: OK
+village.glb: OK
+ford.png: OK
+pass.png: OK
+stores.png: OK
+village.png: OK
+relief.webp: OK
+    Finished `release` profile [optimized] target(s) in 0.10s
+Initialize godot-rust (API v4.7.stable.official, runtime v4.7.2.stable.official, safeguards balanced)
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+sites={ "ford": 99, "pass": 48, "village": 69 } checks=6524 failures=0
+Initialize godot-rust (API v4.7.stable.official, runtime v4.7.2.stable.official, safeguards balanced)
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+site 1001 edicts delta=-1.0 treasury delta=-48.0 capacity delta=4000000.0
+hover quarters=16 quality cycles=24 failures=0
+LAYOUT window=(1366.0, 768.0) logical=(1600.781, 900.0) playfield=(1206.0, 684.0) open map share=0.57257042459736
+LAYOUT window=(1440.0, 900.0) logical=(1440.0, 900.0) playfield=(1046.0, 684.0) open map share=0.55205555555556
+LAYOUT window=(1920.0, 1080.0) logical=(1600.0, 899.9999) playfield=(1205.0, 683.0) open map share=0.57153827680927
+LAYOUT window=(2560.0, 1440.0) logical=(1600.0, 900.0) playfield=(1206.0, 684.0) open map share=0.57285
+LAYOUT window=(3840.0, 2160.0) logical=(1600.0, 899.9999) playfield=(1205.0, 683.0) open map share=0.57153827680927

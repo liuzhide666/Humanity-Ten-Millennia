@@ -1,0 +1,19 @@
+{
+  "checks": {
+    "food_book_residual_sites": 0,
+    "glbs_loaded": 12,
+    "htm_world": true,
+    "reliefs_loaded": 12,
+    "save_load_resume_ok": true,
+    "welcome_v2_millennia": true
+  },
+  "elapsed_ms": 50,
+  "errors": [],
+  "is_editor": false,
+  "mode": "smoke-fast",
+  "pass": true,
+  "platform": "Linux",
+  "elapsed_sec": 2.571,
+  "bare_script_exit": 2,
+  "bare_script_elapsed_sec": 0.519
+}

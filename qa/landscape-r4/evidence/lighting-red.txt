@@ -1,0 +1,12 @@
+Frame 12 near-clipped red 28.77%
+Frame 13 near-clipped red 31.75%
+Frame 14 near-clipped red 36.86%
+Frame 15 near-clipped red 0.00%
+Frame 16 near-clipped red 28.47%
+Store luma difference, live minus baked +56.32
+Traceback (most recent call last):
+  File "tools/check_shanhe_frames.py", line 37, in <module>
+    check(Path(sys.argv[1]))
+  File "tools/check_shanhe_frames.py", line 33, in check
+    raise ValueError(", ".join(failures))
+ValueError: 12 loses highlight detail, 13 loses highlight detail, 14 loses highlight detail, 16 loses highlight detail, granary lighting discontinuity

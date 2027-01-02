@@ -1,0 +1,30 @@
+Linux 457d6681ca04156fc57e8ea3bc17434c5c55e054a65290562441890ed23d654f
+native assertions 81, packaged headless quarters 2000
+native campaigns=96 accepted orders=576 rejection checks=96
+R3 quarters=24000
+quarters=24000 dispatches=601 stops=[["yellow_river_diversion_suxukou", 530], ["yellow_river_diversion_huzi", 730]] 40q+summary+delta us p50=1917 p95=1952 max=2286
+failures=0
+independent ledger checks=69120 failures=0
+d9f79ab89b5ae369aeed11c6052d402e8218cd503bf85b4a235f9c30c46a7c63 Humanity
+786883c045d0398181cd47902c3f32071be04ec554f48b82e06ce414f8637097 Humanity.pck
+b07fe1f7c6a4874793264ff6ecd9af9ba945a719a2b0c39dfd1080e49e9bdf1b civ-proto-sim
+1ff78f0a3287aacc72956ac60e00953376f8c79771250ecd491ac4dcb9cd9e28 libciv_gdext.so
+center crop 12 13 changed pixels (absolute RGB difference luma >=16) 11513
+center crop 13 14 changed pixels (absolute RGB difference luma >=16) 12275
+center crop 14 15 changed pixels (absolute RGB difference luma >=16) 6935
+replayed {'agriculture': 200, 'autonomy': 200, 'granary_2': 350, 'granary_3': 350}
+Windows 06b22e9f1bfc3718c5529c0116bd00033e6e601da251eeb47204b604255df05b
+native assertions 81, packaged headless quarters 2000
+native campaigns=96 accepted orders=576 rejection checks=96
+R3 quarters=24000
+quarters=24000 dispatches=601 stops=[["yellow_river_diversion_suxukou", 530], ["yellow_river_diversion_huzi", 730]] 40q+summary+delta us p50=2800 p95=2954 max=3625
+failures=0
+independent ledger checks=69120 failures=0
+a4b00d9c16d37ead7ddc967427e4ddd7108d91329a2912b8d833dc3c9458c0d9 civ-proto-sim.exe
+79108191cb4dd05f79d18764481475ff32595bb796972a7fcab51cb7af59d92a civ_gdext.dll
+d34d36f3be1a6c49c56525ae86469b92e4f417ddf0b43cf00dd80c385c4b0562 Humanity.exe
+db27088b8e28c1db3754792041b66ac7559b639268c22eb6deb49815dfed1261 Humanity.pck
+replayed {'agriculture': 200, 'autonomy': 200, 'granary_2': 350, 'granary_3': 350}
+science audit matches
+replay summary matches
+epoch routes matches

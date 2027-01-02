@@ -1,0 +1,23 @@
+Initialize godot-rust (API v4.7.stable.official, runtime v4.7.2.stable.official, safeguards balanced)
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+WARNING: Could not set V-Sync mode, as changing V-Sync mode is not supported by the graphics driver.
+     at: set_use_vsync (platform/linuxbsd/x11/gl_manager_x11.cpp:372)
+OpenGL API 4.5 (Core Profile) Mesa 25.2.8-0ubuntu0.24.04.5 - Compatibility - Using Device: Mesa - llvmpipe (LLVM 20.1.2, 256 bits)
+
+CAPTURE 01-home sampled colors=3396
+CAPTURE 02-settings sampled colors=2440
+CAPTURE 03-start sampled colors=2436
+CAPTURE 04-art sampled colors=3754
+CAPTURE 05-terrain sampled colors=3351
+CAPTURE 06-wharf sampled colors=945
+CAPTURE 07-campaign sampled colors=3986
+CAPTURE 08-grain sampled colors=2038
+CAPTURE 09-ledger sampled colors=2362
+CAPTURE 10-landscape sampled colors=3951
+CAPTURE 11-valley sampled colors=3836
+CAPTURE 12-ford sampled colors=3871
+CAPTURE 13-rotated sampled colors=3866
+CAPTURE 14-stores sampled colors=3872
+CAPTURE 15-low sampled colors=3823
+CAPTURE 16-pass sampled colors=3799
+frames=16

@@ -1,0 +1,12 @@
+Outer archive 41270a76f7e10108895dc6347ddc826821f70b5899b35693c56fc8cb5db78493
+HTM_V4.1519_R4_Linux_x64.zip 5e47d99fb580881a9ee23b818b2de5a2415183e922fb8b294b4d623129524132
+MATCH Humanity
+MATCH Humanity.pck
+MATCH civ-proto-sim
+MATCH libciv_gdext.so
+PCK reference ford.glb
+PCK reference pass.glb
+PCK reference stores.glb
+PCK reference village.glb
+PCK reference relief.webp
+Checks passed Linux

@@ -1,0 +1,12 @@
+Outer archive 0067102e4d9345908d8de7c5fd691566b02c1136bc81913e6dec19c3129cea6c
+HTM_V4.1519_R4_Windows_x64.zip 5aef08385993fa2d754e1d4ffa867299d42101fd460178224db182311f9a4cca
+MATCH civ-proto-sim.exe
+MATCH civ_gdext.dll
+MATCH Humanity.exe
+MATCH Humanity.pck
+PCK reference ford.glb
+PCK reference pass.glb
+PCK reference stores.glb
+PCK reference village.glb
+PCK reference relief.webp
+Checks passed Windows

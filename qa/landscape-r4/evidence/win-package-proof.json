@@ -1,0 +1,47 @@
+{
+  "audit": {
+    "hashes": {
+      "H_M": "be54d994e7d5bec0e620bc903831cd47c9d082710968056f19242f35ca8cadab",
+      "H_X": "46f17729b434bc5e0905dfea319039ce9e4918fc11c37f7dc79c48e53083836d",
+      "H_snapshot": "a3c47ed0e5700624eba77d28f69a536d9813f279d7c2f95092f58074a8f183f1"
+    },
+    "rng_history_sha256": "94c8d22b6e599efd2d37ac28d659d0c620169bebfe4196152cbceead5d468608",
+    "rng_streams": 24000.0,
+    "tick": 2000.0
+  },
+  "display": "headless",
+  "exe": "Humanity.exe",
+  "granary": {
+    "case": {
+      "climax_q": null,
+      "first_resolved_q": 320.0,
+      "first_response_q": 307.0,
+      "last_approach": 2.0,
+      "onset_q": 306.0,
+      "peak_bps": 3800.0,
+      "reason": "DEESCALATED_RECOVERED"
+    },
+    "entry_science": "30ec01c11e089d90104690f05a910157e657b7ca2efc1148e6c0adbb7677e626",
+    "research_digest": "830626b62951289a1ad120555908c0f79643733211f03261dd387ac44ce08595"
+  },
+  "graphics": "",
+  "is_editor": false,
+  "isolated_council": "5dd1ee155a6b4b4b8ec577c2172b8f8872f1489c9175f360f1a025d5c197da31",
+  "isolated_regional": "cd82369ac3ea50ad19462f3f658567d4dac19c820e26ee7abfc3bf19521ad1cc",
+  "native_loaded": true,
+  "pass": true,
+  "platform": "Windows",
+  "receipts": [
+    "QUEUED",
+    "APPLIED",
+    "CANCELLED"
+  ],
+  "received": 2000,
+  "runtime": "4.7.2-stable (official)",
+  "files": {
+    "civ-proto-sim.exe": "a4b00d9c16d37ead7ddc967427e4ddd7108d91329a2912b8d833dc3c9458c0d9",
+    "civ_gdext.dll": "79108191cb4dd05f79d18764481475ff32595bb796972a7fcab51cb7af59d92a",
+    "Humanity.exe": "d34d36f3be1a6c49c56525ae86469b92e4f417ddf0b43cf00dd80c385c4b0562",
+    "Humanity.pck": "db27088b8e28c1db3754792041b66ac7559b639268c22eb6deb49815dfed1261"
+  }
+}

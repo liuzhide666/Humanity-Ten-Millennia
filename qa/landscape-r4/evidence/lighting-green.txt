@@ -1,0 +1,6 @@
+Frame 12 near-clipped red 0.08%
+Frame 13 near-clipped red 0.28%
+Frame 14 near-clipped red 0.31%
+Frame 15 near-clipped red 0.00%
+Frame 16 near-clipped red 0.08%
+Store luma difference, live minus baked +2.59

@@ -1,0 +1,3 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+{"checks":{"food_book_residual_sites":0,"glbs_loaded":12,"htm_world":true,"reliefs_loaded":12,"save_load_resume_ok":true,"welcome_v2_millennia":true},"elapsed_ms":110,"errors":[],"is_editor":false,"mode":"smoke-fast","pass":true,"platform":"Linux"}

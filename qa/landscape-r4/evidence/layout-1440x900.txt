@@ -1,0 +1,86 @@
+Initialize godot-rust (API v4.7.stable.official, runtime v4.7.2.stable.official, safeguards balanced)
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+PASS requested canvas applied
+PASS three home buttons
+PASS title shipped CJK font
+PASS body shipped CJK font
+PASS home fits control bounds
+PASS low preset + reduced motion
+PASS settings fits control bounds
+PASS six bookmarks
+PASS start fits control bounds
+PASS filter wraps to only favorite
+PASS unstar last
+PASS gallery fits control bounds
+PASS Godot picks 216/216 projected points
+PASS non-square cursor zoom
+PASS instanced diorama banks
+PASS wharf
+PASS gallery image 3
+PASS gallery image 4
+PASS gallery image 5
+PASS gallery image 6
+PASS gallery image 7
+PASS native snapshot
+PASS play fits control bounds
+PASS play fits control bounds
+PASS drawer map >52%
+LAYOUT window=(1440.0, 900.0) logical=(1440.0, 900.0) playfield=(1046.0, 684.0) open map share=0.55205555555556
+PASS reject truncated without side effects
+PASS reject incompatible version
+PASS reject duplicate
+PASS reject negative field 24
+PASS reject negative field 32
+PASS control lens survives toggle
+PASS granary expansion
+PASS expansion changes architecture
+PASS native costs
+PASS native foreign command rejected
+PASS four quarter receipt
+PASS foreign node locked
+PASS resume session
+PASS collapsed map >65%
+PASS resume camera position
+PASS play fits control bounds
+PASS capped order descriptions
+PASS season reserve units
+PASS ledger reconciles all domestic stock and deltas
+PASS ledger order ascending
+PASS ledger order descending
+PASS ledger pagination
+PASS ledger site linked to storage lens
+PASS autosave after advance
+PASS replay persisted session
+PASS replayed granary capacity
+PASS disabling autosave preserves last automatic record
+PASS detect valid-range metadata corruption
+PASS manual backup recovery
+PASS resave retains valid backup
+PASS manual and auto slots independent
+PASS legacy eight-field record readable
+PASS start fits control bounds
+PASS continue autosave
+PASS realm population distinct from global
+PASS R4 map miniature controls
+PASS 3D ford loaded
+PASS rotate real GLB
+PASS near LOD hysteresis
+PASS middle LOD
+PASS low quality uses baked village
+PASS terrain and orbit preserve campaign
+PASS political overlay and picking restored
+PASS map pointer opens passive season report
+PASS report flips inside bottom right edge
+PASS leave map clears report without command
+PASS foreign relay refused before spending
+PASS cancel relay is free
+PASS both warehouses settled on map
+PASS confirmation pauses continuous play
+PASS quarter clock single step and ledger pause
+PASS new quarter shows harvest and removes last receipt
+PASS R3 relay and production replay
+PASS invalid automatic replay cannot displace good backup
+PASS original R2 R3 mixed history roundtrip
+PASS preferences persisted
+failures=0

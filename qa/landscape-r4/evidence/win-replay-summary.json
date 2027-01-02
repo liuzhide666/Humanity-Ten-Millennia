@@ -1,0 +1,86 @@
+{
+  "agriculture": {
+    "quarter": 200,
+    "result": "f0130f8db4e34c4827573c5d98ca1ff7fb1fd9123b623d7848ca55e574ffd023",
+    "science": "f7194554b610acbabc4f2f08312ecd1d26136d7e8a50c2346757f9c9354641bf",
+    "outcome": {
+      "chapter": {
+        "agenda_now": true,
+        "completed_q": 62.0,
+        "streak_q": 142.0
+      },
+      "current_progress_bps": 10000.0,
+      "end_q": 200.0,
+      "first_completed_q": 20.0,
+      "scope": "SHADOW_AGENDA_ONLY",
+      "status": "Completed"
+    },
+    "stdout_sha256": "f45119312d4bad7627963871dd66f3a25c06b534f46498052cc220cb4496a66f",
+    "two_independent_processes": true
+  },
+  "autonomy": {
+    "quarter": 200,
+    "result": "b8531882beda08aabc0d3327b40423f5c44098982757ae0a43e18d1f8e1ac86e",
+    "science": "f7194554b610acbabc4f2f08312ecd1d26136d7e8a50c2346757f9c9354641bf",
+    "outcome": {
+      "chapter": {
+        "agenda_now": true,
+        "completed_q": 51.0,
+        "streak_q": 153.0
+      },
+      "current_progress_bps": 10000.0,
+      "end_q": 200.0,
+      "first_completed_q": 22.0,
+      "scope": "SHADOW_AGENDA_ONLY",
+      "status": "Completed"
+    },
+    "stdout_sha256": "c1cbad04ea0fa170f3f00911c1442ec79514ffedcb3d038a1ac3d75eeb5bb5d3",
+    "two_independent_processes": true
+  },
+  "granary_2": {
+    "quarter": 350,
+    "result": "4c85e8c2c2ab5e12d6ddb7698a4ac0eb048b5b8b906bd45f180ade9d034335ce",
+    "science": "dab8ab18884ce01f93f0272bb85710338e63c87f3511c1d3289398558f1ab2da",
+    "outcome": {
+      "case": {
+        "climax_q": null,
+        "first_resolved_q": 320.0,
+        "first_response_q": 307.0,
+        "last_approach": 2.0,
+        "onset_q": 306.0,
+        "peak_bps": 3800.0,
+        "reason": "DEESCALATED_RECOVERED"
+      },
+      "chapter": null,
+      "end_q": 350.0,
+      "first_completed_q": 320.0,
+      "scope": "OBSERVED_FROZEN_FLOW_WITH_SHADOW_RESPONSE",
+      "status": "Completed"
+    },
+    "stdout_sha256": "b7cdd10755192a953b41a3536ef3d2ecb0be289eda0eefb620e74a8df412ba16",
+    "two_independent_processes": true
+  },
+  "granary_3": {
+    "quarter": 350,
+    "result": "80f8031f28d0a0851ecd733c14b3d2f98994f7090e92a792ebb4294dbfd2a946",
+    "science": "dab8ab18884ce01f93f0272bb85710338e63c87f3511c1d3289398558f1ab2da",
+    "outcome": {
+      "case": {
+        "climax_q": 313.0,
+        "first_resolved_q": 314.0,
+        "first_response_q": 307.0,
+        "last_approach": 3.0,
+        "onset_q": 306.0,
+        "peak_bps": 10000.0,
+        "reason": "CLIMAX_CONCLUDED"
+      },
+      "chapter": null,
+      "end_q": 350.0,
+      "first_completed_q": 314.0,
+      "scope": "OBSERVED_FROZEN_FLOW_WITH_SHADOW_RESPONSE",
+      "status": "Completed"
+    },
+    "stdout_sha256": "0d1f801294d86db357df3501a030f1a5b735a34e07ad9bbb3612c18c230b75f1",
+    "two_independent_processes": true
+  }
+}
