@@ -1,0 +1,122 @@
+   Compiling version_check v0.9.5
+   Compiling proc-macro2 v1.0.109
+   Compiling crossbeam-utils v0.8.23
+   Compiling typenum v1.20.1
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling crossbeam-epoch v0.9.21
+   Compiling serde_core v1.0.228
+   Compiling crossbeam-deque v0.8.8
+   Compiling zmij v1.0.23
+   Compiling serde v1.0.228
+   Compiling rayon-core v1.13.0
+   Compiling serde_json v1.0.149
+   Compiling generic-array v0.14.7
+   Compiling cpufeatures v0.2.17
+   Compiling itoa v1.0.19
+   Compiling cfg-if v1.0.5
+   Compiling memchr v2.8.4
+   Compiling constant_time_eq v0.4.2
+   Compiling arrayref v0.3.9
+   Compiling arrayvec v0.7.9
+   Compiling either v1.19.0
+   Compiling civ-math v0.1.0 (./crates/civ-math)
+   Compiling blake2b_simd v1.0.4
+   Compiling syn v2.0.119
+   Compiling block-buffer v0.10.4
+   Compiling crypto-common v0.1.7
+   Compiling digest v0.10.7
+   Compiling sha2 v0.10.9
+   Compiling rayon v1.11.0
+   Compiling serde_derive v1.0.228
+   Compiling civ-protocol v0.1.0 (./crates/civ-protocol)
+   Compiling civ-core v0.1.0 (./crates/civ-core)
+   Compiling civ-gameplay-proto v0.2.0-dev (./crates/civ-gameplay-proto)
+error[E0599]: no method named `river_order` found for struct `ChinaCampaignV4` in the current scope
+ --> crates/civ-gameplay-proto/tests/river_r3.rs:7:10
+  |
+7 |  current.river_order(1,0,4).unwrap();
+  |          ^^^^^^^^^^^ method not found in `ChinaCampaignV4`
+
+error[E0599]: no method named `step_river` found for struct `ChinaCampaignV4` in the current scope
+ --> crates/civ-gameplay-proto/tests/river_r3.rs:9:26
+  |
+9 |  for _ in 0..4 { current.step_river(); control.step_river(); legacy.step_shanhe(); }
+  |                          ^^^^^^^^^^ method not found in `ChinaCampaignV4`
+
+error[E0599]: no method named `step_river` found for struct `ChinaCampaignV4` in the current scope
+ --> crates/civ-gameplay-proto/tests/river_r3.rs:9:48
+  |
+9 |  for _ in 0..4 { current.step_river(); control.step_river(); legacy.step_shanhe(); }
+  |                                                ^^^^^^^^^^ method not found in `ChinaCampaignV4`
+
+error[E0599]: no method named `river_order` found for struct `ChinaCampaignV4` in the current scope
+  --> crates/civ-gameplay-proto/tests/river_r3.rs:17:16
+   |
+17 |  assert!(other.river_order(1,0,4).is_err());assert_eq!(other,before);
+   |                ^^^^^^^^^^^ method not found in `ChinaCampaignV4`
+
+error[E0599]: no method named `river_order` found for struct `ChinaCampaignV4` in the current scope
+  --> crates/civ-gameplay-proto/tests/river_r3.rs:18:8
+   |
+18 |  other.river_order(1,0,5).unwrap();other.river_order(1,0,4).unwrap();
+   |        ^^^^^^^^^^^ method not found in `ChinaCampaignV4`
+
+error[E0599]: no method named `river_order` found for struct `ChinaCampaignV4` in the current scope
+  --> crates/civ-gameplay-proto/tests/river_r3.rs:18:42
+   |
+18 |  other.river_order(1,0,5).unwrap();other.river_order(1,0,4).unwrap();
+   |                                          ^^^^^^^^^^^ method not found in `ChinaCampaignV4`
+
+error[E0599]: no method named `river_relay` found for struct `ChinaCampaignV4` in the current scope
+  --> crates/civ-gameplay-proto/tests/river_r3.rs:27:43
+   |
+27 |  for t in [1001,foreign,9999] { assert!(w.river_relay(1,1001,t).is_err());assert_eq!(w,initial); }
+   |                                           ^^^^^^^^^^^ method not found in `ChinaCampaignV4`
+
+error[E0599]: no method named `river_relay` found for struct `ChinaCampaignV4` in the current scope
+  --> crates/civ-gameplay-proto/tests/river_r3.rs:28:33
+   |
+28 |  let before=w.total_grain_g();w.river_relay(1,1001,to).unwrap();
+   |                                 ^^^^^^^^^^^ method not found in `ChinaCampaignV4`
+
+error[E0599]: no method named `river_relay` found for struct `ChinaCampaignV4` in the current scope
+  --> crates/civ-gameplay-proto/tests/river_r3.rs:34:36
+   |
+34 |  let old=test.clone();assert!(test.river_relay(1,1001,to).is_err());assert_eq!(test,old);
+   |                                    ^^^^^^^^^^^ method not found in `ChinaCampaignV4`
+
+error[E0599]: no method named `step_river` found for struct `ChinaCampaignV4` in the current scope
+  --> crates/civ-gameplay-proto/tests/river_r3.rs:40:22
+   |
+40 |  for q in 1..=160 {w.step_river(); assert_eq!(w.last_season.len(),216);
+   |                      ^^^^^^^^^^ method not found in `ChinaCampaignV4`
+
+error[E0609]: no field `last_season` on type `ChinaCampaignV4`
+  --> crates/civ-gameplay-proto/tests/river_r3.rs:40:49
+   |
+40 |  for q in 1..=160 {w.step_river(); assert_eq!(w.last_season.len(),216);
+   |                                                 ^^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `quarter`, `topology`, `nodes`, `polities`, `megaprojects` ... and 8 others
+
+error[E0609]: no field `last_season` on type `ChinaCampaignV4`
+  --> crates/civ-gameplay-proto/tests/river_r3.rs:41:30
+   |
+41 |  for n in &w.nodes {let f=&w.last_season[&n.id];assert_eq!(f.start+f.harvest-f.tax-f.eaten-f.spoiled,n.grain_g);assert!(f.eaten<=f.n...
+   |                              ^^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `quarter`, `topology`, `nodes`, `polities`, `megaprojects` ... and 8 others
+
+error[E0609]: no field `last_season` on type `ChinaCampaignV4`
+  --> crates/civ-gameplay-proto/tests/river_r3.rs:42:20
+   |
+42 |  if q==1 {let f=&w.last_season[&1001];assert!(f.eaten<f.need);}
+   |                    ^^^^^^^^^^^ unknown field
+   |
+   = note: available fields are: `quarter`, `topology`, `nodes`, `polities`, `megaprojects` ... and 8 others
+
+Some errors have detailed explanations: E0599, E0609.
+For more information about an error, try `rustc --explain E0599`.
+error: could not compile `civ-gameplay-proto` (test "river_r3") due to 13 previous errors
+warning: build failed, waiting for other jobs to finish...

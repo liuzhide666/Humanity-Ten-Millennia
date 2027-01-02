@@ -1,0 +1,8 @@
+=== V4 CI GATES (phase=4, items=2120, rust_fns=895, worst_jaccard=0.489) ===
+  COUNT   : PASS
+  G-UNIQ  : PASS
+  G-ENG   : PASS
+  G-CHRON : PASS
+  G-CONS  : PASS
+  G-DEAI  : PASS
+V4_CI_GATES_PASS phase=4 items=2120 errors=0

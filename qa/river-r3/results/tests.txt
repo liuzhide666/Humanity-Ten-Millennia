@@ -1,0 +1,579 @@
+   Compiling civ-lab v0.1.0 (./crates/civ-lab)
+   Compiling civ-gameplay-proto v0.2.0-dev (./crates/civ-gameplay-proto)
+   Compiling civ-storage v0.1.0 (./crates/civ-storage)
+   Compiling civ-gdext v0.1.0 (./crates/civ-gdext)
+   Compiling civ-headless v0.1.0 (./crates/civ-headless)
+   Compiling civ-core v0.1.0 (./crates/civ-core)
+   Compiling civ-protocol v0.1.0 (./crates/civ-protocol)
+   Compiling civ-math v0.1.0 (./crates/civ-math)
+    Finished `release` profile [optimized] target(s) in 25.04s
+     Running unittests src/lib.rs (target/release/build/civ-core/ded82f4ff371e0c0/out/civ_core-ded82f4ff371e0c0)
+
+running 23 tests
+test millennia::tests::seasonal_weights_close_to_10000_bps ... ok
+test world::qa1_cases::qa1_02_starvation_conserves_population ... ok
+test world::qa1_cases::qa1_01_build_labor_budget ... ok
+test world::qa1_cases::qa1_03_empty_cohorts_and_grain_stay_zero ... ok
+test world::qa1_cases::qa1_06_full_granary_does_not_consume_building_materials ... ok
+test world::qa1_cases::qa1_05_crop_cycle_requires_sowing ... ok
+test world::qa1_cases::qa1_07_model_change_is_visible_in_hashes ... ok
+test world::qa1_cases::qa1_04_no_tools_without_raw_materials ... ok
+test millennia::tests::cruise_stops_cleanly_on_guardrail_boundary ... ok
+test worker::tests::saturated_mailbox_rejects_retryably_and_drains_every_accepted_ticket ... ok
+test world::qa1_cases::qa1_12_rng_no_xor_alias_and_uint64_bound ... ok
+test world::qa1_cases::qa1_10_open_age_slot_399 ... ok
+test world::qa1_cases::qa1_13_integer_clearing_aggregated_orders_and_permutation ... ok
+test world::qa1_cases::qa1_11_two_tier_granary_keeps_an_integer_ledger ... ok
+test runtime::interruption::invalid_s1_input_stops_grant_without_changing_either_world ... ok
+test world::qa1_cases::qa1_08_snapshot_roundtrip_preserves_config_and_view_telemetry ... ok
+test world::tests::hamilton_clears_wide_demands_and_derives_ties ... ok
+test millennia::tests::benchmark_64_nodes_annual_and_decade_sla ... ok
+test world::qa1_cases::qa1_15_extreme_drought_conservation ... ok
+test world::qa1_cases::qa1_14_permutation_invariance_for_reference_scenario_hashes ... ok
+test world::qa1_cases::qa1_16_factorial_factors_independent_inside_core ... ok
+test world::qa1_cases::qa1_09_institutional_coexistence ... ok
+test millennia::tests::hundred_year_dual_mode_zero_conservation_error ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+
+     Running tests/desk.rs (target/release/build/civ-core/700c105ae65f7b75/out/desk-700c105ae65f7b75)
+
+running 2 tests
+test refuse_forks_or_unrecorded_manual_cancellation ... ok
+test live_capture_preserves_a_queued_command_without_advancing_the_source ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/journal_boundary.rs (target/release/build/civ-core/0254b6c2b5d65a7b/out/journal_boundary-0254b6c2b5d65a7b)
+
+running 2 tests
+test authoritative_negative_amounts_cannot_enter_the_journal ... ok
+test exact_account_strings_survive_godot_json_boundaries ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/production_actor.rs (target/release/build/civ-core/02868615390659b4/out/production_actor-02868615390659b4)
+
+running 5 tests
+test arbitrary_threads_and_limits_are_rejected ... ok
+test impossible_or_empty_grants_do_not_poison_the_next_request ... ok
+test restoring_does_not_acknowledge_history_on_behalf_of_a_new_reader ... ok
+test bounded_actor_survives_repeated_close_with_pending_tickets ... ok
+test isolated_pools_fast_slow_and_cancel_produce_the_same_prefix ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/random_contract.rs (target/release/build/civ-core/f5a33e4a361d0d54/out/random_contract-f5a33e4a361d0d54)
+
+running 4 tests
+test numpy_edge_cases_preserve_the_next_raw_word ... ok
+test digest_domains_and_unsigned_boundaries ... ok
+test invalid_arrays_are_rejected_without_advancing_shared_cache ... ok
+test python_numeric_codec_preserves_all_finite_bits ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/render_snapshot_v2.rs (target/release/build/civ-core/3677fd4da4d35ecb/out/render_snapshot_v2-3677fd4da4d35ecb)
+
+running 2 tests
+test v2_is_lossless_at_quarter_zero_and_keeps_missing_flows_null ... ok
+test coalesced_views_keep_log_order_actual_accounts_and_scientific_hashes ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/resume_actor.rs (target/release/build/civ-core/d58e2333238d27b2/out/resume_actor-d58e2333238d27b2)
+
+running 1 test
+test checkpoint_between_runtime_and_storage_has_no_quarter_gap ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/worker_contract.rs (target/release/build/civ-core/f116baed4a034cb5/out/worker_contract-f116baed4a034cb5)
+
+running 1 test
+test actor_keeps_history_and_pauses_for_reliable_telemetry_acknowledgment ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/world_session.rs (target/release/build/civ-core/a56faae2027df96f/out/world_session-a56faae2027df96f)
+
+running 10 tests
+test canonical_wire_ids_cover_full_uint64_and_reject_aliases ... ok
+test zero_id_and_unknown_target_do_not_admit_a_policy ... ok
+test saturated_command_queue_rejects_without_consuming_the_retry_id ... ok
+test rejected_commands_do_not_change_the_science_and_valid_ids_can_be_retried ... ok
+test game_seed_and_initial_config_follow_approved_genesis ... ok
+test same_quarter_order_preconditions_and_cancellation_are_auditable ... ok
+test checkpoint_fork_cancel_and_safe_shutdown_preserve_committed_history ... ok
+test finite_policy_expires_at_s0_and_pause_does_not_evolve ... ok
+test empty_command_stream_keeps_the_frozen_500_year_hash ... ok
+test retained_history_and_receipts_agree_with_the_reserve_experiment ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.14s
+
+     Running unittests src/lib.rs (target/release/build/civ-gameplay-proto/8cc58bd3f4c917db/out/civ_gameplay_proto-8cc58bd3f4c917db)
+
+running 22 tests
+test diplomacy_war_secession::tests::battle_exchange_respects_forts_and_never_exceeds_troops ... ok
+test diplomacy_war_secession::tests::loyalty_drops_under_foreign_golden_pressure_and_high_radicals ... ok
+test epoch_campaign::tests::verifies_case_voting_order_invariance_and_actor_binding ... ok
+test focus_tree_hoi4::tests::ai_selects_urgent_hydraulic_focus_during_famine ... ok
+test events_epochs_civ::tests::dark_to_golden_becomes_heroic_age ... ok
+test focus_tree_hoi4::tests::dag_prerequisites_and_mutual_exclusion_enforce_strictly ... ok
+test market_vic3::tests::trade_route_conserves_volume_with_transit_loss ... ok
+test market_vic3::tests::vic3_price_formula_respects_exact_bounds ... ok
+test politics_vic3::tests::enactment_completes_and_mutates_real_modifiers ... ok
+test epoch_campaign::tests::reproduces_all_four_epoch_paths_equivalently ... ok
+test politics_vic3::tests::vic3_enactment_probabilities_and_legitimacy_gate ... ok
+test v2_mechanics::tests::conscription_and_demobilization_conserve_exact_population ... ok
+test v2_mechanics::tests::honest_mapi_and_intel_return_unknown_when_unobserved ... ok
+test v2_mechanics::tests::social_strata_and_coalition_invariants ... ok
+test v2_mechanics::tests::tax_leakage_and_transit_loss_conserve_every_gram ... ok
+test world_gen_v2::tests::generates_64_connected_deterministic_nodes ... ok
+test v3_stage1_catalog::tests::catalog_has_540_unique_pre_feudal_actions_with_real_effects ... ok
+test causal_world::tests::stage1_all_12_domains_execute_with_zero_conservation_error ... ok
+test causal_world::tests::deterministic_replay_and_preview_fork_do_not_mutate_live_world ... ok
+test causal_world::tests::multi_polity_ai_plays_focus_laws_diplomacy_and_wars_with_zero_error ... ok
+test causal_world::tests::stage1_audit_fixes_block_exploits_and_ai_advances ... ok
+test causal_world::tests::q306_granary_policies_diverge_with_zero_conservation_error ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+
+     Running unittests src/bin/civ-proto-sim.rs (target/release/build/civ-gameplay-proto/e4caf8121caf5106/out/civ_proto_sim-e4caf8121caf5106)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/export_stage1_catalog.rs (target/release/build/civ-gameplay-proto/b1bd2371e947a471/out/export_stage1_catalog-b1bd2371e947a471)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/b1_polity_topology.rs (target/release/build/civ-gameplay-proto/876294876ee13b18/out/b1_polity_topology-876294876ee13b18)
+
+running 3 tests
+test b1_control_convergence_i128_no_negative_floor_bias_and_no_tail_deadlock ... ok
+test b1_polity_unique_ownership_capital_and_bounds_enforced ... ok
+test b1_topology_6_and_64_nodes_unreachable_tiebreak_and_cache ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/b2_decision_bus.rs (target/release/build/civ-gameplay-proto/24cdd3b14daacd9e/out/b2_decision_bus-24cdd3b14daacd9e)
+
+running 10 tests
+test b2_m1_s03_s04_duplicate_id_ai_overreach_and_invalid_human_does_not_swallow_auto ... ok
+test b2_m1_s01_cross_quarter_does_not_overwrite_and_same_quarter_human_supersedes ... ok
+test b2_m1_s02_full_u64_trade_corridor_keys_do_not_collide ... ok
+test due_automation_loses_to_fresh_human_even_with_lower_id ... ok
+test all_collision_permutations_reject_before_arbitration ... ok
+test identical_retries_are_one_decision ... ok
+test due_queue_roundtrip_and_terminal_receipts ... ok
+test routine_production_cannot_authorize_works_or_a_general_decree ... ok
+test unauthorized_situation_and_scopes_fail_closed ... ok
+test situation_owner_options_and_phase_rechecked_at_due_date ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/b3_ai_planner.rs (target/release/build/civ-gameplay-proto/55763fc7b47d0c47/out/b3_ai_planner-55763fc7b47d0c47)
+
+running 7 tests
+test b3_emergency_override_and_invalid_data_noop ... ok
+test ai_famine_response_uses_correct_engine_order ... ok
+test b3_forecast_unknown_zero_consumption_and_depletion_separation ... ok
+test restricted_consumption_recovery_authority_and_exhaustion ... ok
+test ai_rng_strictly_isolated_from_frozen_rng_v1 ... ok
+test b3_100_quarter_bounded_noise_no_adjacent_oscillation_and_dual_run_determinism ... ok
+test ai_hysteresis_prevents_oscillation_100_quarters ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/b4_b5_situations_automation_science.rs (target/release/build/civ-gameplay-proto/d88dca7fa45a4450/out/b4_b5_situations_automation_science-d88dca7fa45a4450)
+
+running 4 tests
+test b5_lttb_preserves_narrow_famine_trough_peak_endpoints_and_crises ... ok
+test b5_automation_guardrail_halts_and_requests_pause ... ok
+test b4_mtth_dual_formulas_and_missing_spread_blocks_trade_situation ... ok
+test m1_g01_mounted_prototype_zero_drift_against_frozen_2000q_science_baseline ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.12s
+
+     Running tests/candidate_acceptance.rs (target/release/build/civ-gameplay-proto/49a26384db13957b/out/candidate_acceptance-49a26384db13957b)
+
+running 17 tests
+test due_queue_cannot_be_cancelled_by_same_id_mismatch ... ok
+test low_legitimacy_blocks_decrees_and_automation_is_not_a_blank_cheque ... ok
+test partial_polity_observations_never_create_aggregate_evidence ... ok
+test all_four_lifecycles_require_and_record_independent_evidence ... ok
+test signed_legitimacy_exception_is_scoped_and_reversible ... ok
+test policy_rejection_carries_cause_and_preserves_previous_value ... ok
+test clients_cannot_impersonate_engine_or_change_the_past ... ok
+test issued_into_future_has_an_explicit_pending_receipt_not_an_execution ... ok
+test bad_id_cannot_cancel_a_legacy_order_and_retry_cannot_double_charge ... ok
+test policy_budget_is_charged_only_after_real_effects ... ok
+test principal_can_set_and_revoke_guardrail_without_side_effects ... ok
+test real_cli_accepts_large_replay_as_an_input_file ... ok
+test wire_distinguishes_conflict_queue_and_effective_dates ... ok
+test wire_ids_stabilize_arbitration_retries_and_legacy_input ... ok
+test one_settlement_cannot_become_a_three_settlement_kingdom ... ok
+test two_complete_scenarios_have_verifiable_costed_result_and_different_shadow_state ... ok
+test verified_ledger_and_raw_history_do_not_depend_on_chart_budget ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.21s
+
+     Running tests/council_governance.rs (target/release/build/civ-gameplay-proto/3265dbecb49d7f39/out/council_governance-3265dbecb49d7f39)
+
+running 16 tests
+test changing_two_extreme_labor_targets_never_pushes_a_third_above_80_percent ... ok
+test area_specific_route_weight_changes_only_the_intent_book ... ok
+test an_assisted_notice_does_not_silently_revoke_an_independent_mandate ... ok
+test out_of_range_or_unsupported_actions_never_change_accounts ... ok
+test replacing_a_live_mandate_blocks_its_old_authority_before_this_quarter ... ok
+test safety_stop_is_acknowledged_exactly_once_and_explicit_recovery_revokes_all ... ok
+test takeover_cannot_accidentally_regrant_on_the_same_tick ... ok
+test assisted_grant_advises_but_never_acts_and_missing_target_is_a_rejection ... ok
+test local_authority_petitions_and_feedback_are_measurable_without_fake_character_or_clan ... ok
+test works_commit_the_docket_before_delayed_completion_and_preconditions ... ok
+test routine_and_corridor_delegation_are_scoped_reversible_and_human_first ... ok
+test labor_is_conservative_and_doctrines_do_not_rewrite_observed_accounts ... ok
+test all_five_plans_and_site_study_have_different_costs_and_reproducible_ends ... ok
+test autonomy_chart_is_not_agriculture_and_the_new_chapter_needs_a_live_policy ... ok
+test chapter_requires_four_real_consecutive_quarters_not_just_a_first_vote ... ok
+test live_ai_preflights_real_seasonal_routes_and_does_not_spend_on_unchanged_targets ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.11s
+
+     Running tests/frozen_granary_case.rs (target/release/build/civ-gameplay-proto/6dd07e85b6597a92/out/frozen_granary_case-6dd07e85b6597a92)
+
+running 3 tests
+test prepared_case_refuses_modified_origins_or_prelude_commands ... ok
+test prepared_granary_entrance_keeps_actual_frozen_accounting ... ok
+test same_live_drought_replays_two_consequential_plans_without_faking_grain ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.36s
+
+     Running tests/isolation.rs (target/release/build/civ-gameplay-proto/641dd71457baa6f0/out/isolation-641dd71457baa6f0)
+
+running 1 test
+test m1_g01_zero_science_drift ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 19.52s
+
+     Running tests/live_takeover.rs (target/release/build/civ-gameplay-proto/e40293f606200884/out/live_takeover-e40293f606200884)
+
+running 4 tests
+test invalid_same_tick_controls_and_future_takeover_do_not_revoke_permissions ... ok
+test active_takeover_is_deterministic_when_schedules_and_controls_arrive_reversed ... ok
+test manual_reserve_setting_does_not_revoke_other_domains ... ok
+test paused_council_takeover_preserves_quarter_science_and_paid_actions ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/map_orders.rs (target/release/build/civ-gameplay-proto/0376c048003c9b1c/out/map_orders-0376c048003c9b1c)
+
+running 9 tests
+test event_requires_pending_instance ... ok
+test third_parties_cannot_direct_wars_or_summon_fictitious_allies ... ok
+test no_duplicate_contracts ... ok
+test empty_supplier_cannot_mint_imports ... ok
+test rival_routes_split_opening_stock_and_pay_once ... ok
+test poor_builders_cannot_spend ... ok
+test empty_relief_is_not_a_diplomatic_gift ... ok
+test foreign_actions_are_atomic ... ok
+test all_540_checks_match_commit_and_cooldown ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+     Running tests/p0_ledger_conservation.rs (target/release/build/civ-gameplay-proto/cf91cfc228dc28ea/out/p0_ledger_conservation-cf91cfc228dc28ea)
+
+running 5 tests
+test war_enemy_relief_rejected_and_aggressive_levy_books_estate_phase ... ok
+test real_river_crossing_and_dynamic_army_supply_attrition ... ok
+test forced_famine_relief_to_site101_closes_with_zero_gap_and_vouchers ... ok
+test resolve_event_and_focus_reward_apply_grain_mapi_and_org_without_gaps ... ok
+test deterministic_multi_seed_fuzz_preserves_eight_phase_conservation ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+     Running tests/p0_river_compact.rs (target/release/build/civ-gameplay-proto/4499587324c87f34/out/p0_river_compact-4499587324c87f34)
+
+running 12 tests
+test dual_tally_state_machine_and_tamper_rejection ... ok
+test dual_tally_rejects_forged_zero_hashes_and_mcf_handles_extreme_cost_and_neg_cycle ... ok
+test dual_tally_rejects_every_tampered_field_and_invalid_lost_qty ... ok
+test mcf_ssp_johnson_respects_edge_caps_costs_and_three_tier_priority ... ok
+test priority_tier_zero_is_handled_as_tier_one ... ok
+test tier3_respects_multi_hop_residual_corridor_capacity ... ok
+test cross_seller_stock_is_strictly_isolated_in_allocator_and_live_world ... ok
+test insolvent_buyer_is_excluded_early_without_stealing_stock_from_solvent_peer ... ok
+test dushi_hubao_requires_matching_dual_tally_hash ... ok
+test partial_insolvency_caps_demand_without_leaking_stock_to_solvent_peer ... ok
+test mcf_ssp_johnson_continent_benchmark_under_800us ... ok
+test topology_has_river_crossing_is_symmetric_across_all_64_node_pairs ... ok
+
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+
+     Running tests/p0_save_resume.rs (target/release/build/civ-gameplay-proto/39e91d0301929a77/out/p0_save_resume-39e91d0301929a77)
+
+running 2 tests
+test mid_quarter_checkpoint_plus_cmd_log_replay_is_byte_equivalent ... ok
+test state_digest_v2_covers_every_previously_omitted_field ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests/p1_china_216.rs (target/release/build/civ-gameplay-proto/d71740c192087021/out/p1_china_216-d71740c192087021)
+
+running 5 tests
+test china_goods_transfer_conserves_units_and_prevents_overdraft ... ok
+test coarse_20_bucket_demography_ages_and_conserves_population ... ok
+test conserved_tax_split_and_shangji_factor_graph_invariants ... ok
+test binary_bridge_codec_and_dirty_delta_roundtrip ... ok
+test china_216_topology_is_connected_and_deterministic ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/p2_p4_campaign_soak.rs (target/release/build/civ-gameplay-proto/c5b73d08dbd86685/out/p2_p4_campaign_soak-c5b73d08dbd86685)
+
+running 3 tests
+test warring_states_schools_promises_spies_and_supply_lines ... ok
+test era_1_to_4_22096_quarter_soak_and_tax_conservation ... ok
+test three_seed_24000_quarter_full_campaign_soak ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.11s
+
+     Running tests/river_live.rs (target/release/build/civ-gameplay-proto/1c8fa5daff0049f8/out/river_live-1c8fa5daff0049f8)
+
+running 8 tests
+test trade_requires_actual_shipments_and_named_peer ... ok
+test five_quarter_workshop_and_ledger_identity ... ok
+test army_and_tech_use_live_prerequisites ... ok
+test no_writes_on_exhaustion ... ok
+test reservation_and_cancel_are_not_free_refills ... ok
+test real_costs_progress_unlock_and_loss_of_control ... ok
+test kiln_uses_both_materials_or_neither_and_reduces_spoilage ... ok
+test guard_projects_and_replay_multiple_seeds ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.59s
+
+     Running tests/river_r3.rs (target/release/build/civ-gameplay-proto/6ed16d05370b65b8/out/river_r3-6ed16d05370b65b8)
+
+running 3 tests
+test transfer_is_bilateral_guarded_and_balanced ... ok
+test orders_change_future_yield_but_do_not_rewrite_legacy ... ok
+test all_sites_reconcile_and_shortfalls_are_real ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/site101_ledger.rs (target/release/build/civ-gameplay-proto/d7b5a25038f41e26/out/site101_ledger-d7b5a25038f41e26)
+
+running 1 test
+test site101_twelve_seeds_four_routes_zero_gaps_and_q11_crossover ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.31s
+
+     Running tests/stage2.rs (target/release/build/civ-gameplay-proto/d37eb4ab71df86f4/out/stage2-d37eb4ab71df86f4)
+
+running 3 tests
+test cli ... ok
+test extrema ... ok
+test budget ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/civ-gdext/ff2791014a30f040/out/civ_gdext-ff2791014a30f040)
+
+running 2 tests
+test world_bridge::tests::smoke_slot_zero_uses_isolated_world_id ... ok
+test world_bridge::tests::dirty_load_fails_closed_cross_seed_and_rewind_snapshots_rejected ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+
+     Running unittests src/main.rs (target/release/build/civ-headless/d672716e096182fc/out/civ_headless-d672716e096182fc)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/civ-vault.rs (target/release/build/civ-headless/2fe17bf68b89c38c/out/civ_vault-2fe17bf68b89c38c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/civ-lab/df3e396fb6065382/out/civ_lab-df3e396fb6065382)
+
+running 2 tests
+test millennia_audit::tests::mixed_granularity_determinism_holds ... ok
+test millennia_audit::tests::multi_seed_audit_zero_conservation_error ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.88s
+
+     Running unittests src/lib.rs (target/release/build/civ-math/32c1aaed91d89bc8/out/civ_math-32c1aaed91d89bc8)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/civ-math-probe.rs (target/release/build/civ-math/fa54d4a717a18e8c/out/civ_math_probe-fa54d4a717a18e8c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/exp.rs (target/release/build/civ-math/7479bf3958cf0631/out/exp-7479bf3958cf0631)
+
+running 2 tests
+test reserve_market_residue_matches_measured_fma_reference ... ok
+test exp_handles_zeros_and_extreme_values ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/log1p.rs (target/release/build/civ-math/d657a2ef579026ba/out/log1p-d657a2ef579026ba)
+
+running 2 tests
+test handles_signed_zero_subnormal_and_domain_boundaries ... ok
+test repeats_the_first_state_differences_without_a_platform_log_call ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/release/build/civ-protocol/55ab90205ef5b8e5/out/civ_protocol-55ab90205ef5b8e5)
+
+running 4 tests
+test v2::tests::calendar_formatting_handles_bce_ce_and_granularity ... ok
+test v2::tests::default_config_and_constants_valid ... ok
+test v2::tests::epoch_timeline_covers_ten_millennia_contiguously ... ok
+test v2::tests::step_granularity_alignment_and_roundtrip ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/qa1_snapshot.rs (target/release/build/civ-protocol/c2c7b9b9ba670a11/out/qa1_snapshot-c2c7b9b9ba670a11)
+
+running 8 tests
+test qa1_21_missing_core_stock ... ok
+test qa1_22_invalid_resource_encoding ... ok
+test qa1_23_missing_config_field ... ok
+test qa1_24_negative_telemetry_is_rejected_even_with_matching_core_hash ... ok
+test qa1_25_uint64_seed_overflow ... ok
+test qa1_17_missing_or_empty_core_and_oversize_seed_are_invalid ... ok
+test qa1_26_tampered_core_hash ... ok
+test qa1_20_real_native_snapshot_envelope ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/release/build/civ-storage/e9fa2bb32feaea28/out/civ_storage-e9fa2bb32feaea28)
+
+running 5 tests
+test save_v3::tests::corrupted_checkpoint_bytes_fail_closed ... ok
+test save_v3::tests::save_v3_iteration3_fork_dirty_tables_leading_seq_inspect_raw_len_and_atomic_head ... ok
+test save_v3::tests::v3_cmd_log_is_immutable_ordered_and_fails_closed_on_corruption ... ok
+test save_v3::tests::save_v3_hardening_schema_domain_sha_checks_seq_gaps_fork_and_prune ... ok
+test save_v3::tests::year_9500_segmented_load_meets_sla_and_protects_pinned_anchors ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/qa1_carriers.rs (target/release/build/civ-storage/450ae2f02ee69a92/out/qa1_carriers-450ae2f02ee69a92)
+
+running 2 tests
+test qa1_18_d1_rejects_revision_storage_and_owner_counterexamples ... ignored, requires QA1_ROOT and the frozen SQL carrier
+test qa1_19_labor_carriers_sum_to_100_percent ... ignored, requires QA1_ROOT and the frozen read-only research database
+
+test result: ok. 0 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/restart.rs (target/release/build/civ-storage/dccebf9bd863275c/out/restart-dccebf9bd863275c)
+
+running 3 tests
+test measure_store ... ok
+test resource_probe ... ok
+test pause_backpressure_cancel_and_restore ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.28s
+
+     Running tests/retention.rs (target/release/build/civ-storage/92f55cf505ee52e6/out/retention-92f55cf505ee52e6)
+
+running 10 tests
+test kill_pin_or_gc_child ... ok
+test same_body_cannot_override_expected ... ok
+
+running 1 test
+test revision_two_upgrade_and_failed_ddl_rollback ... ok
+
+running 1 test
+test labels_transaction_abort_lock_and_reference_integrity ... ok
+
+running 1 test
+test post_retire_interruption_and_cleanup_retry ... ok
+test damaged_ordinary_and_pinned_do_not_reduce_quota ... ok
+test process_exit_either_side_of_pin_commit_and_after_retirement ... ok
+test three_ordinary_in_addition_to_active ... ok
+test pin_survives_restart_and_rotation ... ok
+test checkpoint_set_and_ordinary_slots ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.66s
+
+     Running tests/save_contract.rs (target/release/build/civ-storage/3ceab6aabd2817b1/out/save_contract-3ceab6aabd2817b1)
+
+running 13 tests
+test process_termination_child ... ok
+test cannot_forge_even_after_rehash ... ok
+
+running 1 test
+test scheduled_commands_survive_fork_expiry_cancellation_and_retry ... ok
+test recover_older_valid_generation_to_new_branch_only ... ok
+test strict_checksummed_single_frame_no_suffix_no_oversize_no_untrusted_path ... ok
+
+running 1 test
+test actual_database_corruption_requires_a_separate_verified_backup ... ok
+test actual_disk_reload_agrees_with_uninterrupted_science ... ok
+test full_disk_lock_and_permission_fail_without_advancing_pointer ... ok
+test qa_h1_exact_source_and_v1_gaps_survive_migration_and_continuation ... ok
+test sqlite_timeline_and_command_mismatches_rejected ... ok
+
+running 1 test
+test autosave_rotation_preserves_recent_and_manual_generations ... ok
+
+running 1 test
+
+running 1 test
+
+running 1 test
+test interrupted_writer_including_uncommitted_sql_and_after_commit ... ok
+test five_century_verified_resume_at_1999_and_last_quarter ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.53s
+
+   Doc-tests civ_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests civ_gameplay_proto
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests civ_lab
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests civ_math
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests civ_protocol
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests civ_storage
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

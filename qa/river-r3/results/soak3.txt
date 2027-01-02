@@ -1,0 +1,7 @@
+Initialize godot-rust (API v4.7.stable.official, runtime v4.7.2.stable.official, safeguards balanced)
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+native campaigns=96 accepted orders=576 rejection checks=96
+R3 quarters=24000
+quarters=24000 dispatches=601 stops=[["yellow_river_diversion_suxukou", 530], ["yellow_river_diversion_huzi", 730]] 40q+summary+delta us p50=3416 p95=3653 max=24803
+failures=0

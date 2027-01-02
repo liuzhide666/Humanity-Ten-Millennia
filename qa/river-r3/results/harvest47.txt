@@ -1,0 +1,14 @@
+Initialize godot-rust (API v4.7.stable.official, runtime v4.7.2.stable.official, safeguards balanced)
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+curve=0 q=4 empty=0 min_g=14273918 max_g=16448971 total_g=3376531248 cumulative_shortfalls=0 affected_sites=0
+curve=0 q=12 empty=0 min_g=163086 max_g=6274262 total_g=856948802 cumulative_shortfalls=0 affected_sites=0
+curve=0 q=40 empty=216 min_g=0 max_g=0 total_g=0 cumulative_shortfalls=4196 affected_sites=216
+curve=0 q=80 empty=216 min_g=0 max_g=0 total_g=0 cumulative_shortfalls=10676 affected_sites=216
+curve=0 q=160 empty=216 min_g=0 max_g=0 total_g=0 cumulative_shortfalls=23636 affected_sites=216
+curve=2 q=4 empty=0 min_g=19469032 max_g=21601348 total_g=4542694018 cumulative_shortfalls=0 affected_sites=0
+curve=2 q=12 empty=0 min_g=14889671 max_g=20944880 total_g=4173350252 cumulative_shortfalls=0 affected_sites=0
+curve=2 q=40 empty=0 min_g=3888110 max_g=19839554 total_g=3298867689 cumulative_shortfalls=4 affected_sites=4
+curve=2 q=80 empty=0 min_g=3919290 max_g=20662202 total_g=2882907030 cumulative_shortfalls=149 affected_sites=30
+curve=2 q=160 empty=0 min_g=4770908 max_g=26197351 total_g=3299746701 cumulative_shortfalls=976 affected_sites=46
+independent ledger checks=69120 failures=0

@@ -1,0 +1,46 @@
+Initialize godot-rust (API v4.7.stable.official, runtime v4.7.2.stable.official, safeguards balanced)
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+Owned [1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017, 1018, 1019, 1020, 1021, 1022]
+plan=[] q=4 total_harvest_g=325934829 stock_g=458279627 deficit_count=0 labor=120.0 agrarian=5000.0
+plan=[] q=40 total_harvest_g=3523898441 stock_g=299822482 deficit_count=0 labor=120.0 agrarian=5000.0
+plan=[4] q=4 total_harvest_g=323653275 stock_g=456526674 deficit_count=0 labor=138.0 agrarian=4860.0
+plan=[4] q=40 total_harvest_g=3499231123 stock_g=285717790 deficit_count=0 labor=138.0 agrarian=4860.0
+plan=[4, 5] q=4 total_harvest_g=325608889 stock_g=458029218 deficit_count=0 labor=138.0 agrarian=4980.0
+plan=[4, 5] q=40 total_harvest_g=3520374544 stock_g=297807523 deficit_count=0 labor=138.0 agrarian=4980.0
+plan=[5] q=4 total_harvest_g=327890443 stock_g=459782170 deficit_count=0 labor=120.0 agrarian=5120.0
+plan=[5] q=40 total_harvest_g=3545041807 stock_g=311912125 deficit_count=0 labor=120.0 agrarian=5120.0
+plan=[0] q=4 total_harvest_g=326373913 stock_g=458616994 deficit_count=0 labor=114.0 agrarian=5000.0
+plan=[0] q=40 total_harvest_g=3528645653 stock_g=302537031 deficit_count=0 labor=114.0 agrarian=5000.0
+plan=[4, 0, 3] q=4 total_harvest_g=324089283 stock_g=456861677 deficit_count=0 labor=114.0 agrarian=4860.0
+plan=[4, 0, 3] q=40 total_harvest_g=3503945092 stock_g=288413327 deficit_count=0 labor=114.0 agrarian=4860.0
+Initialize godot-rust (API v4.7.stable.official, runtime v4.7.2.stable.official, safeguards balanced)
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+realm=晋南陶唐 id=4 season=58 source=安邑盐池 1087 dest=雁门关 1094 need=4179500.0 eaten=4134418.0 helped=4179500.0 starting_stock=2125171
+realm=西域绿洲 id=14 season=62 source=高昌 1198 dest=疏勒 1202 need=5395000.0 eaten=4988532.0 helped=5395000.0 starting_stock=2394948
+realm=渭水周夏 id=1 season=94 source=华阴 1005 dest=陇关 1013 need=4069000.0 eaten=4018422.0 helped=4069000.0 starting_stock=2062297
+realm=巴蜀三星 id=8 season=110 source=万州 1150 dest=剑门关 1146 need=5928000.0 eaten=5882583.0 helped=5928000.0 starting_stock=3032765
+Initialize godot-rust (API v4.7.stable.official, runtime v4.7.2.stable.official, safeguards balanced)
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+verified=96 quarters=3840 accepted=3780 rejected=3900 ledgers=51840
+Initialize godot-rust (API v4.7.stable.official, runtime v4.7.2.stable.official, safeguards balanced)
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+start q=57.0 weakest=1094 message=    推进 1 季    晋阳存粮变化 -2.31 吨
+selected=1087 expected=1087 pointer=(867.8665, 572.9544)
+selected=1094 expected=1094 pointer=(910.6296, 413.4672)
+receipt 安邑盐池  →  雁门关   ·   发出 1 吨，实到 0.98 吨，途中损耗 20 千克，耗两役 q=57.0
+雁门关     ·     晋南陶唐
+海拔 1520 米     人口 646
+控制 80.0%     地方钱库 1407
+存粮 0.92 吨     仓容 32.00 吨
+地力 75.0%     盐碱 7.0%
+仓容使用 2.9%
+本邦国库 1200     徭役 118
+余令 3     农本 50.0%
+上季收 2.51   税 0.50   损 0.02 吨
+实食 4.18   需 4.18 吨
+farm A={ "eaten": 4134418.0, "harvest": 2511558.0, "need": 4179500.0, "spoiled": 0.0, "start": 2125171.0, "tax": 502311.0 } B={ "eaten": 4179500.0, "harvest": 2511558.0, "need": 4179500.0, "spoiled": 16828.0, "start": 3105171.0, "tax": 502311.0 }
+full branch and resume=true
