@@ -45,7 +45,18 @@ func run():
 	await photograph("07-campaign")
 	m.map.focus(m.pid)
 	m.switch_lens(2)
+	await process_frame
+	await process_frame
+	var n=m.map.by_id[m.pid]
+	var pointer=InputEventMouseMotion.new()
+	pointer.position=Vector2(n.u,n.v)*m.map.size
+	m.map._gui_input(pointer)
 	await photograph("08-grain")
+	if not m.tip.visible or m.tip.report.id!=m.pid:
+		push_error("Report missing from grain capture")
+		quit(1)
+		return
+	m.map._leave()
 	m.advance(4)
 	m.open_ledger()
 	await photograph("09-ledger")

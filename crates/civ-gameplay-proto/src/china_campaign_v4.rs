@@ -365,8 +365,21 @@ fn shanhe_elevation(id: u64) -> i32 {
 }
 
 /// Full conserved China 216-node campaign world (`6000 BCE – 1 CE`).
+/// The latest agricultural close, before any inter-site transfers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SeasonAccount {
+    pub start: i64,
+    pub harvest: i64,
+    pub tax: i64,
+    pub eaten: i64,
+    pub need: i64,
+    pub spoiled: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChinaCampaignV4 {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub last_season: BTreeMap<u64, SeasonAccount>,
     pub quarter: u64,
     pub topology: ChinaTopology216,
     pub nodes: Vec<ChinaNodeState>,
@@ -413,6 +426,7 @@ impl ChinaCampaignV4 {
             })
             .collect();
         Self {
+            last_season: BTreeMap::new(),
             quarter: bm.start_quarter,
             topology: ChinaTopology216::default(),
             nodes,
@@ -456,15 +470,88 @@ impl ChinaCampaignV4 {
 
     /// Advances one atomic quarter (`0.25 yr`), conserving tax, grain, population, and spy decay.
     pub fn step_quarter(&mut self) {
-        self.advance_season(false);
+        self.advance_season(1);
     }
 
     /// R2 production curve. Legacy journal entries still use step_quarter.
     pub fn step_shanhe(&mut self) {
-        self.advance_season(true);
+        self.advance_season(2);
     }
 
-    fn advance_season(&mut self, shanhe: bool) {
+    /// R3: only the new journal opcode opts into the agrarian modifier.
+    pub fn step_river(&mut self) {
+        self.advance_season(3);
+    }
+
+    pub fn river_order(&mut self, actor: u16, index: usize, action: i64) -> Result<(), String> {
+        if self.quarter >= TOTAL_CAMPAIGN_QUARTERS {
+            return Err("纪年已经结束".into());
+        }
+        let pol = self.polities.get(&actor).ok_or("无此邦国")?;
+        let node = self
+            .nodes
+            .get(index)
+            .filter(|n| n.polity_id == actor)
+            .ok_or("非本邦聚落")?;
+        let op = match action {
+            0 if node.soil_bps < 10000 => V4AtomicOp::SoilFertility,
+            1 => V4AtomicOp::GranaryBuild,
+            2 if node.salinity_bps > 0 => V4AtomicOp::SalinityFlush,
+            3 if self.siltation_bps > 0 => V4AtomicOp::DikeReinforce,
+            4 if pol.agrarian_bps >= 1140 => V4AtomicOp::CorveeDraft,
+            4 => return Err("农本不足，先平粜恢复".into()),
+            5 if node.control_bps < 10000 || pol.agrarian_bps < 10000 => V4AtomicOp::PriceStabilize,
+            _ => return Err("本令已无增益或不受支持".into()),
+        };
+        self.execute_op(op, actor, index, 0)
+    }
+
+    /// Instant domestic grain relief, accounted outside the farm phase.
+    pub fn river_relay(&mut self, actor: u16, origin: u64, destination: u64) -> Result<(), String> {
+        if self.quarter >= TOTAL_CAMPAIGN_QUARTERS || origin == destination {
+            return Err("调粮地点或时机无效".into());
+        }
+        let find = |id| {
+            self.nodes
+                .iter()
+                .position(|n| n.id == id && n.polity_id == actor)
+                .ok_or("两地须同属本邦")
+        };
+        let a = find(origin)?;
+        let b = find(destination)?;
+        let retained = self.nodes[a]
+            .age
+            .total()
+            .checked_mul(13000)
+            .ok_or("人口超限")?;
+        let left = self.nodes[a]
+            .grain_g
+            .checked_sub(1_000_000)
+            .ok_or("库存不足")?;
+        if left < retained {
+            return Err("调出地须留足两季口粮".into());
+        }
+        let received = self.nodes[b]
+            .grain_g
+            .checked_add(980_000)
+            .ok_or("接收地库存超限")?;
+        if received > self.nodes[b].granary_cap_g {
+            return Err("接收地余仓不足".into());
+        }
+        let p = self.polities.get_mut(&actor).ok_or("无此邦国")?;
+        if p.edicts_remaining < 1 || p.corvee_pool < 2 {
+            return Err("需要一令与两役".into());
+        }
+        p.edicts_remaining -= 1;
+        p.corvee_pool -= 2;
+        self.nodes[a].grain_g = left;
+        self.nodes[b].grain_g = received;
+        Ok(())
+    }
+
+    fn advance_season(&mut self, revision: u8) {
+        let shanhe = revision >= 2;
+        self.last_season.clear();
         self.auto_brake_reason = None;
         let season = self.quarter % 4;
         let is_winter = season == 3;
@@ -498,6 +585,18 @@ impl ChinaCampaignV4 {
                 (true, _) => 5_600,
             };
             let harvest_base = (pop * per_capita_harvest * i128::from(node.soil_bps)) / 10_000;
+            // At the initial agrarian index (50%) R3 matches R2 exactly.
+            // +/- 1 percentage point of agrarian capacity changes yield by 0.5%.
+            let harvest_base = if revision == 3 {
+                let labor = i128::from(
+                    self.polities[&node.polity_id]
+                        .agrarian_bps
+                        .clamp(1000, 10000),
+                );
+                harvest_base * (15000 + labor) / 20000
+            } else {
+                harvest_base
+            };
             let sal_penalty = (harvest_base * i128::from(node.salinity_bps.min(5_000))) / 10_000;
             let gross_harvest = (harvest_base - sal_penalty)
                 .max(0)
@@ -523,6 +622,19 @@ impl ChinaCampaignV4 {
             let spoiled = (after_eat.min(cap) * 180 + overflow * 1_200) / 10_000;
             let end_grain = (after_eat - spoiled).max(0).min(i128::from(i64::MAX)) as i64;
 
+            if revision == 3 {
+                self.last_season.insert(
+                    node.id,
+                    SeasonAccount {
+                        start: node.grain_g,
+                        harvest: gross_harvest,
+                        tax: state_tax + leak,
+                        eaten: eaten as i64,
+                        need: demand as i64,
+                        spoiled: spoiled as i64,
+                    },
+                );
+            }
             sum_harvest += i128::from(gross_harvest);
             sum_tax += i128::from(state_tax);
             sum_leak += i128::from(leak);

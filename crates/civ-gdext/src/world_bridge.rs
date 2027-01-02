@@ -695,13 +695,38 @@ impl HtmWorld {
     /// Step the active China 216-node campaign by `1..=40` quarters.
     #[func]
     fn v4_china_step(&mut self, quarters: i64) -> GString {
-        self.advance_china(quarters, false)
+        self.advance_china(quarters, 1)
     }
 
     /// R2 reuses the legacy brake, command and accounting logic.
     #[func]
     fn v4_china_step_r2(&mut self, quarters: i64) -> GString {
-        self.advance_china(quarters, true)
+        self.advance_china(quarters, 2)
+    }
+
+    #[func]
+    fn v4_china_step_r3(&mut self, quarters: i64) -> GString {
+        self.advance_china(quarters, 3)
+    }
+
+    #[func]
+    fn v4_river_order(&mut self, actor: i64, site: i64, action: i64, target: i64) -> GString {
+        let Some(w) = self.v4_china.as_mut() else {
+            return serialize(&serde_json::json!({"ok":false}));
+        };
+        let result = (|| -> Result<(), String> {
+            let owner = u16::try_from(actor).map_err(|_| "无效邦国")?;
+            let id = u64::try_from(site).map_err(|_| "无效聚落")?;
+            if action == 6 {
+                return w.river_relay(owner, id, u64::try_from(target).map_err(|_| "无效目的地")?);
+            }
+            let i = w.nodes.iter().position(|n| n.id == id).ok_or("无效聚落")?;
+            w.river_order(owner, i, action)
+        })();
+        match result {
+            Ok(()) => serialize(&v4_china_summary_json(w)),
+            Err(error) => serialize(&serde_json::json!({"ok":false,"error":error})),
+        }
     }
 
     /// A fixed menu of local orders. Only the simulation may charge or change balances.
@@ -749,7 +774,7 @@ impl HtmWorld {
             return serialize(&serde_json::json!({"ok": false}));
         };
         serialize(&serde_json::json!({
-            "ok": true, "owner": node.polity_id, "realm": pol.name_zh,
+            "ok": true, "owner": node.polity_id, "realm": pol.name_zh, "farm":world.last_season.get(&pid),
             "soil": node.soil_bps, "salt": node.salinity_bps,
             "capacity": node.granary_cap_g, "agriculture": pol.agrarian_bps,
             "edicts": pol.edicts_remaining, "corvee": pol.corvee_pool,
@@ -1172,7 +1197,7 @@ fn causal_snapshot_json(
 }
 
 impl HtmWorld {
-    fn advance_china(&mut self, quarters: i64, shanhe: bool) -> GString {
+    fn advance_china(&mut self, quarters: i64, revision: u8) -> GString {
         if !(1..=40).contains(&quarters) {
             return serialize(&serde_json::json!({
                 "ok": false,
@@ -1189,7 +1214,9 @@ impl HtmWorld {
             if world.quarter >= civ_gameplay_proto::china_campaign_v4::TOTAL_CAMPAIGN_QUARTERS {
                 break;
             }
-            if shanhe {
+            if revision == 3 {
+                world.step_river();
+            } else if revision == 2 {
                 world.step_shanhe();
             } else {
                 world.step_quarter();

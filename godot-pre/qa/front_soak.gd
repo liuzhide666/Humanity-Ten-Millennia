@@ -57,6 +57,17 @@ func run():
 	require_yes(quarters==24000,"ending")
 	require_yes(JSON.parse_string(world.v4_china_step_r2(40)).quarter==24000,"overrun")
 	require_yes(not JSON.parse_string(world.v4_china_order(1,1001,1)).ok,"end orders")
+	var live=ClassDB.instantiate("HtmWorld")
+	live.v4_china_open(0)
+	require_yes(JSON.parse_string(live.v4_river_order(1,1001,4,0)).ok,"R3 draft")
+	var now=0
+	for i in 610:
+		var packet=JSON.parse_string(live.v4_china_step_r3(40))
+		require_yes(packet.ok and packet.quarter>now and str(packet.conservation_err_g)=="0","R3 progression")
+		now=int(packet.quarter)
+		if now==24000:break
+	require_yes(now==24000 and not JSON.parse_string(live.v4_river_order(1,1001,1,0)).ok,"R3 end")
+	print("R3 quarters=",now)
 	times.sort()
 	print("quarters=",quarters," dispatches=",commands," stops=",stops," 40q+summary+delta us p50=",times[times.size()/2]," p95=",times[int(times.size()*0.95)]," max=",times.back())
 	print("failures=",fail)

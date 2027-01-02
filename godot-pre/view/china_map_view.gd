@@ -3,6 +3,7 @@ extends Control
 ## Replaces O(N^2) GDScript Voronoi baking with O(1) GPU lookup and zero-allocation lens switches.
 
 signal node_selected(node_id: int)
+signal pointer_moved(at: Vector2)
 signal node_hovered(node_id: int)
 signal wharf_requested(node_id: int)
 
@@ -142,6 +143,7 @@ func _build_surface() -> void:
 	_refresh_state_lut()
 
 func _sync_view_uniforms() -> void:
+	if _hovered_id: _leave()
 	if labels: labels.queue_redraw()
 	if _mat == null:
 		return
@@ -226,6 +228,7 @@ func _gui_input(event: InputEvent) -> void:
 			zoom_at(mb.position, 1.0/1.15)
 		elif mb.button_index in [MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]:
 			_dragging = mb.pressed
+			if _dragging: _leave()
 			_last_mouse = mb.position
 		elif mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
 			var pid: int = pick_node_at(mb.position)
@@ -242,6 +245,7 @@ func _gui_input(event: InputEvent) -> void:
 			_last_mouse = mm.position
 			_sync_view_uniforms()
 		else:
+			pointer_moved.emit(mm.position)
 			var hpid: int = pick_node_at(mm.position)
 			if hpid != _hovered_id:
 				_hovered_id = hpid

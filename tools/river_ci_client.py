@@ -219,11 +219,11 @@ def main() -> None:
             raise RuntimeError("import.log contains unexpected WARNING/ERROR lines")
         front = run_checked([*root, "--script", "res://qa/front_check.gd", "--", "--native"],
                             evidence/"front-native.log", env, timeout=120)
-        if "failures=0" not in front or "PASS native costs" not in front or "TEST DOUBLE" in front:
+        if "PASS R3 relay and production replay" not in front or "failures=0" not in front or "PASS native costs" not in front or "TEST DOUBLE" in front:
             raise ValueError("Missing V4.1519 native command evidence")
         soak = run_checked([*root, "--script", "res://qa/front_soak.gd"],
                            evidence/"front-soak.log", env, timeout=180)
-        if not all(item in soak for item in ("accepted orders=576", "quarters=24000", "failures=0")):
+        if not all(item in soak for item in ("accepted orders=576", "quarters=24000", "R3 quarters=24000", "failures=0")):
             raise ValueError("Incomplete V4 campaign soak")
         harvest = run_checked([*root, "--script", "res://qa/front_harvest.gd"],
                               evidence/"front-harvest.log", env, timeout=120)

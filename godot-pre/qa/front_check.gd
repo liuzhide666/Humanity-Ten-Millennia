@@ -247,6 +247,71 @@ func run():
 		bounds(m)
 		m.read_record(true)
 		check(m.state.quarter==4 and m.bridge.v4_china_snapshot_bin()==old,"continue autosave")
+		m.open_china()
+		await process_frame
+		await process_frame
+		check("9680 人" in m.timebox.text and "114480 人" in m.timebox.tooltip_text,"realm population distinct from global")
+		var node=m.map.by_id[1001]
+		var event=InputEventMouseMotion.new()
+		event.position=Vector2(node.u,node.v)*m.map.size
+		m.map._gui_input(event)
+		await create_timer(0.24).timeout
+		check(m.tip.visible and m.tip.report.id==1001 and m.tip.report.q==0 and m.tip.mouse_filter==Control.MOUSE_FILTER_IGNORE,"map pointer opens passive season report")
+		m.tip.pointer=m.map.size-Vector2.ONE
+		await process_frame
+		await process_frame
+		check(Rect2(Vector2.ZERO,m.map.size).encloses(m.tip.get_rect()),"report flips inside bottom right edge")
+		m.map._leave()
+		check(not m.tip.visible and m.journal.logbook.is_empty(),"leave map clears report without command")
+		m.map.focus(1001)
+		var recipient=0
+		for key in m.map.current:
+			if key!=1001 and m.map.current[key].pol==1:
+				recipient=key
+				break
+		m.begin_relay()
+		m.map.focus(1197)
+		check(m.relay_from==1001 and m.pid==1001 and not m.asking(),"foreign relay refused before spending")
+		m.map.focus(recipient)
+		m.ask.canceled.emit()
+		check(m.journal.logbook.is_empty() and m.state.quarter==0,"cancel relay is free")
+		m.map.focus(1001)
+		m.begin_relay()
+		m.map.focus(recipient)
+		m.ask.confirmed.emit()
+		check(m.map.current[1001].grain==21000000 and m.map.current[recipient].grain==22980000 and m.map.labels.journey.x==1001,"both warehouses settled on map")
+		m.toggle_clock()
+		m.confirm(4)
+		check(not m.running and m.asking(),"confirmation pauses continuous play")
+		m.ask.confirmed.emit()
+		m.toggle_clock()
+		m._process(2.1)
+		m.open_ledger()
+		check(not m.running and m.state.quarter==1 and m.journal.logbook.size()==3 and m.map.visible,"quarter clock single step and ledger pause")
+		check(m.map.labels.journey.x==0 and "实食" in m.infobox.text,"new quarter shows harvest and removes last receipt")
+		m.close_ledger()
+		m.save_record()
+		var saved_r3=m.journal.restore(m.journal.PATH)
+		check(not saved_r3.is_empty() and saved_r3.engine.v4_china_site(recipient)==m.bridge.v4_china_site(recipient),"R3 relay and production replay")
+		m.autosave=true
+		m.advance(1)
+		m.advance(1)
+		var bad_auto=m.journal.unpack(m.journal.AUTO)
+		bad_auto[7][32]^=1
+		var broken=FileAccess.open(m.journal.AUTO,FileAccess.WRITE)
+		broken.store_var(bad_auto,false)
+		broken.close()
+		m.advance(1)
+		check(m.journal.unpack(m.journal.AUTO)[5]==4 and m.journal.unpack(m.journal.AUTO+".bak")[5]==2 and not m.journal.restore(m.journal.AUTO+".bak").is_empty(),"invalid automatic replay cannot displace good backup")
+		var mixed=ClassDB.instantiate("HtmWorld")
+		mixed.v4_china_open(0)
+		mixed.v4_china_step(1)
+		mixed.v4_china_step_r2(1)
+		mixed.v4_river_order(1,1001,4,0)
+		mixed.v4_china_step_r3(1)
+		var path=[41519,0,1,1001,0,3,[[0,1],[-2,1],[1001,14],[-3,1]],mixed.v4_china_snapshot_bin()]
+		check(not m.journal.replay(path).is_empty(),"original R2 R3 mixed history roundtrip")
+
 	m.home()
 	m.gallery()
 	m.idx=4

@@ -6,6 +6,7 @@ const AUTO = "user://shanhe-41519-auto.record"
 const LIMIT = 180000
 const MAX_BYTES = 16*1024*1024
 var logbook := []
+var verified := {}
 
 func checksum(data):
 	var context := HashingContext.new()
@@ -48,13 +49,15 @@ func write(world, date, realm, site, lens, quarter, path=PATH):
 		# Never evict the last valid backup to rotate an unreadable primary.
 		var prior=unpack(path)
 		var valid=not prior.is_empty()
-		if valid and path==PATH:
+		if valid and (path==PATH or checksum(var_to_bytes(prior))!=verified.get(path)):
 			valid=not replay(prior).is_empty()
 		if valid:
 			if dir.file_exists(path+".bak") and dir.remove(path+".bak")!=OK:return false
 			if dir.rename(path,path+".bak")!=OK:return false
 		elif dir.rename(path,path+".invalid")!=OK:return false
-	if dir.rename(path+".new",path)==OK:return true
+	if dir.rename(path+".new",path)==OK:
+		verified[path]=record[8]
+		return true
 	if dir.file_exists(path+".bak"):dir.rename(path+".bak",path)
 	return false
 
@@ -70,14 +73,23 @@ func replay(saved):
 	var result=JSON.parse_string(w.v4_china_open(saved[1]))
 	if not result is Dictionary or not result.get("ok",false):return {}
 	for record in saved[6]:
-		if not record is Array or record.size()!=2 or not record[0] is int or not record[1] is int:return {}
-		if record[0] in [0,-2] and record[1]>=1 and record[1]<=40:
+		if not record is Array or record.size() not in [2,3] or not record[0] is int or not record[1] is int:return {}
+		if record.size()==3:
+			if record[0]!=-4 or not record[2] is int or not w.has_method("v4_river_order"):return {}
+			result=JSON.parse_string(w.v4_river_order(saved[2],record[1],6,record[2]))
+		elif record[0] in [0,-2,-3] and record[1]>=1 and record[1]<=40:
 			if result.quarter>=24000:return {}
-			if record[0]==-2:
+			if record[0]==-3:
+				if not w.has_method("v4_china_step_r3"):return {}
+				result=JSON.parse_string(w.v4_china_step_r3(record[1]))
+			elif record[0]==-2:
 				if not w.has_method("v4_china_step_r2"):return {}
 				result=JSON.parse_string(w.v4_china_step_r2(record[1]))
 			else:
 				result=JSON.parse_string(w.v4_china_step(record[1]))
+		elif record[0]>=1001 and record[0]<=1216 and record[1] in range(10,16):
+			if not w.has_method("v4_river_order"):return {}
+			result=JSON.parse_string(w.v4_river_order(saved[2],record[0],record[1]-10,0))
 		elif record[0]>=1001 and record[0]<=1216 and record[1] in range(6):
 			result=JSON.parse_string(w.v4_china_order(saved[2],record[0],record[1]))
 		else:return {}

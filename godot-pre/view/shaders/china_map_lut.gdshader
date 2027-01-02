@@ -44,6 +44,12 @@ void fragment() {
 			float wave = 0.008 * sin(phase + time_sec*0.48);
 			float glitter = smoothstep(0.92,1.0,sin(phase*2.4+sin(sea_uv.x*167.0)-time_sec*0.67));
 			vec3 sea = mix(vec3(0.29,0.51,0.52),vec3(0.10,0.26,0.31),smoothstep(0.73,1.0,map_uv.x));
+			if(detail>0){
+				// Shallow water, anchored to the same shore as picking.
+				vec2 d=footprint*4.0;
+				bool coast=decode_pid(map_uv-vec2(d.x,0.0))>0 || decode_pid(map_uv+vec2(0.0,d.y))>0 || decode_pid(map_uv-vec2(0.0,d.y))>0 || decode_pid(map_uv+vec2(d.x,0.0))>0;
+				sea=mix(sea,vec3(0.63,0.78,0.68),coast?0.40:0.0);
+			}
 			COLOR=vec4(sea+wave+glitter*0.018,1.0);
 		} else {
 			float lut_u = (float(pid % 256) + 0.5) / 256.0;
@@ -59,7 +65,7 @@ void fragment() {
 				float hx = texture(dem_height_tex, map_uv + 1.8*dx).r - texture(dem_height_tex, map_uv - 1.8*dx).r;
 				float hy = texture(dem_height_tex, map_uv + 1.8*dy).r - texture(dem_height_tex, map_uv - 1.8*dy).r;
 				float grain = texture(paper_tex,map_uv*vec2(3.0,1.5)).r;
-				shade = clamp(0.95-hx*3.8-hy*3.1 + (grain-0.38)*0.16,0.68,1.14);
+				shade = clamp(0.97-hx*4.6-hy*3.8 + (grain-0.38)*0.16,0.68,1.14);
 				if(detail==2){
 					float contour = abs(fract(elev * 19.0) - 0.5);
 					shade *= 0.945+0.055*smoothstep(0.0,0.10,contour);
@@ -89,7 +95,7 @@ void fragment() {
 			base = mix(base, shore ? vec3(0.91,0.83,0.61) : color_ink, edge*(shore ? 0.9:0.49));
 			if(state_col.r>0.5 && edge>0.0){base=color_gold;}
 			// State highlights: R=selected, G=hovered, B=crisis alert
-			base = mix(base, color_gold, state_col.r * 0.42);
+			base = mix(base, color_gold, state_col.r * 0.23);
 			base = mix(base, vec3(0.95, 0.90, 0.78), state_col.g * 0.25);
 			base = mix(base, color_cinnabar, state_col.b * 0.45);
 

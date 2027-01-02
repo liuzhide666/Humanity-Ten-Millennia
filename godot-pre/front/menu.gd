@@ -60,6 +60,15 @@ var ledger_rows := []
 var sort_index := 0
 var descending := false
 var sheet := 0
+var ledger
+var tip
+var relay_from := 0
+var running := false
+var timer := 0.0
+var clock: Button
+var risk: Button
+var weakest := 0
+var token := 0
 
 func _ready():
 	if not OS.has_feature("editor") and ("--script" in OS.get_cmdline_args() or "-s" in OS.get_cmdline_args()):
@@ -158,6 +167,7 @@ func label(parent,txt,sz=19,col=PAPER,serif=false):
 func btn(parent,txt,cb,w=112,main=false):
 	var b = Button.new()
 	b.text = txt
+	b.mouse_default_cursor_shape=CURSOR_POINTING_HAND
 	b.custom_minimum_size = Vector2(w,66 if main else 43)
 	b.add_theme_font_override("font",look.font("title"))
 	b.add_theme_font_size_override("font_size",27 if main else 18)
@@ -177,6 +187,10 @@ func place(n,x,y,w,h):
 	return n
 
 func fresh(which):
+	running=false
+	token+=1
+	relay_from=0
+	ledger=null
 	var changed=which!=page
 	if page=="play" and which!="play" and is_instance_valid(map):
 		camera=map.camera_state()
@@ -221,7 +235,7 @@ func home():
 		items[i].focus_neighbor_top=items[i].get_path_to(items[posmod(i-1,3)])
 		items[i].focus_neighbor_bottom=items[i].get_path_to(items[(i+1)%3])
 	items[menu_focus].grab_focus()
-	hint.text = "人 类 万 年 史      /      V4.1519   /   R2"
+	hint.text = "人 类 万 年 史      /      V4.1519   /   R3"
 	hint.set_anchors_preset(PRESET_BOTTOM_LEFT)
 	hint.offset_left=122
 	hint.offset_top=-64
@@ -283,6 +297,8 @@ func set_option(k,v):
 	save()
 
 func _notification(what):
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_CLOSE_REQUEST] and running:
+		set_running(false)
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and is_instance_valid(audio) and not audio.shutting_down:
 		if bridge != null:
 			var confirm_exit=ConfirmationDialog.new()
@@ -328,8 +344,6 @@ func start_page():
 		polity.item_selected.connect(func(i):actor=polity.get_item_id(i))
 		b.add_child(polity)
 		var go=btn(b,"开启纪年",open_china)
-		if native_ready() and not ClassDB.class_has_method("HtmWorld","v4_china_step_r2"):
-			label(b,"旧版引擎，使用旧版收成。",17,GOLD)
 		go.grab_focus()
 		if not native_ready():
 			go.disabled=true
@@ -371,7 +385,7 @@ func save_record():
 	hint.text="已记下本局。下次从「开始游戏」读取。" if ok else "写入失败，请检查可用空间"
 
 func native_ready():
-	return ClassDB.class_exists("HtmWorld") and ClassDB.class_has_method("HtmWorld","v4_china_order")
+	return ClassDB.class_exists("HtmWorld") and ClassDB.class_has_method("HtmWorld","v4_river_order") and ClassDB.class_has_method("HtmWorld","v4_china_step_r3")
 
 func end_session():
 	var dialog=ConfirmationDialog.new()
@@ -388,11 +402,16 @@ func end_session():
 func _unhandled_key_input(e):
 	if not e.pressed or e.echo or not layer or layer.process_mode==Node.PROCESS_MODE_DISABLED:return
 	if e.keycode==KEY_ESCAPE:
-		if page=="ledger" or (page=="gallery" and back_page=="play"):play()
+		if page=="play" and ledger:close_ledger()
+		elif page=="play" and relay_from:cancel_relay()
+		elif page=="play" and drawer.visible:drawer.hide()
+		elif page=="play" and running:set_running(false)
+		elif page=="gallery" and back_page=="play":play()
 		elif page!="home":home()
 	elif page=="play" and e.keycode==KEY_G:open_ledger()
 	elif page=="play" and e.ctrl_pressed and e.keycode==KEY_S:save_record()
-	elif page=="ledger" and e.keycode in [KEY_LEFT,KEY_RIGHT]:
+	elif page=="play" and e.keycode==KEY_R:toggle_clock()
+	elif page=="play" and ledger and e.keycode in [KEY_LEFT,KEY_RIGHT]:
 		turn_sheet(-1 if e.keycode==KEY_LEFT else 1)
 	elif page=="gallery" and e.keycode in [KEY_LEFT,KEY_RIGHT]:
 		browse(1 if e.keycode==KEY_RIGHT else -1)
@@ -531,6 +550,9 @@ func play():
 	btn(top,"本邦粮册",open_ledger).tooltip_text="G   比较所属聚落的库存与仓容"
 	btn(top,"记下本局",save_record).tooltip_text="Ctrl + S"
 	btn(top,"聚落详情",toggle_drawer)
+	clock=btn(top,"流转  R",toggle_clock,99)
+	clock.tooltip_text="连续推进，每两秒一季。遇缺粮或大事暂停"
+	set_running(false)
 	btn(top,"一季",advance.bind(1),80)
 	btn(top,"一年",advance.bind(4),80)
 	btn(top,"十年",advance.bind(40),80)
@@ -549,26 +571,38 @@ func play():
 	map.quality(detail,motion)
 	map.capacities=state.get("capacities",{})
 	map.node_selected.connect(select_site)
+	tip=preload("res://front/river_tip.gd").new()
+	tip.face=look.font("body")
+	tip.title=look.font("title")
+	map.add_child(tip)
+	map.pointer_moved.connect(func(at):tip.pointer=at)
 	map.node_hovered.connect(hover)
 	map.wharf_requested.connect(func(id):
-		if map.by_id[id].is_river_port:open_wharf())
+		if map.by_id[id].is_river_port and not relay_from and not asking():open_wharf())
 	var foot=box(field,false)
-	btn(foot,"全图",map.reset_view)
-	btn(foot,"定位",func():map.focus(pid,true))
-	btn(foot,"放大",func():map.zoom_at(map.size*0.5,1.3))
-	btn(foot,"缩小",func():map.zoom_at(map.size*0.5,1/1.3))
+	risk=btn(foot,"查粮",locate_risk,155)
+	risk.add_theme_color_override("font_color",GOLD)
+	btn(foot,"全图",map.reset_view,74)
+	btn(foot,"定位",func():map.focus(pid,true),74)
+	btn(foot,"放大",func():map.zoom_at(map.size*0.5,1.3),74)
+	btn(foot,"缩小",func():map.zoom_at(map.size*0.5,1/1.3),74)
 	status=label(foot,"",16,CELADON)
-	drawer=ink(body,Color("#192f2efc"),16)
-	panel=box(drawer,true,12)
+	status.clip_text=true
+	status.size_flags_horizontal=SIZE_EXPAND_FILL
+	drawer=ink(body,Color("#142c29fc"),13)
+	panel=box(drawer,true,8)
+	var heading=box(panel,false)
+	label(heading,"邑  志    /    治 所",21,GOLD,true).size_flags_horizontal=SIZE_EXPAND_FILL
+	btn(heading,"收起",toggle_drawer,75)
 	panel.custom_minimum_size.x=332
 	choice=OptionButton.new()
 	for n in map._nodes:choice.add_item(n.region_zh+"  ·  "+n.name_zh,int(n.id))
 	choice.item_selected.connect(func(i):map.focus(choice.get_item_id(i),true))
 	panel.add_child(choice)
-	infobox=label(panel,"",18,Color("#1e1a16"))
+	infobox=label(panel,"",17,Color("#1e1a16"))
 	infobox.add_theme_stylebox_override("normal",look.panel(Color("#eae0c8"),Color("#b09264"),2,14))
 	infobox.add_theme_font_override("font",look.font("numeric"))
-	infobox.custom_minimum_size.y=285
+	infobox.custom_minimum_size.y=296
 	label(panel,"本地政令     /     每次耗一令",19,GOLD,true)
 	var grid=GridContainer.new()
 	grid.columns=2
@@ -576,9 +610,13 @@ func play():
 	for i in ORDERS.size():
 		var action=btn(grid,ORDERS[i],confirm.bind(i),161)
 		actions.append(action)
-	var harbor=btn(panel,"走访渡口",open_wharf)
+	var routes=box(panel,false,6)
+	routes.name="Routes"
+	var relay=btn(routes,"调粮出仓",begin_relay,161)
+	relay.name="Relay"
+	var harbor=btn(routes,"走访渡口",open_wharf,161)
 	harbor.name="Harbor"
-	var note=label(panel,"右键拖动，滚轮缩放。G 查粮册。\n图上地名与归属均为推演示意。",16,CELADON)
+	var note=label(panel,"调粮留两季口粮。G 查粮册。\n图上地名与归属均为推演示意。",16,CELADON)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	hint=label(desk,"选择本邦聚落下令。每次推进后可对照存粮和淤积变化。",18,GOLD)
 	hint.clip_text=true
@@ -599,6 +637,8 @@ func play():
 	update_time()
 
 func toggle_drawer():
+	close_ledger()
+	cancel_relay()
 	drawer.visible=not drawer.visible
 
 func switch_lens(i):
@@ -611,6 +651,21 @@ func switch_lens(i):
 	hover(0)
 
 func hover(id):
+	if id and map.current.has(id):
+		var site=map.current[id]
+		var meta=map.by_id[id]
+		var cap=float(map.capacities.get(str(id),0))
+		var cover=site.grain/(6500.0*site.pop) if site.pop>0 else -1
+		var text="点选查看政令  ·  每人每季按 6.5 千克"
+		if relay_from:
+			text=relay_issue(id) if relay_issue(id)!="" else "点选核算  ·  可接收 0.98 吨"
+		elif baseline.has(id):
+			text="近 %d 季净变 %+.2f 吨    /    点选查看"%( [interval,(site.grain-baseline[id])/1e6] )
+		tip.survey({"id":id,"q":int(state.quarter),"place":meta.name_zh,"region":meta.region_zh,
+			"realm":map.polities[site.pol-1].name_zh,"own":site.pol==actor,"tons":site.grain/1e6,
+			"cap":cap/1e6,"people":site.pop,"cover":cover,"control":site.control/100.0,"foot":text},tip.pointer)
+	else:
+		tip.survey({},Vector2.ZERO)
 	if id>0:
 		var d=map.by_id[id]
 		status.text="%s  ·  %s   %d 米"%[d.name_zh,d.region_zh,d.elevation_m]
@@ -618,7 +673,7 @@ func hover(id):
 		status.text=Map.LENS_NAMES[lens]+"  /  "+["色块表示归属","靛至金    0 至 100%","赭至青    0 至 32 吨以上","靛至金    0 至 900 人以上","青至褐    低地至高地","朱红为关隘","青为矿，白为盐","浅青为河港","紫至金    0 至 1200 钱以上","朱至青    0 至满仓，金为超容"][lens]
 
 func open_wharf():
-	if not map.by_id[pid].is_river_port:return
+	if asking() or relay_from or not map.by_id[pid].is_river_port:return
 	idx=2
 	only=false
 	back_page="play"
@@ -627,13 +682,33 @@ func open_wharf():
 func update_time():
 	var q=int(state.quarter)
 	var year="公元元年" if q>=24000 else "公元前 %d 年  %s"%[6000-q/4,["春","夏","秋","冬"][q%4]]
-	timebox.text="  %s   ·   %s    /    %d 人    /    淤积 %.1f%%"%[map.polities[actor-1].name_zh,year,state.total_pop,state.siltation_bps/100.0]
-	timebox.tooltip_text=timebox.text
+	var population=0
+	var reserve=INF
+	weakest=0
+	for key in map.current:
+		var d=map.current[key]
+		if d.pol!=actor:continue
+		population+=d.pop
+		if d.pop>0 and d.grain/(6500.0*d.pop)<reserve:
+			reserve=d.grain/(6500.0*d.pop)
+			weakest=key
+	risk.disabled=weakest==0
+	if weakest:
+		risk.text="口粮最少  %.2f 季"%reserve
+		risk.tooltip_text=map.by_id[weakest].name_zh+"  /  按每人每季 6.5 千克折算，不计未来收成与损耗"
+		risk.add_theme_color_override("font_color",Color("#ffac86") if reserve<1 else GOLD)
+	timebox.text="  %s   ·   %s    /    本邦 %d 人    /    淤积 %.1f%%"%[map.polities[actor-1].name_zh,year,population,state.siltation_bps/100.0]
+	timebox.tooltip_text=timebox.text+"    /    全域 %d 人"%state.total_pop
 	map._mat.set_shader_parameter("season_tint",[0.1,0.0,0.26,1.0][q%4])
 
 func select_site(id, reveal=true):
 	if not map.current.has(id):return
-	if reveal:drawer.show()
+	if reveal:
+		close_ledger()
+		if relay_from:
+			offer_relay(id)
+			return
+		drawer.show()
 	pid=id
 	var d=map.current[pid]
 	var n=map.by_id[pid]
@@ -649,12 +724,23 @@ func select_site(id, reveal=true):
 	if own:
 		desc+="\n本邦国库 %d     徭役 %d\n余令 %d     农本 %.1f%%"%[x.treasury,x.corvee,x.edicts,x.agriculture/100.0]
 	else:desc+="\n\n他邦聚落，不能下令。"
+	if x.get("farm") is Dictionary:
+		var a=x.farm
+		desc+="\n上季收 %.2f   税 %.2f   损 %.2f 吨"%[a.harvest/1e6,a.tax/1e6,a.spoiled/1e6]
+		desc+="\n实食 %.2f   需 %.2f 吨"%[a.eaten/1e6,a.need/1e6]
+	else:desc+="\n暂无上季粮账"
 	infobox.text=desc
-	panel.get_node("Harbor").disabled=not n.is_river_port
-	var waste=[x.soil>=10000,false,x.salt<=0,state.siltation_bps<=0,false,d.control>=10000 and x.agriculture>=10000]
+	var move=panel.get_node("Routes/Relay")
+	move.disabled=blocked or not own or state.quarter>=24000 or x.edicts<1 or x.corvee<2 or d.grain<1000000+13000*d.pop
+	move.tooltip_text="需本邦、一令、两役。调出 1 吨后须保留两季口粮"
+	if own:infobox.tooltip_text="农本影响全邦收成，当前产量系数 %.2f%%"%((15000+x.agriculture)/200.0)
+	else:infobox.tooltip_text=""
+	panel.get_node("Routes/Harbor").disabled=not n.is_river_port
+	var waste=[x.soil>=10000,false,x.salt<=0,state.siltation_bps<=0,x.agriculture<1140,d.control>=10000 and x.agriculture>=10000]
 	var effects=order_effects(x,d.control,state.siltation_bps)
 	for i in actions.size():
 		actions[i].tooltip_text=effects[i]
+		if i==4:actions[i].tooltip_text+="。全邦产量系数下降 0.70 个百分点" if x.agriculture>=1140 else "农本不足，先平粜"
 		actions[i].disabled=blocked or not own or state.quarter>=24000 or x.edicts<1 or x.corvee<[6,0,10,18,0,0][i] or (i==1 and x.treasury<48) or waste[i]
 
 # The last application may hit a floor or ceiling. Show the actual marginal effect.
@@ -667,25 +753,103 @@ func order_effects(x,control,silt):
 		"徭役增加 18，农本下降 %.1f 个百分点"%(minf(140,x.agriculture-1000)/100.0),
 		"控制提高 %.1f 个百分点，农本提高 %.1f 个百分点"%[minf(120,10000-control)/100.0,minf(120,10000-x.agriculture)/100.0]]
 
-func confirm(i):
-	if blocked or actions[i].disabled:return
-	var target=pid
-	var effect=actions[i].tooltip_text
-	var q=state.quarter
-	ask=ConfirmationDialog.new()
-	ask.title=map.by_id[pid].name_zh+"   ·   "+ORDERS[i]
-	ask.dialog_text=effect+"。消耗一条政令，是否执行？"
-	layer.add_child(ask)
-	ask.confirmed.connect(func():
-		if page=="play" and target==pid and q==state.quarter and not blocked:
-			var result=JSON.parse_string(bridge.v4_china_order(actor,pid,i))
-			if result is Dictionary and result.get("ok",false):journal.logbook.append([pid,i])
-			refresh(result,ORDERS[i]+"   ·   "+effect)
-		ask.queue_free())
-	ask.canceled.connect(ask.queue_free)
-	ask.popup_centered()
+func set_running(active):
+	running=active
+	timer=0
+	if is_instance_valid(clock):clock.text="暂停  R" if active else "流转  R"
 
-func advance(count):
+func toggle_clock():
+	if blocked or relay_from or asking() or state.quarter>=24000:return
+	close_ledger()
+	set_running(not running)
+
+func _process(dt):
+	if not running or page!="play":return
+	timer+=dt
+	if timer>=2:
+		timer=0
+		advance(1,true)
+
+func asking():
+	return is_instance_valid(ask) and not ask.is_queued_for_deletion() and ask.visible
+
+func locate_risk():
+	if weakest:
+		switch_lens(9)
+		map.focus(weakest,true)
+
+func begin_relay():
+	if panel.get_node("Routes/Relay").disabled or asking():return
+	set_running(false)
+	relay_from=pid
+	drawer.hide()
+	switch_lens(9)
+	hint.text="自「%s」发粮   /   点选另一处本邦聚落，或点左下口粮最少。Esc 取消。"%map.by_id[pid].name_zh
+
+func cancel_relay():
+	if relay_from:
+		relay_from=0
+		map.focus(pid)
+		hint.text="已撤销调粮，未扣费用"
+
+func relay_issue(target):
+	if target==relay_from:return "请选择另一处聚落"
+	if map.current[target].pol!=actor:return "只可调至本邦"
+	if int(map.capacities.get(str(target),0))-map.current[target].grain<980000:return "余仓不足，请先扩仓"
+	return ""
+
+func offer_relay(target):
+	var issue=relay_issue(target)
+	if issue!="":
+		hint.text=issue+"    /    重新选点或按 Esc 取消"
+		map._selected_id=relay_from
+		map._refresh_state_lut()
+		return
+	var source=relay_from
+	relay_from=0
+	select_site(target)
+	var route=map.by_id[source].name_zh+"  →  "+map.by_id[target].name_zh
+	var effect="发出 1 吨，实到 0.98 吨，途中损耗 20 千克，耗两役"
+	request_order(source,6,target,route,effect)
+
+func confirm(i):
+	if blocked or actions[i].disabled or asking():return
+	request_order(pid,i,0,map.by_id[pid].name_zh+"   ·   "+ORDERS[i],actions[i].tooltip_text)
+
+func request_order(source,action,destination,caption,effect):
+	set_running(false)
+	var q=state.quarter
+	var selection=pid
+	var stamp=token
+	ask=ConfirmationDialog.new()
+	var dialog=ask
+	dialog.title=caption
+	dialog.dialog_text=effect+"。\n消耗一条政令，即刻执行，不推进季度。"
+	dialog.ok_button_text="确认下令"
+	layer.add_child(dialog)
+	dialog.confirmed.connect(func():
+		if stamp==token and page=="play" and selection==pid and q==state.quarter and not blocked:
+			token+=1
+			var upgraded=bridge.has_method("v4_river_order")
+			var result=JSON.parse_string(bridge.v4_river_order(actor,source,action,destination) if upgraded else bridge.v4_china_order(actor,source,action))
+			if result is Dictionary and result.get("ok",false):
+				journal.logbook.append([-4,source,destination] if action==6 else [source,action+10 if upgraded else action])
+			refresh(result,caption+"   ·   "+effect)
+			if action==6 and not blocked and result is Dictionary and result.get("ok",false):
+				map.labels.relay(source,destination)
+		dialog.hide()
+		dialog.queue_free(),CONNECT_ONE_SHOT)
+	dialog.canceled.connect(func():
+		token+=1
+		hint.text="已撤销，未消耗政令"
+		dialog.hide()
+		dialog.queue_free())
+	dialog.popup_centered()
+
+func advance(count,automatic=false):
+	if asking() or relay_from:return
+	if not automatic:set_running(false)
+	close_ledger()
 	if blocked or state.quarter>=24000:
 		hint.text="本局已停止推进"
 		return
@@ -695,24 +859,32 @@ func advance(count):
 	for key in map.current:
 		if map.current[key].pol==actor:previous[key]=map.current[key].grain
 	var steps=mini(count,24000-int(before))
-	var upgraded=bridge.has_method("v4_china_step_r2")
-	var result=JSON.parse_string(bridge.v4_china_step_r2(steps) if upgraded else bridge.v4_china_step(steps))
-	if result is Dictionary and result.get("ok",false):journal.logbook.append([-2 if upgraded else 0,steps])
+	var upgraded=bridge.has_method("v4_china_step_r3")
+	var result=JSON.parse_string(bridge.v4_china_step_r3(steps) if upgraded else bridge.v4_china_step(steps))
+	if result is Dictionary and result.get("ok",false):journal.logbook.append([-3 if upgraded else 0,steps])
 	refresh(result,"")
+	if blocked or state.quarter<=before or state.quarter>=24000:set_running(false)
 	if not blocked and state.quarter>before:
+		map.labels.relay()
 		baseline=previous
 		interval=int(state.quarter-before)
 		var reason={"yellow_river_diversion_huzi":"黄河改道","yellow_river_diversion_suxukou":"黄河改道","supply_line_interrupted":"军粮中断"}.get(str(state.get("brake")),"")
 		hint.text="%s    推进 %d 季    %s存粮变化 %+.2f 吨"%[reason,state.quarter-before,map.by_id[pid].name_zh,(map.current[pid].grain-stock)/1e6]
 
+		if running and (state.get("brake")!=null or (weakest and map.current[weakest].grain<6500*map.current[weakest].pop)):
+			set_running(false)
+			hint.text+="    ·    已暂停，请查粮情或大事"
 		if autosave:
 			if journal.write(bridge,bookmark,actor,pid,lens,state.quarter,journal.AUTO):
 				hint.text+="    ·    已自动保存"
-			else:hint.text+="    ·    自动保存失败，请手动记录"
+			else:
+				set_running(false)
+				hint.text+="    ·    自动保存失败，请手动记录"
+		if map._hovered_id:hover(map._hovered_id)
 
 func refresh(result,receipt):
 	if not result is Dictionary or not result.get("ok",false):
-		hint.text="操作未获批准，请核对归属、政令与费用"
+		hint.text=str(result.get("error","操作未获批准，请核对归属、政令与费用")) if result is Dictionary else "回执无效"
 		return
 	state=result
 	map.capacities=state.get("capacities",{})
@@ -723,6 +895,7 @@ func refresh(result,receipt):
 	if str(state.conservation_err_g)!="0":blocked=true
 	update_time()
 	select_site(pid,false)
+	if map._hovered_id:hover(map._hovered_id)
 	if blocked:hint.text="账目或快照校验失败，已停止推进"
 	elif receipt!="":
 		hint.text=receipt
@@ -733,6 +906,12 @@ const PER_SHEET = 8
 
 func open_ledger():
 	if blocked or page!="play":return
+	if ledger:
+		close_ledger()
+		return
+	set_running(false)
+	cancel_relay()
+	drawer.hide()
 	ledger_rows.clear()
 	sheet=0
 	sort_index=4
@@ -763,21 +942,26 @@ func turn_sheet(step):
 		sheet=target
 		render_ledger()
 
+func close_ledger():
+	if not ledger:return
+	ledger.get_parent().remove_child(ledger)
+	ledger.queue_free()
+	ledger=null
+
 func visit_site(site):
-	pid=site
-	lens=9
-	camera.clear()
-	play()
-	drawer.show()
-	map.focus.call_deferred(site,true)
+	close_ledger()
+	switch_lens(9)
+	map.focus(site,true)
 
 func render_ledger():
-	fresh("ledger")
+	close_ledger()
 	ledger_rows.sort_custom(before_site)
-	var stack=box(full(ink(layer,INK,40)),true,16)
+	ledger=ink(drawer.get_parent(),Color("#102724"),14)
+	var stack=box(ledger,true,7)
+	stack.custom_minimum_size.x=426
 	var row=box(stack,false)
-	label(row,"本邦粮册     /     "+map_realm(),34,GOLD,true).size_flags_horizontal=SIZE_EXPAND_FILL
-	btn(row,"返回舆图",play,160).grab_focus()
+	label(row,"仓  曹    /    "+map_realm(),22,GOLD,true).size_flags_horizontal=SIZE_EXPAND_FILL
+	btn(row,"收起  G",close_ledger,90)
 	var grain=0
 	var capacity=0
 	var change=0
@@ -785,32 +969,28 @@ func render_ledger():
 		grain+=entry[2]
 		capacity+=entry[3]
 		change+=entry[5]
-	var summary="共 %d 处     存粮 %.2f 吨     仓容 %.2f 吨"%[ledger_rows.size(),grain/1e6,capacity/1e6]
-	label(stack,summary+("     近 %d 季   %+.2f 吨"%[interval,change/1e6] if not baseline.is_empty() else "     推进后显示存粮变化"),23)
+	label(stack,"%d 邑    /    存 %.2f 吨    /    容 %.2f 吨"%[ledger_rows.size(),grain/1e6,capacity/1e6],18)
+	label(stack,"自推进前至今  %d 季   %+.2f 吨"%[interval,change/1e6] if not baseline.is_empty() else "推进后可查存粮变化",16,CELADON)
 	var grid=GridContainer.new()
-	grid.columns=COLUMNS.size()+1
-	grid.add_theme_constant_override("h_separation",12)
-	grid.add_theme_constant_override("v_separation",10)
+	grid.columns=4
 	stack.add_child(grid)
 	for i in COLUMNS.size():
-		var header=btn(grid,COLUMNS[i]+((" ↓" if descending else " ↑") if sort_index==i else ""),sort_by_column.bind(i),135)
-		header.size_flags_horizontal=SIZE_EXPAND_FILL
+		var header=btn(grid,COLUMNS[i]+((" ↓" if descending else " ↑") if sort_index==i else ""),sort_by_column.bind(i),101)
+		header.add_theme_font_size_override("font_size",16)
 		header.disabled=i==5 and baseline.is_empty()
-	label(grid,"",18)
+		if i==sort_index:header.add_theme_stylebox_override("normal",look.panel(Color("#803f30"),GOLD,2,6))
+	label(stack,"聚落    /    存粮    /    "+COLUMNS[sort_index if sort_index not in [0,2] else 6],16,GOLD)
 	for j in range(sheet*PER_SHEET,mini((sheet+1)*PER_SHEET,ledger_rows.size())):
 		var e=ledger_rows[j]
-		var values=[e[0],str(e[1]),"%.2f 吨"%(e[2]/1e6),"%.2f 吨"%(e[3]/1e6),"%.1f%%"%(e[4]*100.0) if e[4]>=0 else "—","%+.2f 吨"%(e[5]/1e6) if baseline.has(e[7]) else "—","%.2f 季"%e[6] if e[6]>=0 else "—"]
-		for i in values.size():
-			var tint=GOLD if i==0 else PAPER
-			if i==4 and (e[4]>1 or e[4]<0.25):tint=Color("#ffa57b")
-			if i==6 and e[6]>=0 and e[6]<1:tint=Color("#ffa57b")
-			if i==5 and e[5]!=0:tint=CELADON if e[5]>0 else Color("#ffa57b")
-			var cell=label(grid,values[i],20,tint)
-			cell.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-			cell.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-			cell.size_flags_vertical=SIZE_EXPAND_FILL
-		btn(grid,"查看",visit_site.bind(e[7]),100)
-	var note=label(stack,"点击列名排序。口粮储备按每人每季 6.5 千克折算，不计收成与损耗。橙色提示不足一季、低于四分之一仓或超容。",18,CELADON)
+		var values=[e[0],"%d 人"%e[1],"%.2f 吨"%(e[2]/1e6),"%.2f 吨"%(e[3]/1e6),"%.1f%%"%(e[4]*100.0) if e[4]>=0 else "—","%+.2f 吨"%(e[5]/1e6) if baseline.has(e[7]) else "—","%.2f 季"%e[6] if e[6]>=0 else "—"]
+		var detail_column=sort_index if sort_index not in [0,2] else 6
+		var warning="!  " if e[6]>=0 and e[6]<1 else ""
+		var item=btn(stack,warning+"%s     /     %s     /     %s"%[e[0],values[2],values[detail_column]],visit_site.bind(e[7]))
+		item.alignment=HORIZONTAL_ALIGNMENT_LEFT
+		item.add_theme_font_size_override("font_size",17)
+		if e[6]>=0 and e[6]<1:item.add_theme_color_override("font_color",Color("#ffab82"))
+		item.tooltip_text="人口 %s   仓容 %s   使用 %s\n存粮变化 %s   静态口粮 %s"%[values[1],values[3],values[4],values[5],values[6]]
+	var note=label(stack,"点行定位。静态口粮按每人每季 6.5 千克折算，\n不计收成与损耗。",16,CELADON)
 	note.size_flags_vertical=SIZE_EXPAND_FILL
 	note.vertical_alignment=VERTICAL_ALIGNMENT_BOTTOM
 	var nav=box(stack,false)
