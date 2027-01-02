@@ -235,7 +235,7 @@ func home():
 		items[i].focus_neighbor_top=items[i].get_path_to(items[posmod(i-1,3)])
 		items[i].focus_neighbor_bottom=items[i].get_path_to(items[(i+1)%3])
 	items[menu_focus].grab_focus()
-	hint.text = "人 类 万 年 史      /      V4.1519   /   R3"
+	hint.text = "人 类 万 年 史      /      V4.1519   /   R4"
 	hint.set_anchors_preset(PRESET_BOTTOM_LEFT)
 	hint.offset_left=122
 	hint.offset_top=-64
@@ -408,6 +408,10 @@ func _unhandled_key_input(e):
 		elif page=="play" and running:set_running(false)
 		elif page=="gallery" and back_page=="play":play()
 		elif page!="home":home()
+	elif page=="play" and e.keycode==KEY_M:toggle_landscape()
+	elif page=="play" and e.keycode==KEY_V:inspect_village()
+	elif page=="play" and e.keycode in [KEY_Q,KEY_E]:
+		map.spin(-1 if e.keycode==KEY_Q else 1)
 	elif page=="play" and e.keycode==KEY_G:open_ledger()
 	elif page=="play" and e.ctrl_pressed and e.keycode==KEY_S:save_record()
 	elif page=="play" and e.keycode==KEY_R:toggle_clock()
@@ -582,6 +586,8 @@ func play():
 	var foot=box(field,false)
 	risk=btn(foot,"查粮",locate_risk,155)
 	risk.add_theme_color_override("font_color",GOLD)
+	btn(foot,"山川",toggle_landscape,74).tooltip_text="M   隐去疆界和图层设色，再按恢复。山纹、植被与支流为美术示意"
+	btn(foot,"近看",inspect_village,74).tooltip_text="V   聚焦近景。中高画质可按 Q / E 旋转选中模型"
 	btn(foot,"全图",map.reset_view,74)
 	btn(foot,"定位",func():map.focus(pid,true),74)
 	btn(foot,"放大",func():map.zoom_at(map.size*0.5,1.3),74)
@@ -618,7 +624,7 @@ func play():
 	harbor.name="Harbor"
 	var note=label(panel,"调粮留两季口粮。G 查粮册。\n图上地名与归属均为推演示意。",16,CELADON)
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	hint=label(desk,"选择本邦聚落下令。每次推进后可对照存粮和淤积变化。",18,GOLD)
+	hint=label(desk,"点聚落下令    /    M 看山川    V 近看聚落    G 查粮册    ·    地形与建筑为推演示意",18,GOLD)
 	hint.clip_text=true
 	if pid==0:
 		for n in map._nodes:
@@ -640,6 +646,22 @@ func toggle_drawer():
 	close_ledger()
 	cancel_relay()
 	drawer.visible=not drawer.visible
+
+func inspect_village():
+	if relay_from or asking():return
+	close_ledger()
+	map.inspect_site(pid)
+	drawer.hide()
+	hint.text="聚落形制示意    /    Q、E 旋转模型，滚轮缩放，点全图返回" if detail>0 else "低画质采用预绘聚落，滚轮缩放，点全图返回"
+
+func toggle_landscape():
+	if map.landscape:
+		switch_lens(lens)
+		return
+	map.set_landscape(true)
+	for b in map.get_parent().get_node("Lenses").get_children():
+		b.add_theme_stylebox_override("normal",look.panel(Color("#142b29"),Color("#856c46"),2,7))
+	hover(0)
 
 func switch_lens(i):
 	lens=i
@@ -670,7 +692,7 @@ func hover(id):
 		var d=map.by_id[id]
 		status.text="%s  ·  %s   %d 米"%[d.name_zh,d.region_zh,d.elevation_m]
 	else:
-		status.text=Map.LENS_NAMES[lens]+"  /  "+["色块表示归属","靛至金    0 至 100%","赭至青    0 至 32 吨以上","靛至金    0 至 900 人以上","青至褐    低地至高地","朱红为关隘","青为矿，白为盐","浅青为河港","紫至金    0 至 1200 钱以上","朱至青    0 至满仓，金为超容"][lens]
+		status.text="山川    /    地貌及聚落为美术示意" if map.landscape else Map.LENS_NAMES[lens]+"  /  "+["色块表示归属","靛至金    0 至 100%","赭至青    0 至 32 吨以上","靛至金    0 至 900 人以上","青至褐    低地至高地","朱红为关隘","青为矿，白为盐","浅青为河港","紫至金    0 至 1200 钱以上","朱至青    0 至满仓，金为超容"][lens]
 
 func open_wharf():
 	if asking() or relay_from or not map.by_id[pid].is_river_port:return
@@ -888,7 +910,7 @@ func refresh(result,receipt):
 		return
 	state=result
 	map.capacities=state.get("capacities",{})
-	if lens==9:map.set_lens(9)
+	if lens==9 and not map.landscape:map.set_lens(9)
 	var changes=bridge.v4_china_dirty_delta()
 	if changes.size()<16 or changes.slice(0,8).get_string_from_ascii()!="HTMV4BIN" or changes.decode_u32(12)!=1 or changes.size()!=16+32*changes.decode_u32(8) or map.apply_binary_delta(changes)!=changes.decode_u32(8):
 		if map.apply_binary_delta(bridge.v4_china_snapshot_bin())!=216:blocked=true

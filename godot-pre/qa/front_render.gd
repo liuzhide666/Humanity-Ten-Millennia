@@ -60,9 +60,38 @@ func run():
 	m.advance(4)
 	m.open_ledger()
 	await photograph("09-ledger")
+	m.close_ledger()
+	m.switch_lens(0)
+	m.toggle_landscape()
+	m.map.reset_view()
+	await photograph("10-landscape")
+	m.map.zoom_at(m.map.size*.5,2.2)
+	await photograph("11-valley")
+	m.inspect_village()
+	await photograph("12-ford")
+	m.map.spin(2)
+	await photograph("13-rotated")
+	m.map.focus(m.pid)
+	m.confirm(1)
+	m.ask.confirmed.emit()
+	m.drawer.hide()
+	await photograph("14-stores")
+	if m.map.mini.kind!="stores":
+		push_error("Missing completed granary")
+		quit(1)
+		return
+	m.map.quality(0,false)
+	await photograph("15-low")
+	m.map.quality(2,true)
+	for site in m.map._nodes:
+		if site.is_pass:
+			m.map.inspect_site(int(site.id))
+			m.drawer.hide()
+			break
+	await photograph("16-pass")
 	m.audio.shutdown()
 	await create_timer(0.75).timeout
 	m.free()
 	await process_frame
 	print("frames=", captured)
-	quit(int(captured != 9))
+	quit(int(captured != 16))

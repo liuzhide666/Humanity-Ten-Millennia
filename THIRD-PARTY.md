@@ -31,3 +31,11 @@ attribution supplied with each user-provided audio asset listed in
 `manifest.json`. Empty or missing slots fall back automatically to the built-in
 `valley_012` and `river_a04` packs.
 
+
+## 山水人家 / V4.1519 R4
+
+Kenney Nature Kit, Creative Commons Zero 1.0. We used the following four meshes from [the CC0 distribution](https://github.com/syuhei176/ai-game-assets/tree/ebfd758dea8db5793c765cc72564efadb36a4ed0/models/environment), with the [distributor's provenance and licensing record](https://github.com/syuhei176/ai-game-assets/blob/ebfd758dea8db5793c765cc72564efadb36a4ed0/README.md). [Creator](https://kenney.nl/assets/nature-kit) · [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+- tree_oak.glb, tree_pine.glb, rock_medium.glb, rock_large.glb. Source meshes preserved at godot-pre/assets/packs/shanhe. For the new scenes the meshes were rescaled, recolored and grouped with project assets.
+- Village scenes and their rendered representations use original game models from valley_012 and v3_models. R4 adds procedural thatch, grain plots, vegetation, pottery and woodwork. Run blender -b -t 6 -noaudio --python-exit-code 1 -P tools/sculpt_shanhe.py with Blender 4.3.2. The generator and glTF meshes are the editable source. Lighting noise and exported object ordering may differ between rebuilds.
+- Map relief uses project campaign masks plus artistic detail. Run python tools/bake_shanhe_landscape.py with NumPy, Pillow and SciPy. No external terrain service, network fetch or third-party game artwork is required at runtime.

@@ -16,6 +16,8 @@ const FLOW_TEX_PATH := "res://assets/packs/china_map/flow_bathymetry.png"
 const LENS_NAMES := ["政区", "控制", "存粮", "户口", "高程", "关隘", "矿盐", "津渡", "地方钱库", "仓储"]
 var capacities := {}
 var labels: Control
+var landscape := false
+var mini
 var current: Dictionary = {}
 var by_id: Dictionary = {}
 var polities: Array = []
@@ -43,6 +45,9 @@ var _time_acc: float = 0.0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	clip_contents=true
+	mini=preload("res://front/village_view.gd").new()
+	add_child(mini)
 	_load_meta()
 	_init_luts()
 	_build_surface()
@@ -62,6 +67,27 @@ func quality(level: int, animate: bool):
 	motion = animate
 	_mat.set_shader_parameter("detail", detail)
 	set_process(motion and detail != 0)
+	update_miniature()
+
+func update_miniature():
+	if by_id.has(_selected_id):
+		mini.sync_view(by_id[_selected_id],int(capacities.get(str(_selected_id),0)),_zoom,detail)
+	if labels:labels.queue_redraw()
+
+func inspect_site(id):
+	if not by_id.has(id):return
+	_zoom=5.25
+	focus(id,true)
+
+func spin(direction):
+	mini.spin(direction)
+	labels.queue_redraw()
+
+func set_landscape(enable):
+	landscape=enable
+	_mat.set_shader_parameter("lens_mix",0.0 if landscape else (.73 if _active_lens>0 else .34))
+	labels.queue_redraw()
+
 
 func focus(pid: int, center := false):
 	if not by_id.has(pid): return
@@ -128,10 +154,7 @@ func _build_surface() -> void:
 		_id_image = id_tex.get_image()
 		if _id_image != null:
 			_mat.set_shader_parameter("tex_size", Vector2(float(_id_image.get_width()), float(_id_image.get_height())))
-	if ResourceLoader.exists(DEM_TEX_PATH):
-		_mat.set_shader_parameter("dem_height_tex", load(DEM_TEX_PATH))
-	if ResourceLoader.exists(FLOW_TEX_PATH):
-		_mat.set_shader_parameter("flow_bathymetry_tex", load(FLOW_TEX_PATH))
+	_mat.set_shader_parameter("relief_tex", preload("res://assets/packs/shanhe/relief.webp"))
 	_mat.set_shader_parameter("lut_fill_tex", _lut_fill_tex)
 	_mat.set_shader_parameter("lut_state_tex", _lut_state_tex)
 	_sync_view_uniforms()
@@ -144,7 +167,7 @@ func _build_surface() -> void:
 
 func _sync_view_uniforms() -> void:
 	if _hovered_id: _leave()
-	if labels: labels.queue_redraw()
+	update_miniature()
 	if _mat == null:
 		return
 	var pan_uv := Vector2.ZERO
@@ -170,12 +193,13 @@ func _process(delta: float) -> void:
 func set_lens(lens_idx: int) -> void:
 	_active_lens = clampi(lens_idx, 0, LENS_NAMES.size() - 1)
 	if _mat != null:
-		_mat.set_shader_parameter("lens_mix", 0.85 if _active_lens > 0 else 0.55)
+		set_landscape(false)
 	for raw_n: Variant in _nodes:
 		if raw_n is Dictionary:
 			var n: Dictionary = raw_n
 			var pid: int = int(n.get("id", 0))
 			var col: Color = _lens_color(n, _active_lens)
+			col.a=float(current.get(pid,{}).get("pol",n.initial_polity_id))/255.0
 			_set_lut_pixel(_lut_fill_img, pid, col)
 	if _lut_fill_tex != null:
 		_lut_fill_tex.update(_lut_fill_img)
@@ -202,8 +226,11 @@ func apply_binary_delta(packet: PackedByteArray) -> int:
 			"grain":packet.decode_s64(off+16), "coin":packet.decode_s64(off+24)}
 	for pid in incoming:
 		current[pid] = incoming[pid]
-		_set_lut_pixel(_lut_fill_img, pid, _lens_color(by_id[pid],_active_lens))
+		var swatch=_lens_color(by_id[pid],_active_lens)
+		swatch.a=float(incoming[pid].pol)/255.0
+		_set_lut_pixel(_lut_fill_img,pid,swatch)
 	if count > 0: _lut_fill_tex.update(_lut_fill_img)
+	update_miniature()
 	return count
 
 func pick_node_at(local_pos: Vector2) -> int:
@@ -253,7 +280,7 @@ func _gui_input(event: InputEvent) -> void:
 				node_hovered.emit(hpid)
 
 func _refresh_state_lut() -> void:
-	if labels: labels.queue_redraw()
+	update_miniature()
 	if _lut_state_img == null or _lut_state_tex == null:
 		return
 	_lut_state_img.fill(Color(0.0, 0.0, 0.0, 1.0))
@@ -271,7 +298,7 @@ func _set_lut_pixel(img: Image, pid: int, col: Color) -> void:
 
 func _polity_color(pol_id: int) -> Color:
 	const PALETTE := [
-		Color("#8E6E46"), Color("#567468"), Color("#7D5242"), Color("#4D6C7C"),
+		Color("#997344"), Color("#287965"), Color("#b55734"), Color("#416991"),
 		Color("#8C7A47"), Color("#6B5F70"), Color("#4F7358"), Color("#99614C"),
 	]
 	var c: Color = PALETTE[absi(pol_id) % PALETTE.size()]

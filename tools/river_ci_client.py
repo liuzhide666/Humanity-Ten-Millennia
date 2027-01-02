@@ -219,7 +219,7 @@ def main() -> None:
             raise RuntimeError("import.log contains unexpected WARNING/ERROR lines")
         front = run_checked([*root, "--script", "res://qa/front_check.gd", "--", "--native"],
                             evidence/"front-native.log", env, timeout=120)
-        if "PASS R3 relay and production replay" not in front or "failures=0" not in front or "PASS native costs" not in front or "TEST DOUBLE" in front:
+        if "PASS 3D ford loaded" not in front or "PASS expansion changes architecture" not in front or "PASS R3 relay and production replay" not in front or "failures=0" not in front or "PASS native costs" not in front or "TEST DOUBLE" in front:
             raise ValueError("Missing V4.1519 native command evidence")
         soak = run_checked([*root, "--script", "res://qa/front_soak.gd"],
                            evidence/"front-soak.log", env, timeout=180)
@@ -242,7 +242,7 @@ def main() -> None:
                 evidence/"front-render.log", view, timeout=180,
                 bad_pattern=re.compile(r"^\s*(?:FAIL |SCRIPT ERROR:|SHADER ERROR:|(?:USER )?ERROR:)"
                                        r"|ObjectDB instances were leaked", re.M | re.I))
-            if "frames=9" not in render or len(list(frames.glob("*.png"))) != 9:
+            if "frames=16" not in render or len(list(frames.glob("*.png"))) != 16:
                 raise ValueError("Incomplete front-end capture")
         for script, expected in PROBES.items():
             output=run_checked([*root,"--script",f"res://qa/{script}.gd"],evidence/(script+".log"),env,timeout=120)

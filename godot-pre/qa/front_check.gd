@@ -157,6 +157,7 @@ func run():
 	var final_site=JSON.parse_string(m.bridge.v4_china_site(site))
 	check(final_site.capacity==initial.capacity+4000000,"granary expansion")
 	if native:
+		check(m.map.mini.choose(m.map.by_id[site],int(m.map.capacities[str(site)]))=="stores","expansion changes architecture")
 		check(final_site.edicts==initial.edicts-1 and final_site.treasury==initial.treasury-48,"native costs")
 		check(not JSON.parse_string(m.bridge.v4_china_order(2,site,1)).ok,"native foreign command rejected")
 	m.advance(4)
@@ -251,6 +252,36 @@ func run():
 		await process_frame
 		await process_frame
 		check("9680 人" in m.timebox.text and "114480 人" in m.timebox.tooltip_text,"realm population distinct from global")
+		var north=m.map
+		var initial_bytes=m.bridge.v4_china_snapshot_bin()
+		check(north.has_method("inspect_site"),"R4 map miniature controls")
+		if not north.has_method("inspect_site"):
+			quit(1)
+			return
+		north.quality(2,true)
+		north.inspect_site(1001)
+		await process_frame
+		await process_frame
+		check(north.mini.kind=="ford" and north.mini.subject!=null and north.mini.subject.find_children("*","MeshInstance3D",true,false).size()>0,"3D ford loaded")
+		var yaw=north.mini.subject.rotation.y
+		north.spin(1)
+		check(not is_equal_approx(yaw,north.mini.subject.rotation.y),"rotate real GLB")
+		north.zoom_at(north.size*.5,3.3/north._zoom)
+		check(north.mini.active,"near LOD hysteresis")
+		north.zoom_at(north.size*.5,2.6/north._zoom)
+		check(not north.mini.active,"middle LOD")
+		north.reset_view()
+		north.quality(0,false)
+		north.inspect_site(1001)
+		check(not north.mini.active,"low quality uses baked village")
+		m.toggle_landscape()
+		check(north.landscape and m.bridge.v4_china_snapshot_bin()==initial_bytes and m.journal.logbook.is_empty(),"terrain and orbit preserve campaign")
+		m.switch_lens(0)
+		check(not north.landscape and north.pick_node_at(north.size*.5)==1001,"political overlay and picking restored")
+		north.reset_view()
+		m.drawer.hide()
+		await process_frame
+		await process_frame
 		var node=m.map.by_id[1001]
 		var event=InputEventMouseMotion.new()
 		event.position=Vector2(node.u,node.v)*m.map.size

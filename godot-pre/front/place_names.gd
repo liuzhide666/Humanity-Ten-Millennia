@@ -44,8 +44,8 @@ func _ready():
 	mouse_filter=MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	for p in map.polities:centers[int(p.capital_node_id)]=true
-	for id in ["stone_quay_dock","palisade_tower","stilt_granary"]:
-		var path="res://assets/packs/map_reliefs/"+id+".png"
+	for id in ["ford","village","stores","pass"]:
+		var path="res://assets/packs/shanhe/"+id+".png"
 		if ResourceLoader.exists(path):symbols[id]=load(path)
 
 func _draw():
@@ -70,6 +70,17 @@ func _draw():
 			var at=(Vector2(n.u,n.v)*size-size*0.5+map._pan)*z+size*0.5
 			if not Rect2(Vector2.ZERO,size).has_point(at):continue
 			var fs=19 if active else (16 if rank==2 else 14)
+			var village=Rect2()
+			var near_site=rank==0 and map.mini.active
+			if rank==0 or (rank==2 and z>1.18) or (z>2.55 and rank!=1):
+				var w=clampf(28+z*14,42,95)
+				if rank==0:w=clampf(z*42,55,244)
+				if rank==3:w*=.62
+				var area=Rect2(at-Vector2(w*.5,w*.68),Vector2(w,w*.75))
+				var free=area.position.y>=0 and area.position.x>=0 and area.end.x<=size.x
+				for rect in used:
+					if area.intersects(rect.grow(3)):free=false;break
+				if free:village=area
 			var name_zh=n.name_zh
 			var width=font.get_string_size(name_zh,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x
 			var extent=Vector2(ceilf(width)+16,ceilf(font.get_height(fs))+6)
@@ -85,6 +96,15 @@ func _draw():
 					break
 			if not badge.has_area():continue
 			used.append(badge)
+			if village.has_area() and badge.position.y>at.y:
+				var key=map.mini.choose(n,int(map.capacities.get(str(pid),0)))
+				var picture=map.mini.get_texture() if near_site else symbols.get(key)
+				if picture:
+					used.append(village)
+					draw_set_transform(at+Vector2(1,-village.size.y*.23),0,Vector2(1,.48))
+					draw_circle(Vector2.ZERO,village.size.x*.44,Color("#14201470"))
+					draw_set_transform(Vector2.ZERO)
+					draw_texture_rect(picture,village,false)
 			var color=Color("#ffe5a0") if active else Color("#f8f0d6")
 			if active:
 				draw_arc(at,8.5,0,TAU,28,Color("#18231e"),3,true)
@@ -95,7 +115,4 @@ func _draw():
 			draw_rect(badge,Color("#813829fa") if rank==0 else Color("#102729ee"))
 			if active:draw_rect(badge,color,false,1.0)
 			draw_string(font,badge.position+Vector2(8,3+font.get_ascent(fs)),name_zh,HORIZONTAL_ALIGNMENT_LEFT,-1,fs,color)
-			if badge.position.y>at.y and z>2.3 and map.detail>0 and (n.is_pass or n.is_river_port or rank==2):
-				var key="palisade_tower" if n.is_pass else ("stone_quay_dock" if n.is_river_port else "stilt_granary")
-				if symbols.has(key):draw_texture_rect(symbols[key],Rect2(at-Vector2(20,42),Vector2(40,40)),false)
 			painted+=1
