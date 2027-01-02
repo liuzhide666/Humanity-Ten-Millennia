@@ -244,6 +244,8 @@ def main() -> None:
                                        r"|ObjectDB instances were leaked", re.M | re.I))
             if "frames=16" not in render or len(list(frames.glob("*.png"))) != 16:
                 raise ValueError("Incomplete front-end capture")
+            from check_shanhe_frames import check
+            check(frames)
         for script, expected in PROBES.items():
             output=run_checked([*root,"--script",f"res://qa/{script}.gd"],evidence/(script+".log"),env,timeout=120)
             if not all(needle in output for needle in expected):

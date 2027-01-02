@@ -20,15 +20,15 @@ func _ready():
 	camera.environment=Environment.new()
 	camera.environment.ambient_light_source=Environment.AMBIENT_SOURCE_COLOR
 	camera.environment.ambient_light_color=Color("#efe7d9")
-	camera.environment.ambient_light_energy=.57
+	camera.environment.ambient_light_energy=.33
 	add_child(camera)
 	camera.position=Vector3(5,12,16)
 	camera.look_at(Vector3(0,.7,0),Vector3.UP)
 	camera.current=true
 	var sun=DirectionalLight3D.new()
 	sun.rotation_degrees=Vector3(-51,-38,0)
-	sun.light_color=Color("#ffe6be")
-	sun.light_energy=1.75
+	sun.light_color=Color("#ffebcb")
+	sun.light_energy=.82
 	sun.shadow_enabled=true
 	sun.directional_shadow_max_distance=42
 	add_child(sun)
